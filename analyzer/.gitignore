@@ -1,0 +1,20 @@
+# Java
+target/
+build/
+*.class
+.gradle/
+
+# VS Code extension
+node_modules/
+out/
+dist/
+*.vsix
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.log
+
+# macOS
+.DS_Store

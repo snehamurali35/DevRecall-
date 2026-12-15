@@ -1,0 +1,23 @@
+{
+    "schemaVersion": 1,
+    "decisions": [
+      {
+        "id": "DEC-001",
+        "category": "state-management",
+        "title": "Use in-memory rate limiting",
+        "reason": "Single-instance deployment",
+        "source": {
+          "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+          "symbol": "com.example.demoservice.RateLimiter#buckets",
+          "fingerprint": ""
+        },
+        "condition": {
+          "check": "deployment-replicas",
+          "operator": "lte",
+          "expected": 1
+        },
+        "consequence": "Each instance maintains independent request counters, allowing users to potentially exceed the intended global rate limit.",
+        "status": "accepted"
+      }
+    ]
+  }
