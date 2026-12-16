@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "checkId": "deployment-replicas",
+      "description": "Compare the configured number of Kubernetes deployment replicas against a developer-confirmed value.",
+      "valueType": "integer",
+      "operators": [
+        "lte",
+        "gte",
+        "eq"
+      ],
+      "requiredContext": [
+        "deploymentContext.configuredReplicas"
+      ]
+    }
+  ]
+}

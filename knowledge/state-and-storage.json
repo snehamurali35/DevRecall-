@@ -1,0 +1,48 @@
+{
+  "categoryId": "state-management",
+  "categoryName": "State and Storage",
+  "description": "Engineering decisions about where application state lives, how long it persists, and how it is shared.",
+  "patterns": [
+    {
+      "patternId": "MUTABLE_IN_MEMORY_STATE",
+      "description": "Mutable application state stored inside a Spring-managed component.",
+      "considerations": [
+        {
+          "id": "state-persistence",
+          "concern": "State may be lost when the application restarts.",
+          "exampleQuestion": "Must this state survive application restarts?",
+          "possibleAnswers": [
+            "State can be lost on restart",
+            "State must survive restarts",
+            "Not sure"
+          ]
+        },
+        {
+          "id": "state-sharing",
+          "concern": "Each application instance maintains its own independent state.",
+          "exampleQuestion": "Must this state be shared across application instances?",
+          "possibleAnswers": [
+            "Independent state is intentional",
+            "State must be shared across instances",
+            "Single-instance deployment is guaranteed",
+            "Not sure"
+          ],
+          "supportedChecks": [
+            "deployment-replicas"
+          ]
+        },
+        {
+          "id": "memory-growth",
+          "concern": "The collection may grow without a defined bound.",
+          "exampleQuestion": "What limits the growth of this collection?",
+          "possibleAnswers": [
+            "Entries are removed periodically",
+            "The number of entries is bounded",
+            "Unbounded growth is temporarily acceptable",
+            "Not sure"
+          ]
+        }
+      ]
+    }
+  ]
+}

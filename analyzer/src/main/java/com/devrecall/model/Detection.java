@@ -8,6 +8,7 @@ public record Detection(
     String filePath,
     String className,
     String fieldName,
+    String symbol,
     int lineNumber,
     Map<String, Object> evidence
 ) {}

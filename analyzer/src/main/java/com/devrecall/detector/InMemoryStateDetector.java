@@ -116,18 +116,22 @@ public class InMemoryStateDetector implements PatternDetector {
 
                     evidence.put("mutations", mutations);
                     evidence.put("relevantMethods", relevantMethods);
-
-                    detections.add(new Detection(
-                        "MUTABLE_IN_MEMORY_STATE",
-                        "state-management",
-                        filePath.toString(),
-                        clazz.getNameAsString(),
-                        fieldName,
-                        variable.getBegin()
-                            .map(position -> position.line)
-                            .orElse(-1),
-                        evidence
-                    ));
+                    String qualifiedClassName = clazz.getFullyQualifiedName()
+                    .orElse(clazz.getNameAsString());
+                
+                String symbol = qualifiedClassName + "#" + fieldName;
+                detections.add(new Detection(
+                    "MUTABLE_IN_MEMORY_STATE",
+                    "state-management",
+                    filePath.toString(),
+                    clazz.getNameAsString(),
+                    fieldName,
+                    symbol,
+                    variable.getBegin()
+                        .map(position -> position.line)
+                        .orElse(-1),
+                    evidence
+                ));
                 }
             }
         }
