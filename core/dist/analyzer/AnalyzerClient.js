@@ -10,7 +10,7 @@ export class AnalyzerClient {
     async analyze(filePath, projectRoot) {
         const absoluteFilePath = path.resolve(filePath);
         const absoluteProjectRoot = path.resolve(projectRoot);
-        const { stdout } = await execFileAsync("mvn", [
+        const { stdout } = await execFileAsync("/opt/homebrew/bin/mvn", [
             "-q",
             "-Dstyle.color=never",
             "compile",
