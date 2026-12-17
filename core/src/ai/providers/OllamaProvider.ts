@@ -1,7 +1,7 @@
 import type { AIProvider } from "../AIProvider.js";
 import "dotenv/config";
 import { z } from "zod";
-import { ResponseSchema } from "../ResponseValidator.js";
+import { RawResponseSchema } from "../RawResponseSchema.js";
 export class OllamaProvider implements AIProvider {
 
     private readonly model: string;
@@ -35,7 +35,7 @@ export class OllamaProvider implements AIProvider {
                         }
                     ],
                     stream: false,
-                    format: z.toJSONSchema(ResponseSchema),
+                    format: z.toJSONSchema(RawResponseSchema),
                     options: {
                         temperature: 0.1,
                         num_ctx: 8192,

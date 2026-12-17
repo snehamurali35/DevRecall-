@@ -62,7 +62,7 @@ async function main() {
     console.log("Generating engineering questions...");
 
     const results = await questionGenerator.generate(
-        analyzerOutput
+        analyzerOutput, projectRoot
     );
 
     if (results.length === 0) {
@@ -94,13 +94,14 @@ async function main() {
             console.log(`   Reason: ${option.reason}`);
         
             console.log(`   Consequence: ${option.consequence}`);
+            console.log(`   AI assessment (not verified): ${option.currentCodeImpact}`);
         
-            console.log(`   Disposition: ${option.disposition}`);
+
         
-            if (option.condition) {
+            if (option.proposedCondition) {
                 console.log(
-                    "   Condition:",
-                    JSON.stringify(option.condition)
+                    "   Suggested condition:",
+                    JSON.stringify(option.proposedCondition)
                 );
             }
         });

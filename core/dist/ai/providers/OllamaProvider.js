@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { z } from "zod";
-import { ResponseSchema } from "../ResponseValidator.js";
+import { RawResponseSchema } from "../RawResponseSchema.js";
 export class OllamaProvider {
     model;
     constructor() {
@@ -26,7 +26,7 @@ export class OllamaProvider {
                     }
                 ],
                 stream: false,
-                format: z.toJSONSchema(ResponseSchema),
+                format: z.toJSONSchema(RawResponseSchema),
                 options: {
                     temperature: 0.1,
                     num_ctx: 8192,

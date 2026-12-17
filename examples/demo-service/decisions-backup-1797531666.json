@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-314bb92f-63cc-4d82-875f-bc61bd6fd836",
+      "category": "state-management",
+      "title": "Must the rate limiter's state be shared across application instances?",
+      "reason": "Single-instance deployment is guaranteed",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": null,
+      "consequence": "The rate limiter's state will be shared across application instances, ensuring consistent rate limiting.",
+      "status": "unresolved"
+    },
+    {
+      "id": "DEC-70d4df91-7d88-4a69-973a-a5b10eb61fa1",
+      "category": "state-management",
+      "title": "Does the rate limiter's state need to be shared across application instances?",
+      "reason": "Yes, the state must be shared",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": {
+        "check": "deployment-replicas",
+        "operator": "eq",
+        "expected": 1
+      },
+      "consequence": "The rate limiter's state will be shared across application instances, ensuring consistent rate limiting.",
+      "status": "accepted"
+    },
+    {
+      "id": "DEC-eec5c3ef-66ab-447e-ad3c-1a0bf7259437",
+      "category": "state-management",
+      "title": "Does the rate limiter's state need to be shared across application instances?",
+      "reason": "State does not need to be shared across instances",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": null,
+      "consequence": "The rate limiter's state will not be shared across application instances, and the application may experience inconsistent rate limiting.",
+      "status": "accepted"
+    },
+    {
+      "id": "DEC-6ad4c810-37b5-4f13-a0ed-7fac10304614",
+      "category": "state-management",
+      "title": "Is the rate limiter's state subject to unbounded growth?",
+      "reason": "State is subject to unbounded growth",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": null,
+      "consequence": "The rate limiter's state will be subject to unbounded growth, leading to potential performance issues.",
+      "status": "accepted"
+    },
+    {
+      "id": "DEC-2dea36bb-3bd1-45b8-8c8d-715fd7200554",
+      "category": "state-management",
+      "title": "Does the rate limiter's state need to be shared across application instances?",
+      "reason": "State does not need to be shared across instances",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": null,
+      "consequence": "The rate limiter's state will not be shared across application instances, and the application may experience inconsistent rate limiting.",
+      "status": "accepted"
+    },
+    {
+      "id": "DEC-9ddff8f3-464b-445f-8bb6-56653d89b2d0",
+      "category": "state-management",
+      "title": "Is the rate limiter's state subject to unbounded growth?",
+      "reason": "State is not subject to unbounded growth",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": null,
+      "consequence": "The rate limiter's state will not be subject to unbounded growth, and the application will not experience performance issues.",
+      "status": "accepted"
+    }
+  ]
+}

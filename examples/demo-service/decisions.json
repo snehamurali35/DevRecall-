@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-091746b2-3f49-46f7-9092-2397472b1d9d",
+      "category": "state-management",
+      "considerationId": "state-sharing",
+      "title": "Does the buckets Map need to be consistent across application instances?",
+      "reason": "State must be consistent across instances",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": {
+        "check": "deployment-replicas",
+        "operator": "lte",
+        "expected": 1
+      },
+      "consequence": "Multiple replicas maintain independent request counters, potentially exceeding the intended global rate limit.",
+      "status": "accepted"
+    }
+  ]
+}

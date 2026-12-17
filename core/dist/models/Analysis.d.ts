@@ -1,3 +1,4 @@
+import type { DecisionMemory } from "./Decision.js";
 export interface Detection {
     patternId: string;
     category: string;
@@ -17,11 +18,17 @@ export interface AnalysisResult {
     detections: Detection[];
     deploymentContext: DeploymentContext | null;
 }
+export interface VerificationResult {
+    decisionId: string;
+    title: string;
+    status: "SATISFIED" | "VIOLATED" | "UNKNOWN";
+    reason: string;
+    expected: number | null;
+    actual: number | null;
+    consequence: string;
+}
 export interface AnalyzerOutput {
     analysis: AnalysisResult;
-    memory: {
-        schemaVersion: number;
-        decisions: Record<string, unknown>[];
-    };
-    verificationResults: Record<string, unknown>[];
+    memory: DecisionMemory;
+    verificationResults: VerificationResult[];
 }

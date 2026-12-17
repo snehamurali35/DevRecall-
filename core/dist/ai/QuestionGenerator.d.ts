@@ -12,5 +12,6 @@ export declare class QuestionGenerator {
     private readonly promptBuilder;
     private readonly validator;
     constructor(aiService: AIProvider, knowledgeLoader: KnowledgeLoader);
-    generate(analyzerOutput: AnalyzerOutput): Promise<GeneratedQuestion[]>;
+    private isReviewed;
+    generate(analyzerOutput: AnalyzerOutput, projectRoot: string): Promise<GeneratedQuestion[]>;
 }

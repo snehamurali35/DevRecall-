@@ -20,7 +20,7 @@ async function main() {
     const aiService = AIProviderFactory.create();
     const questionGenerator = new QuestionGenerator(aiService, knowledgeLoader);
     console.log("Generating engineering questions...");
-    const results = await questionGenerator.generate(analyzerOutput);
+    const results = await questionGenerator.generate(analyzerOutput, projectRoot);
     if (results.length === 0) {
         console.log("No new engineering questions.");
         return;
@@ -39,9 +39,9 @@ async function main() {
             console.log(`${i + 1}. ${option.label}`);
             console.log(`   Reason: ${option.reason}`);
             console.log(`   Consequence: ${option.consequence}`);
-            console.log(`   Disposition: ${option.disposition}`);
-            if (option.condition) {
-                console.log("   Condition:", JSON.stringify(option.condition));
+            console.log(`   AI assessment (not verified): ${option.currentCodeImpact}`);
+            if (option.proposedCondition) {
+                console.log("   Suggested condition:", JSON.stringify(option.proposedCondition));
             }
         });
     }

@@ -1,5 +1,5 @@
-import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
+import { readdir, readFile } from "node:fs/promises";
 export class KnowledgeLoader {
     knowledgePath;
     constructor(knowledgePath) {
@@ -9,21 +9,19 @@ export class KnowledgeLoader {
         const files = await readdir(this.knowledgePath);
         const matches = [];
         for (const file of files) {
-            if (!file.endsWith(".json")) {
-                continue;
-            }
-            if (file === "supported-checks.json") {
+            if (!file.endsWith(".json") ||
+                file === "supported-checks.json") {
                 continue;
             }
             const filePath = path.join(this.knowledgePath, file);
-            const content = await readFile(filePath, "utf8");
+            const content = await readFile(filePath, "utf-8");
             const knowledge = JSON.parse(content);
-            for (const pattern of knowledge.patterns ?? []) {
+            for (const pattern of knowledge.patterns) {
                 if (pattern.patternId === patternId) {
                     matches.push({
+                        ...pattern,
                         categoryId: knowledge.categoryId,
-                        categoryName: knowledge.categoryName,
-                        ...pattern
+                        categoryName: knowledge.categoryName
                     });
                 }
             }
@@ -32,7 +30,8 @@ export class KnowledgeLoader {
     }
     async getSupportedChecks() {
         const filePath = path.join(this.knowledgePath, "supported-checks.json");
-        const content = await readFile(filePath, "utf8");
-        return JSON.parse(content).checks;
+        const content = await readFile(filePath, "utf-8");
+        const registry = JSON.parse(content);
+        return registry.checks;
     }
 }

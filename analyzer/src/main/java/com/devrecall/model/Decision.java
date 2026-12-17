@@ -8,5 +8,6 @@ public record Decision(
     DecisionSource source,
     Condition condition,
     String consequence,
-    String status
+    String status,
+    String considerationId
 ) {}

@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-ac1a53d7-1443-4155-8385-0a7a31be739d",
+      "category": "state-management",
+      "title": "Must the rate limiter's state be shared across application instances?",
+      "reason": "Independent state is intentional",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": null,
+      "consequence": "Inconsistent rate limiting across instances",
+      "status": "unresolved"
+    },
+    {
+      "id": "DEC-9987f4df-5c31-44e3-9fb9-4a15e562f2b2",
+      "category": "state-management",
+      "title": "Must the rate limiter's state be shared across application instances?",
+      "reason": "Independent state is intentional",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": null,
+      "consequence": "Inconsistent rate limiting across instances",
+      "status": "unresolved"
+    },
+    {
+      "id": "DEC-ba0ef932-ad1c-474a-8a7b-841efa348c11",
+      "category": "state-management",
+      "title": "Must the rate limiter's state be shared across application instances?",
+      "reason": "Independent state is intentional",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": null,
+      "consequence": "Inconsistent rate limiting across instances",
+      "status": "accepted"
+    },
+    {
+      "id": "DEC-bba785d7-ce96-4774-9bf8-f8b2c3de903a",
+      "category": "state-management",
+      "title": "Must the rate limiter's state be shared across application instances?",
+      "reason": "Independent state is intentional",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": null,
+      "consequence": "Inconsistent rate limiting across instances",
+      "status": "accepted"
+    },
+    {
+      "id": "DEC-ce9927dc-54e3-4d95-b221-98942e36ef07",
+      "category": "state-management",
+      "title": "What limits the growth of the rate limiter's state?",
+      "reason": "The number of entries is bounded",
+      "source": {
+        "file": "src/main/java/com/example/demoservice/RateLimiter.java",
+        "symbol": "com.example.demoservice.RateLimiter#buckets",
+        "fingerprint": "",
+        "patternId": "MUTABLE_IN_MEMORY_STATE"
+      },
+      "condition": null,
+      "consequence": "Performance issues due to unbounded growth",
+      "status": "requires-change"
+    }
+  ]
+}

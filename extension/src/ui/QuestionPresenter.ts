@@ -1,0 +1,188 @@
+import * as vscode from "vscode";
+import type {
+    GeneratedQuestion, RawAnswer, ConfirmedAnswer, Condition,
+    SupportedCheck, AnalysisResult, DecisionValidator, ConditionEvaluation
+} from "core" with { "resolution-mode": "import" };
+
+const operatorLabels: Record<string, string> = {
+    lte: "at most",
+    gte: "at least",
+    eq: "exactly"
+};
+
+function describe(condition: Condition): string {
+    return `${condition.check}: ${operatorLabels[condition.operator] ?? condition.operator} ${condition.expected}`;
+}
+
+function evaluationDetail(evaluation: ConditionEvaluation): string {
+    if (evaluation.status === "UNKNOWN") {
+        return "Current value unknown; the intended condition can still be remembered.";
+    }
+    return `Current value: ${evaluation.actual}. Condition ${evaluation.status.toLowerCase()}.`;
+}
+
+type IntentItem = vscode.QuickPickItem & (
+    { intentKind: "answer"; option: RawAnswer } |
+    { intentKind: "custom" } |
+    { intentKind: "unsure" }
+);
+
+export class QuestionPresenter {
+    async present(
+        result: GeneratedQuestion,
+        analysis: AnalysisResult,
+        checks: SupportedCheck[],
+        validator: DecisionValidator
+    ): Promise<ConfirmedAnswer | undefined> {
+        const { question } = result;
+        const items: IntentItem[] = question.options
+            .filter(option => option.label.trim().toLowerCase() !== "not sure")
+            .map<IntentItem>(option => ({
+                intentKind: "answer",
+                label: option.label,
+                detail: `AI assessment (not verified): ${option.currentCodeImpact}`,
+                option
+            }));
+
+        items.push(
+            { intentKind: "custom", label: "Specify another intent...", detail: "Remember a requirement in your own words." },
+            { intentKind: "unsure", label: "Not sure", detail: "Leave this concern unresolved." }
+        );
+
+        const selected = await vscode.window.showQuickPick(items, {
+            title: question.question,
+            placeHolder: question.explanation,
+            ignoreFocusOut: true
+        });
+        if (!selected) {
+            return undefined;
+        }
+
+        if (selected.intentKind === "unsure") {
+            return {
+                label: "Not sure",
+                reason: "Developer has not confirmed the intended behavior.",
+                consequence: question.explanation,
+                currentCodeImpact: "Intended behavior is unresolved.",
+                intentConfirmed: false,
+                condition: null
+            };
+        }
+
+        if (selected.intentKind === "custom") {
+            const intent = await vscode.window.showInputBox({
+                title: "What behavior must this code preserve?",
+                prompt: "Enter the engineering or business requirement.",
+                ignoreFocusOut: true,
+                validateInput: value => value.trim() ? undefined : "Enter the intended behavior."
+            });
+            if (intent === undefined) {
+                return undefined;
+            }
+            return {
+                label: intent.trim(), reason: intent.trim(),
+                consequence: question.explanation,
+                currentCodeImpact: "The current code has not been evaluated against this custom requirement.",
+                intentConfirmed: true, condition: null
+            };
+        }
+
+        // Selecting a substantive intent confirms the requirement, not the implementation.
+        // Only ask a follow-up when a machine-checkable condition was proposed.
+        const option = selected.option;
+        let condition: Condition | null = null;
+        if (option.proposedCondition) {
+            const confirmed = await this.confirmMonitoring(
+                option.proposedCondition, analysis, checks, validator
+            );
+            if (confirmed === undefined) {
+                return undefined;
+            }
+            condition = confirmed;
+        }
+
+        return {
+            label: option.label,
+            reason: option.label,
+            consequence: option.consequence,
+            currentCodeImpact: option.currentCodeImpact,
+            intentConfirmed: true,
+            condition
+        };
+    }
+
+    private async confirmMonitoring(
+        proposed: Condition,
+        analysis: AnalysisResult,
+        checks: SupportedCheck[],
+        validator: DecisionValidator
+    ): Promise<Condition | null | undefined> {
+        const evaluation = validator.evaluateCondition(proposed, analysis, checks);
+        const choices: (vscode.QuickPickItem & { action: "use" | "edit" | "none" })[] = [
+            {
+                label: `Monitor ${describe(proposed)}`,
+                detail: evaluationDetail(evaluation),
+                action: "use"
+            },
+            { label: "Edit the comparison or threshold", action: "edit" },
+            {
+                label: "Remember intent without this automatic check",
+                detail: "Choose this if the condition does not express your actual requirement.",
+                action: "none"
+            }
+        ];
+        const selection = await vscode.window.showQuickPick(choices, {
+            title: "Does this proposed check represent your intent?",
+            placeHolder: "Confirm the requirement even if the current value violates it.",
+            ignoreFocusOut: true
+        });
+        if (!selection) {
+            return undefined;
+        }
+        if (selection.action === "use") {
+            return proposed;
+        }
+        if (selection.action === "none") {
+            return null;
+        }
+
+        const check = checks.find(item => item.checkId === proposed.check);
+        if (!check) {
+            return undefined;
+        }
+        const operator = await vscode.window.showQuickPick(
+            check.operators.map(value => ({ label: operatorLabels[value] ?? value, value })),
+            { title: "Select the intended comparison", ignoreFocusOut: true }
+        );
+        if (!operator) {
+            return undefined;
+        }
+        const actual = validator.currentValue(check.checkId, analysis);
+        const value = await vscode.window.showInputBox({
+            title: `Expected value (current: ${actual ?? "unknown"})`,
+            value: String(proposed.expected),
+            prompt: "Set the requirement, not necessarily the current value.",
+            ignoreFocusOut: true,
+            validateInput: text => {
+                if (!/^-?\d+$/.test(text.trim()) || !Number.isSafeInteger(Number(text))) {
+                    return "Enter an integer.";
+                }
+                try {
+                    validator.evaluateCondition({
+                        check: check.checkId,
+                        operator: operator.value,
+                        expected: Number(text)
+                    }, analysis, checks);
+                    // Valid conditions are allowed even if currently violated or unknown.
+                    return undefined;
+                } catch (error) {
+                    return error instanceof Error ? error.message : String(error);
+                }
+            }
+        });
+        if (value === undefined) {
+            return undefined;
+        }
+        return { check: check.checkId, operator: operator.value, expected: Number(value) };
+    }
+}

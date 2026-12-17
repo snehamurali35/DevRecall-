@@ -1,3 +1,4 @@
+import path from "node:path";
 import { PromptBuilder } from "./PromptBuilder.js";
 import { ResponseValidator } from "./ResponseValidator.js";
 export class QuestionGenerator {
@@ -9,23 +10,48 @@ export class QuestionGenerator {
         this.aiService = aiService;
         this.knowledgeLoader = knowledgeLoader;
     }
-    async generate(analyzerOutput) {
+    isReviewed(detection, considerationId, analyzerOutput, projectRoot) {
+        return analyzerOutput.memory.decisions.some(decision => decision.status === "accepted" &&
+            decision.considerationId === considerationId &&
+            decision.source.symbol === detection.symbol &&
+            decision.source.patternId === detection.patternId &&
+            path.resolve(projectRoot, decision.source.file) ===
+                path.resolve(projectRoot, detection.filePath));
+    }
+    async generate(analyzerOutput, projectRoot) {
         const results = [];
         const supportedChecks = await this.knowledgeLoader.getSupportedChecks();
         for (const detection of analyzerOutput.analysis.detections) {
             const knowledge = await this.knowledgeLoader.getPatternKnowledge(detection.patternId);
-            if (knowledge.length === 0) {
+            // Remove previously confirmed considerations.
+            const pendingKnowledge = knowledge.map(pattern => ({
+                ...pattern,
+                considerations: pattern.considerations.filter(consideration => !this.isReviewed(detection, consideration.id, analyzerOutput, projectRoot))
+            })).filter(pattern => pattern.considerations.length > 0);
+            // No unanswered concerns for this detection.
+            if (pendingKnowledge.length === 0) {
                 continue;
             }
-            const prompt = this.promptBuilder.build(detection, analyzerOutput, knowledge, supportedChecks);
+            const pendingIds = new Set(pendingKnowledge.flatMap(pattern => pattern.considerations.map(consideration => consideration.id)));
+            const prompt = this.promptBuilder.build(detection, analyzerOutput, pendingKnowledge, supportedChecks);
             const response = await this.aiService.generate(prompt);
-            console.log("\nRaw AI response:");
+            console.log("Raw AI response:");
             console.log(JSON.stringify(response, null, 2));
             const questions = this.validator.validate(response, supportedChecks);
             for (const question of questions) {
+                // Do not trust AI to avoid repeated questions.
+                if (!pendingIds.has(question.considerationId)) {
+                    continue;
+                }
+                // Allow only one question per consideration
+                // during this review of the detection.
+                pendingIds.delete(question.considerationId);
                 results.push({
                     detection,
-                    question
+                    question: {
+                        ...question,
+                        category: detection.category
+                    }
                 });
                 if (results.length === 3) {
                     return results;
