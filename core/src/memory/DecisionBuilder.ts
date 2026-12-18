@@ -1,16 +1,20 @@
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 
 import type { GeneratedQuestion } from "../ai/QuestionGenerator.js";
 import type { ConfirmedAnswer } from "../models/ConfirmedAnswer.js";
 import type { Decision } from "../models/Decision.js";
+import { describeCondition } from "./MonitoringCondition.js";
+import type { AnalysisResult } from "../models/Analysis.js";
+import { captureSemanticBaseline } from "../semantic/SemanticEvidence.js";
 
 export class DecisionBuilder {
 
     build(
         result: GeneratedQuestion,
         selected: ConfirmedAnswer,
-        projectRoot: string
+        projectRoot: string,
+        analysis?: AnalysisResult
     ): Decision {
 
         const { detection, question } = result;
@@ -30,20 +34,51 @@ export class DecisionBuilder {
             );
         }
 
+        const evidence = [`Source: ${detection.symbol}`, `Pattern: ${detection.patternId}`];
+        const calls = detection.evidence?.candidatePersistenceCalls;
+        if (Array.isArray(calls)) {
+            for (const call of calls) {
+                if (typeof call === "string") evidence.push(`Possible persistence call: ${call}`);
+            }
+        }
+        const mutations = detection.evidence?.mutations;
+        if (Array.isArray(mutations)) evidence.push(`Observed mutation expressions: ${mutations.length}`);
+
+        const citations = detection.evidence?.citations;
+        if (Array.isArray(citations)) {
+            for (const citation of citations) {
+                if (typeof citation === "string") evidence.push(`Evidence: ${citation}`);
+            }
+        }
+        const discovered = result.discoveryOrigin === "ai-discovered";
+        const fingerprint = discovered && typeof detection.evidence?.methodFingerprint === "string"
+            ? detection.evidence.methodFingerprint
+            : "sha256:" + createHash("sha256").update(JSON.stringify(detection.evidence ?? null)).digest("hex");
+
         return {
             id: `DEC-${randomUUID()}`,
 
             category: detection.category,
-considerationId: question.considerationId,
+            considerationId: question.considerationId,
 
             title: question.question,
 
             reason: selected.reason,
+            requirement: selected.intentConfirmed
+                ? `${question.question} — ${selected.reason}`
+                : null,
+            // Describe only the monitoring assumption explicitly confirmed by the user.
+            assumption: selected.condition ? describeCondition(selected.condition) : null,
+            discoveryOrigin: result.discoveryOrigin ?? "catalog",
+            evidence,
+            semanticBaseline: selected.intentConfirmed && !selected.condition && analysis
+                ? captureSemanticBaseline(analysis, detection.filePath, detection.symbol) ?? null
+                : null,
 
             source: {
                 file: relativeFile.split(path.sep).join("/"),
                 symbol: detection.symbol,
-                fingerprint: "",
+                fingerprint,
                 patternId: detection.patternId
             },
 
@@ -51,7 +86,7 @@ considerationId: question.considerationId,
 
             consequence: selected.consequence,
 
-            status: selected.intentConfirmed ? "accepted" : "unresolved"
+            status: selected.dismissed ? "dismissed" : selected.intentConfirmed ? "accepted" : "unresolved"
         };
     }
 }

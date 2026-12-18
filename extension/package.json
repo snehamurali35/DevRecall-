@@ -14,6 +14,23 @@
 ], 
   "main": "./dist/extension.js",
   "contributes": {
+    "configuration": {
+      "title": "DevRecall",
+      "properties": {
+        "devrecall.experimentalDiscovery": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Enable experimental local Ollama discovery of new concerns on saved Java files. Sends structured method facts and relevant decision feedback to the loopback Ollama server; no cloud provider is used for this discovery mode."
+        },
+        "devrecall.experimentalSemanticVerification": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Review confirmed unmonitored method requirements when source changes. Sends remembered intent, bounded redacted syntax facts and historical evidence to the loopback Ollama server. Findings are advisory, not verified violations."
+        }
+      }
+    },
     "commands": [
       {
         "command": "devrecall.analyzeCurrentFile",

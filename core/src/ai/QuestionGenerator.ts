@@ -21,6 +21,7 @@ import type {
 export interface GeneratedQuestion {
     detection: Detection;
     question: Question;
+    discoveryOrigin?: "catalog" | "ai-discovered";
 }
 
 export class QuestionGenerator {
@@ -57,10 +58,12 @@ export class QuestionGenerator {
 
     async generate(
         analyzerOutput: AnalyzerOutput,
-        projectRoot: string
+        projectRoot: string,
+        limit = 3
     ): Promise<GeneratedQuestion[]> {
 
         const results: GeneratedQuestion[] = [];
+        if (limit <= 0) return results;
 
         const supportedChecks: SupportedCheck[] =
             await this.knowledgeLoader.getSupportedChecks();
@@ -103,11 +106,19 @@ export class QuestionGenerator {
                 )
             );
 
+            // A field detection cannot be used as a method annotation target.
+            const isMethod = analyzerOutput.analysis.sourceFacts?.methods.some(
+                method => method.symbol === detection.symbol
+            ) ?? false;
+            const applicableChecks = supportedChecks.filter(check =>
+                check.targetKind !== "method" || isMethod
+            );
+
             const prompt = this.promptBuilder.build(
                 detection,
                 analyzerOutput,
                 pendingKnowledge,
-                supportedChecks
+                applicableChecks
             );
 
             const response =
@@ -118,7 +129,7 @@ export class QuestionGenerator {
 
             const questions = this.validator.validate(
                 response,
-                supportedChecks
+                applicableChecks
             );
 
             for (const question of questions) {
@@ -134,13 +145,14 @@ export class QuestionGenerator {
 
                 results.push({
                     detection,
+                    discoveryOrigin: "catalog",
                     question: {
                         ...question,
                         category: detection.category
                     }
                 });
 
-                if (results.length === 3) {
+                if (results.length >= limit) {
                     return results;
                 }
             }

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-DEMO-SEMANTIC-REFUND",
+      "category": "payment-operation-consistency",
+      "considerationId": "discovery:refund-invocation-limit",
+      "title": "How many times may a refund be invoked in one workflow execution?",
+      "reason": "Each execution must invoke paymentGateway.refund at most once, even when publishing an event.",
+      "requirement": "Each execution of refund must invoke paymentGateway.refund at most once.",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "source": {
+        "file": "RefundWorkflow.java",
+        "symbol": "demo.RefundWorkflow#refund(String)",
+        "fingerprint": "",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "evidence": [
+        "Source: demo.RefundWorkflow#refund(String)",
+        "Evidence: Call: paymentGateway.refund",
+        "Evidence: Call: orderEvents.publishRefunded"
+      ],
+      "condition": null,
+      "consequence": "If both refund invocations perform the operation, an order could be refunded twice.",
+      "status": "accepted"
+    }
+  ]
+}

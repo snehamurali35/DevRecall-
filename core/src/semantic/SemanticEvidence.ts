@@ -1,0 +1,110 @@
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvidence.js";
+import type { AnalyzerOutput, MethodFacts, AnalysisResult } from "../models/Analysis.js";
+import type { Decision, SemanticBaseline } from "../models/Decision.js";
+
+export type SemanticEvidence = { id: string; kind: "current" | "added" | "removed" | "original-citation"; text: string };
+
+export interface SemanticReviewJob {
+    decision: Decision;
+    key: string;
+    snapshotKey: string;
+    baselineKind: "recorded-method-facts" | "legacy-citations-only";
+    evidence: SemanticEvidence[];
+    hasVisibleChange: boolean;
+}
+
+export interface SemanticReviewPlan {
+    jobs: SemanticReviewJob[];
+    unchanged: { key: string; snapshotKey: string }[];
+    unavailable: { decision: Decision; key: string; snapshotKey: string; reason: string }[];
+}
+
+function hash(value: unknown): string {
+    return "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+/** Bounded, literal-free lexical facts. Order is syntactic, not a runtime trace. */
+export function semanticFacts(method: MethodFacts): string[] {
+    const calls = method.calls.slice(0, 16);
+    const counts = new Map<string, number>();
+    for (const call of method.calls) counts.set(call, (counts.get(call) ?? 0) + 1);
+    return [
+        ...method.annotations.slice(0, 5).map(value => "Explicit annotation: " + value),
+        ...method.unresolvedAnnotations.slice(0, 3).map(value => "Unresolved annotation: " + value),
+        ...calls.map((call, i) => "Lexical call " + (i + 1) + ": " + call),
+        ...[...counts].slice(0, 12).map(([call,count]) => "Call occurrences: " + call + " = " + count),
+        "Total observed call occurrences: " + method.calls.length,
+        ...(method.statementKinds ?? []).slice(0, 12).map((kind, i) => "Statement " + (i + 1) + ": " + kind),
+        ...(method.modifiers ?? []).slice(0, 5).map(value => "Modifier: " + value),
+        ...((method.semanticShape ?? []).slice(0, 42).map((value, i) => "Syntax " + (i + 1) + ": " + value)),
+        "Further syntax or operations may be omitted. Literal values are not inspected."
+    ].map(value => value.slice(0, 160));
+}
+
+export function captureSemanticBaseline(analysis: AnalysisResult, file: string, symbol: string): SemanticBaseline | undefined {
+    const facts = analysis.sourceFacts;
+    if (!facts || path.resolve(facts.filePath) !== path.resolve(file)) return undefined;
+    const methods = facts.methods.filter(method => method.symbol === symbol && method.hasBody === true);
+    if (methods.length !== 1) return undefined;
+    return { methodFingerprint: methodFingerprint(methods[0]), facts: semanticFacts(methods[0]) };
+}
+
+export function semanticDecisionKey(decision: Decision): string {
+    // Include the actual confirmed intent; a revised decision must invalidate cache.
+    return hash([decision.id, decision.status, decision.condition, decision.requirement,
+        decision.reason, decision.source, decision.semanticBaseline ?? null, decision.evidence ?? []]);
+}
+
+export function planSemanticReviews(output: AnalyzerOutput, root: string, sourceFile: string): SemanticReviewPlan {
+    const plan: SemanticReviewPlan = { jobs: [], unchanged: [], unavailable: [] };
+    const facts = output.analysis.sourceFacts;
+    const file = path.resolve(sourceFile);
+    const relative = path.relative(root, file);
+    if (!facts || path.resolve(facts.filePath) !== file || relative === ".." ||
+        relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) return plan;
+
+    for (const d of output.memory.decisions) {
+        // Never silently treat an unsupported deterministic condition as an AI check.
+        if (d.status !== "accepted" || d.condition !== null ||
+            !(d.source.patternId === DISCOVERY_PATTERN || d.semanticBaseline) ||
+            path.resolve(root, d.source.file) !== file || !d.reason?.trim()) continue;
+        const decisionKey = semanticDecisionKey(d);
+        const key = hash([path.resolve(root),d.id]);
+        const methods = facts.methods.filter(m => m.symbol === d.source.symbol && m.hasBody === true);
+        if (methods.length !== 1) {
+            plan.unavailable.push({ decision:d, key, snapshotKey:hash([decisionKey,"missing-method"]),
+                reason:"The original method cannot be uniquely identified in the saved file." });
+            continue;
+        }
+        const method = methods[0], fingerprint = methodFingerprint(method);
+        const snapshotKey = hash([decisionKey,fingerprint]);
+        const historicalFingerprint = d.semanticBaseline?.methodFingerprint ?? d.source.fingerprint;
+        if (historicalFingerprint === fingerprint) {
+            plan.unchanged.push({key,snapshotKey});
+            continue; // No implementation change relative to the recorded intent.
+        }
+
+        const current = semanticFacts(method);
+        const evidence: SemanticEvidence[] = current.map((text,i) => ({id:"C"+(i+1),kind:"current",text}));
+        const baseline = d.semanticBaseline?.facts;
+        let hasVisibleChange = true;
+        if (Array.isArray(baseline)) {
+            const added = current.filter(text => !baseline.includes(text));
+            const removed = baseline.filter(text => !current.includes(text));
+            evidence.push(...added.slice(0,18).map((text,i) => ({id:"A"+(i+1),kind:"added" as const,text})));
+            evidence.push(...removed.slice(0,18).map((text,i) => ({id:"R"+(i+1),kind:"removed" as const,text})));
+            hasVisibleChange = added.length > 0 || removed.length > 0;
+        } else {
+            // An old discovery stored citations, not a complete before snapshot.
+            // Do not manufacture a historical diff from a partial citation list.
+            evidence.push(...(d.evidence ?? []).filter(text => text.startsWith("Evidence: "))
+                .slice(0,10).map((text,i) => ({id:"B"+(i+1),kind:"original-citation" as const,text})));
+        }
+
+        plan.jobs.push({decision:d,key,snapshotKey,baselineKind:Array.isArray(baseline)
+            ? "recorded-method-facts" : "legacy-citations-only", evidence,hasVisibleChange});
+    }
+    return plan;
+}

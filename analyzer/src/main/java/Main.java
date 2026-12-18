@@ -3,6 +3,8 @@ package com.devrecall;
 import com.devrecall.engine.AnalysisEngine;
 import com.devrecall.engine.DecisionVerificationEngine;
 import com.devrecall.detector.InMemoryStateDetector;
+import com.devrecall.detector.MultiplePersistenceCallsDetector;
+import com.devrecall.checker.AnnotationPresenceChecker;
 import com.devrecall.checker.DeploymentReplicaChecker;
 import com.devrecall.memory.DecisionStore;
 import com.devrecall.model.*;
@@ -28,7 +30,7 @@ public class Main {
 
         // 1. Analyze current code and configuration
         AnalysisEngine engine = new AnalysisEngine(
-            List.of(new InMemoryStateDetector())
+            List.of(new InMemoryStateDetector(), new MultiplePersistenceCallsDetector())
         );
 
         AnalysisResult analysis =
@@ -42,7 +44,7 @@ public class Main {
         // 3. Register supported condition checkers
         DecisionVerificationEngine verificationEngine =
             new DecisionVerificationEngine(
-                List.of(new DeploymentReplicaChecker())
+                List.of(new DeploymentReplicaChecker(), new AnnotationPresenceChecker())
             );
 
         // 4. Verify previously accepted decisions

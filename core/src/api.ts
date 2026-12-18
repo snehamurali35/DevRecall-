@@ -24,3 +24,15 @@ export type {
     AnalyzerOutput,
     VerificationResult
 } from "./models/Analysis.js";
+
+export { describeCondition } from "./memory/MonitoringCondition.js";
+export type { MethodFacts, SourceFacts } from "./models/Analysis.js";
+
+export { DiscoveryService } from "./discovery/DiscoveryService.js";
+export { ReviewService } from "./discovery/ReviewService.js";
+export { discoveryEligible, isQuestionCurrent, isQuestionReviewed, reviewSignature, summarizeDiscoveryFeedback } from "./discovery/DiscoveryEvidence.js";
+
+export { SemanticReviewService } from "./semantic/SemanticReviewService.js";
+export type { SemanticReviewResult } from "./semantic/SemanticReviewService.js";
+export { planSemanticReviews, semanticDecisionKey } from "./semantic/SemanticEvidence.js";
+export { fileFingerprint } from "./analyzer/AnalyzerClient.js";

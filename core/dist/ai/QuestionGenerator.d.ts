@@ -5,6 +5,7 @@ import type { AnalyzerOutput, Detection } from "../models/Analysis.js";
 export interface GeneratedQuestion {
     detection: Detection;
     question: Question;
+    discoveryOrigin?: "catalog" | "ai-discovered";
 }
 export declare class QuestionGenerator {
     private readonly aiService;
@@ -13,5 +14,5 @@ export declare class QuestionGenerator {
     private readonly validator;
     constructor(aiService: AIProvider, knowledgeLoader: KnowledgeLoader);
     private isReviewed;
-    generate(analyzerOutput: AnalyzerOutput, projectRoot: string): Promise<GeneratedQuestion[]>;
+    generate(analyzerOutput: AnalyzerOutput, projectRoot: string, limit?: number): Promise<GeneratedQuestion[]>;
 }

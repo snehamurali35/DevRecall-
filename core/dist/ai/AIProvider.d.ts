@@ -1,3 +1,3 @@
 export interface AIProvider {
-    generate(prompt: string): Promise<unknown>;
+    generate(prompt: string, responseFormat?: Record<string, unknown>): Promise<unknown>;
 }

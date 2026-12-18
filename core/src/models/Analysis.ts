@@ -16,22 +16,46 @@ export interface DeploymentContext {
     sourceFile: string;
 }
 
+export interface MethodFacts {
+    symbol: string;
+    className: string;
+    methodName: string;
+    lineNumber: number;
+    annotations: string[];
+    unresolvedAnnotations: string[];
+    calls: string[];
+    hasBody?: boolean;
+    statementKinds?: string[];
+    modifiers?: string[];
+    returnType?: string;
+    bodyFingerprint?: string;
+    semanticShape?: string[];
+    semanticShapeComplete?: boolean;
+}
+
+export interface SourceFacts {
+    filePath: string;
+    methods: MethodFacts[];
+}
+
 export interface AnalysisResult {
     detections: Detection[];
     deploymentContext: DeploymentContext | null;
+    sourceFacts?: SourceFacts | null;
 }
 export interface VerificationResult {
     decisionId: string;
     title: string;
     status: "SATISFIED" | "VIOLATED" | "UNKNOWN";
     reason: string;
-    expected: number | null;
-    actual: number | null;
+    expected: number | boolean | null;
+    actual: number | boolean | null;
     consequence: string;
 }
 export interface AnalyzerOutput {
     analysis: AnalysisResult;
     memory: DecisionMemory;
     verificationResults: VerificationResult[];
+    analyzedContentFingerprint?: string;
 }
 

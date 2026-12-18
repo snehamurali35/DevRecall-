@@ -2,7 +2,8 @@ import { z } from "zod";
 export const ProposedConditionSchema = z.object({
     check: z.string().min(1),
     operator: z.string().min(1),
-    expected: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER)
+    expected: z.union([z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER), z.boolean()]),
+    target: z.object({ annotation: z.string().min(1) }).strict().nullable().optional()
 }).strict();
 export const RawAnswerSchema = z.object({
     label: z.string().min(1),

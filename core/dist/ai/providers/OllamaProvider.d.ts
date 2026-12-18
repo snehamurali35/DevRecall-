@@ -3,5 +3,5 @@ import "dotenv/config";
 export declare class OllamaProvider implements AIProvider {
     private readonly model;
     constructor();
-    generate(prompt: string): Promise<unknown>;
+    generate(prompt: string, responseFormat?: Record<string, unknown>): Promise<unknown>;
 }

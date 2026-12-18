@@ -94,11 +94,15 @@ export class WorkspaceMonitor implements vscode.Disposable {
 
         try {
 
-            const { AnalyzerClient, DecisionStore } =
+            const { AnalyzerClient, DecisionStore, KnowledgeLoader } =
                 await import("core");
 
             const analyzer =
                 new AnalyzerClient(this.analyzerPath);
+
+            const checks = await new KnowledgeLoader(
+                path.resolve(this.analyzerPath, "..", "knowledge")
+            ).getSupportedChecks();
 
             for (const [projectRoot, changedFiles] of changes) {
 
@@ -139,12 +143,10 @@ export class WorkspaceMonitor implements vscode.Disposable {
                     const sourceChanged =
                         changedFiles.has(sourceFile);
 
-                    const configurationChanged =
-                        decision.condition.check ===
-                            "deployment-replicas" &&
-                        changedFiles.has(
-                            path.join(projectRoot, "deployment.yaml")
-                        );
+                    const check = checks.find(item => item.checkId === decision.condition?.check);
+                    const configurationChanged = check?.configurationFiles?.some(
+                        file => changedFiles.has(path.resolve(projectRoot, file))
+                    ) ?? false;
 
                     if (!sourceChanged && !configurationChanged) {
                         continue;
@@ -163,6 +165,8 @@ export class WorkspaceMonitor implements vscode.Disposable {
 
                     if (
                         changedFile.endsWith(".java") &&
+                        !path.relative(projectRoot, changedFile).split(path.sep)
+                            .some(segment => ["target", "build", ".git", "node_modules"].includes(segment)) &&
                         !affectedSources.has(changedFile)
                     ) {
                         affectedSources.set(
@@ -246,7 +250,7 @@ export class WorkspaceMonitor implements vscode.Disposable {
                         });
                         if (changedFiles.has(sourceFile)) {
 
-                            await this.automaticQuestions.process(
+                            this.automaticQuestions.enqueue(
                                 result,
                                 projectRoot,
                                 sourceFile

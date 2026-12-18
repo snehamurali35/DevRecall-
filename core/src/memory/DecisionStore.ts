@@ -1,70 +1,73 @@
 import path from "node:path";
-import { readFile, writeFile, rename } from "node:fs/promises";
+import { readFile, writeFile, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-
-import type {
-    Decision,
-    DecisionMemory
-} from "../models/Decision.js";
+import { DISCOVERY_PATTERN } from "../discovery/DiscoveryEvidence.js";
+import type { Decision, DecisionMemory } from "../models/Decision.js";
 
 export class DecisionStore {
-
+    private static readonly writes = new Map<string, Promise<void>>();
     private readonly filePath: string;
 
     constructor(projectRoot: string) {
-        this.filePath = path.join(
-            projectRoot,
-            "decisions.json"
-        );
+        this.filePath = path.resolve(projectRoot, "decisions.json");
     }
 
     async load(): Promise<DecisionMemory> {
-
         try {
-            const content = await readFile(
-                this.filePath,
-                "utf-8"
-            );
-
-            const memory = JSON.parse(content);
-
-            if (
-                memory.schemaVersion !== 1 ||
-                !Array.isArray(memory.decisions)
-            ) {
+            const memory = JSON.parse(await readFile(this.filePath, "utf-8"));
+            if (memory.schemaVersion !== 1 || !Array.isArray(memory.decisions)) {
                 throw new Error("Invalid decision memory format.");
             }
-
             return memory;
-
         } catch (error) {
-
             if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-                return {
-                    schemaVersion: 1,
-                    decisions: []
-                };
+                return { schemaVersion: 1, decisions: [] };
             }
-
             throw error;
         }
     }
 
+    /** Serialize writes within this extension/core process. Not a multi-process lock. */
     async save(decision: Decision): Promise<void> {
+        const previous = DecisionStore.writes.get(this.filePath) ?? Promise.resolve();
+        const write = previous.catch(() => undefined).then(() => this.append(decision));
+        DecisionStore.writes.set(this.filePath, write);
+        try {
+            await write;
+        } finally {
+            if (DecisionStore.writes.get(this.filePath) === write) {
+                DecisionStore.writes.delete(this.filePath);
+            }
+        }
+    }
 
+    private async append(decision: Decision): Promise<void> {
         const memory = await this.load();
-
-        memory.decisions.push(decision);
-
-        const tempPath =
-            `${this.filePath}.${randomUUID()}.tmp`;
-
-        await writeFile(
-            tempPath,
-            JSON.stringify(memory, null, 2),
-            "utf-8"
+        const root = path.dirname(this.filePath);
+        // Do not guess which old records without considerationId are equivalent.
+        const duplicate = memory.decisions.some(existing =>
+            existing.id === decision.id ||
+            (!!decision.considerationId &&
+                existing.considerationId === decision.considerationId &&
+                existing.source.symbol === decision.source.symbol &&
+                existing.source.patternId === decision.source.patternId &&
+                path.resolve(root, existing.source.file) === path.resolve(root, decision.source.file) &&
+                (existing.status === "accepted" ||
+                    (existing.status === decision.status &&
+                        (decision.source.patternId !== DISCOVERY_PATTERN ||
+                            existing.source.fingerprint === decision.source.fingerprint))))
         );
-
-        await rename(tempPath, this.filePath);
+        if (duplicate) {
+            throw new Error("This concern already has a recorded decision. Explicit revision is required.");
+        }
+        // A later accepted answer may resolve an earlier unresolved entry; history is preserved.
+        memory.decisions.push(decision);
+        const temporary = `${this.filePath}.${randomUUID()}.tmp`;
+        try {
+            await writeFile(temporary, JSON.stringify(memory, null, 2) + "\n", "utf-8");
+            await rename(temporary, this.filePath);
+        } finally {
+            await rm(temporary, { force: true });
+        }
     }
 }

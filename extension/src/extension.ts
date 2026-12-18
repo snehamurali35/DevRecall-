@@ -5,6 +5,7 @@ import type { DecisionEvaluation } from "core" with { "resolution-mode": "import
 import { VerificationPresenter } from "./ui/VerificationPresenter";
 import { WorkspaceMonitor } from "./monitoring/WorkspaceMonitor";
 import { AutomaticQuestionService } from "./monitoring/AutomaticQuestionService";
+import { SemanticVerificationService } from "./monitoring/SemanticVerificationService";
 
 export function activate(context: vscode.ExtensionContext) {
 
@@ -15,7 +16,8 @@ export function activate(context: vscode.ExtensionContext) {
             context.extensionPath,
             "..",
             "knowledge"
-        )
+        ),
+        new SemanticVerificationService(context.workspaceState)
     );
 
 const monitor = new WorkspaceMonitor(
@@ -85,7 +87,10 @@ const monitor = new WorkspaceMonitor(
                 const {
                     AnalyzerClient,
                     KnowledgeLoader,
-                    QuestionGenerator,
+                    ReviewService,
+                    discoveryEligible,
+                    isQuestionCurrent,
+                    isQuestionReviewed,
                     AIProviderFactory, 
                     DecisionBuilder,
                     DecisionStore,
@@ -124,7 +129,12 @@ const monitor = new WorkspaceMonitor(
                     `DevRecall detected ${result.analysis.detections.length} engineering patterns.`
                 );
 
-                if (result.analysis.detections.length === 0) {
+                const discoveryEnabled = vscode.workspace.isTrusted &&
+                    vscode.workspace.getConfiguration("devrecall", document.uri)
+                        .get<boolean>("experimentalDiscovery", false) &&
+                    process.env.AI_PROVIDER?.toLowerCase() === "ollama";
+                if (result.analysis.detections.length === 0 &&
+                    !(discoveryEnabled && discoveryEligible(result))) {
                     return;
                 }
                 
@@ -138,7 +148,7 @@ const monitor = new WorkspaceMonitor(
                 const knowledgeLoader = new KnowledgeLoader(knowledgePath);
                 
                 // Try using questions generated automatically.
-                let questions = automaticQuestions.takePending(
+                let questions = await automaticQuestions.takePending(
                     filePath,
                     result,
                     projectRoot
@@ -149,7 +159,9 @@ const monitor = new WorkspaceMonitor(
                     // No cached questions, so use manual generation.
                     const permission =
                         await vscode.window.showInformationMessage(
-                            "Generate engineering questions using your configured AI provider?",
+                            discoveryEnabled
+                                ? "Generate questions, including experimental discovery from Java method facts, using local Ollama?"
+                                : "Generate engineering questions using your configured AI provider?",
                             "Generate Questions",
                             "Cancel"
                         );
@@ -160,9 +172,10 @@ const monitor = new WorkspaceMonitor(
                 
                     const aiProvider = AIProviderFactory.create();
                 
-                    const questionGenerator = new QuestionGenerator(
+                    const questionGenerator = new ReviewService(
                         aiProvider,
-                        knowledgeLoader
+                        knowledgeLoader,
+                        discoveryEnabled ? AIProviderFactory.createLocalDiscovery() : undefined
                     );
                 
                     questions = await vscode.window.withProgress(
@@ -208,7 +221,8 @@ const monitor = new WorkspaceMonitor(
                     const decision = decisionBuilder.build(
                         question,
                         selected,
-                        projectRoot
+                        projectRoot,
+                        result.analysis
                     );
                 
                     console.log(
@@ -226,16 +240,15 @@ const monitor = new WorkspaceMonitor(
                     }
 
                     const latest = await analyzer.analyze(filePath, projectRoot);
-                    const current = latest.analysis.detections.find(detection =>
-                        detection.symbol === question.detection.symbol &&
-                        detection.patternId === question.detection.patternId &&
-                        detection.filePath === question.detection.filePath
-                    );
-                    if (!current ||
-                        JSON.stringify(current.evidence) !== JSON.stringify(question.detection.evidence)) {
+                    if (!isQuestionCurrent(question, latest)) {
                         vscode.window.showWarningMessage(
                             "DevRecall: Code evidence changed. Reanalyze before recording this decision."
                         );
+                        continue;
+                    }
+
+                    if (isQuestionReviewed(question, latest, projectRoot)) {
+                        vscode.window.showInformationMessage("DevRecall: This concern has already been reviewed.");
                         continue;
                     }
 
@@ -253,15 +266,24 @@ const monitor = new WorkspaceMonitor(
                         vscode.window.showWarningMessage("DevRecall: Save and reanalyze your edits before recording.");
                         continue;
                     }
-                    await decisionStore.save(decision);
+                    try {
+                        await decisionStore.save(decision);
+                    } catch (error) {
+                        vscode.window.showWarningMessage(
+                            `DevRecall: Decision could not be saved. ${String(error)}`
+                        );
+                        continue;
+                    }
                 
-                    if (!selected.intentConfirmed) {
+                    if (selected.dismissed) {
+                        vscode.window.showInformationMessage("DevRecall: Discovery dismissed. Feedback recorded for this evidence.");
+                    } else if (!selected.intentConfirmed) {
                         vscode.window.showInformationMessage("DevRecall: Concern recorded as unresolved.");
                     } else if (evaluation.status === "VIOLATED") {
                         vscode.window.showWarningMessage(
                             `DevRecall: Intent recorded, but the condition is already violated. ` +
                             `Expected ${decision.condition?.check} ${decision.condition?.operator} ${evaluation.expected}; ` +
-                            `actual ${evaluation.actual}. ${decision.consequence}`
+                            `actual ${evaluation.actual}. This verifies the condition, not overall correctness.`
                         );
                     } else if (evaluation.status === "UNKNOWN") {
                         vscode.window.showWarningMessage(

@@ -1,7 +1,8 @@
 export interface Condition {
     check: string;
     operator: string;
-    expected: number;
+    expected: number | boolean;
+    target?: { annotation: string } | null;
 }
 
 export interface DecisionSource {
@@ -18,7 +19,13 @@ export interface DecisionSource {
 export type DecisionStatus =
     | "accepted"
     | "requires-change"
-    | "unresolved";
+    | "unresolved"
+    | "dismissed";
+
+export interface SemanticBaseline {
+    methodFingerprint: string;
+    facts: string[];
+}
 
 export interface Decision {
     id: string;
@@ -29,7 +36,13 @@ export interface Decision {
     condition: Condition | null;
     consequence: string;
     status: DecisionStatus;
-    considerationId?: string;
+    considerationId?: string | null;
+    // Additive fields; old records are not silently interpreted as new requirements.
+    requirement?: string | null;
+    assumption?: string | null;
+    discoveryOrigin?: "catalog" | "ai-discovered" | "manual" | null;
+    evidence?: string[] | null;
+    semanticBaseline?: SemanticBaseline | null;
 }
 
 export interface DecisionMemory {

@@ -32,3 +32,14 @@ test("removes an unsupported proposed check but retains the question", () => {
     assert.equal(result.length, 1);
     assert.equal(result[0].options[0].proposedCondition, null);
 });
+
+test("accepts registered boolean source checks and removes invalid targets", () => {
+    const annotation = "org.springframework.transaction.annotation.Transactional";
+    const check = {checkId:"annotation-presence", description:"Annotation", valueType:"boolean",
+        operators:["eq"], requiredContext:["sourceFacts.methods"], allowedAnnotations:[annotation]};
+    const proposedCondition = {check:"annotation-presence", operator:"eq", expected:true, target:{annotation}};
+    const valid = validator.validate(response({...answer, proposedCondition}), [...checks,check]);
+    assert.deepEqual(valid[0].options[0].proposedCondition, proposedCondition);
+    const invalid = validator.validate(response({...answer, proposedCondition:{...proposedCondition,target:{annotation:"invented.Annotation"}}}), [...checks,check]);
+    assert.equal(invalid[0].options[0].proposedCondition, null);
+});

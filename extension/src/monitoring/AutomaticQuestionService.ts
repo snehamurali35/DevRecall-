@@ -5,6 +5,7 @@ import type {
     GeneratedQuestion
 } from "core" with { "resolution-mode": "import" };
 import * as path from "node:path";
+import { SemanticVerificationService } from "./SemanticVerificationService";
 export class AutomaticQuestionService {
 
     private readonly lastEvidence =
@@ -14,8 +15,39 @@ export class AutomaticQuestionService {
         new Map<string, GeneratedQuestion[]>();
 
     constructor(
-        private readonly knowledgePath: string
+        private readonly knowledgePath: string,
+        private readonly semanticVerification: SemanticVerificationService
     ) {}
+
+    // Keep slow AI generation off the historical verification scheduler.
+    private readonly queued = new Map<string, { result: AnalyzerOutput; projectRoot: string; sourceFile: string }>();
+    private generating = false;
+
+    enqueue(result: AnalyzerOutput, projectRoot: string, sourceFile: string): void {
+        const key = path.resolve(sourceFile);
+        this.queued.set(key, { result, projectRoot, sourceFile: key });
+        if (!this.generating) {void this.drain();}
+    }
+
+    private async drain(): Promise<void> {
+        if (this.generating) {return;}
+        this.generating = true;
+        try {
+            while (this.queued.size > 0) {
+                const next = this.queued.entries().next().value;
+                if (!next) {break;}
+                const [key, job] = next;
+                this.queued.delete(key);
+                try {
+                    await this.process(job.result, job.projectRoot, job.sourceFile);
+                } catch (error) {
+                    console.error("DevRecall automatic question generation failed:", key, error);
+                }
+            }
+        } finally {
+            this.generating = false;
+        }
+    }
 
     async process(
         result: AnalyzerOutput,
@@ -28,19 +60,34 @@ export class AutomaticQuestionService {
             return;
         }
 
-        if (result.analysis.detections.length === 0) {
+        // Run remembered intent review first even when there are zero new detections.
+        // Keep it on the same serial local-AI queue, separate from deterministic verification.
+        try {
+            await this.semanticVerification.process(result, projectRoot, sourceFile,
+                () => this.queued.has(sourceFile));
+        } catch (error) {
+            console.error("DevRecall historical semantic review failed:", error);
+        }
+        if (this.queued.has(sourceFile)) {
+            return;
+        }
+        const {
+            KnowledgeLoader,
+            AIProviderFactory,
+            ReviewService,
+            discoveryEligible,
+            reviewSignature
+        } = await import("core");
+        const enabled = vscode.workspace.isTrusted &&
+            vscode.workspace.getConfiguration("devrecall", vscode.Uri.file(sourceFile))
+                .get<boolean>("experimentalDiscovery", false);
+        if (result.analysis.detections.length === 0 && !(enabled && discoveryEligible(result))) {
             this.pendingQuestions.delete(sourceFile);
             this.lastEvidence.delete(sourceFile);
             return;
         }
 
-        const signature = JSON.stringify(
-            result.analysis.detections.map(detection => ({
-                symbol: detection.symbol,
-                patternId: detection.patternId,
-                evidence: detection.evidence
-            }))
-        );
+        const signature = reviewSignature(result, enabled, projectRoot, sourceFile);
 
         // Do not repeatedly generate questions for identical evidence.
         if (this.lastEvidence.get(sourceFile) === signature) {
@@ -50,12 +97,6 @@ export class AutomaticQuestionService {
         // Discard questions generated for the old implementation.
         this.pendingQuestions.delete(sourceFile);
 
-        const {
-            KnowledgeLoader,
-            AIProviderFactory,
-            QuestionGenerator
-        } = await import("core");
-
         const loader =
             new KnowledgeLoader(this.knowledgePath);
 
@@ -63,12 +104,17 @@ export class AutomaticQuestionService {
             AIProviderFactory.create();
 
         const generator =
-            new QuestionGenerator(provider, loader);
+            new ReviewService(provider, loader,
+                enabled ? AIProviderFactory.createLocalDiscovery() : undefined);
 
         const questions = await generator.generate(
             result,
             projectRoot
         );
+
+        // A newer saved snapshot was received while the model was working.
+        // Let the queued job handle it instead of presenting stale questions.
+        if (this.queued.has(sourceFile)) {return;}
 
         this.lastEvidence.set(sourceFile, signature);
 
@@ -108,11 +154,11 @@ export class AutomaticQuestionService {
         });
     }
 
-    takePending(
+    async takePending(
         sourceFile: string,
         result: AnalyzerOutput,
         projectRoot: string
-    ): GeneratedQuestion[] | undefined {
+    ): Promise<GeneratedQuestion[] | undefined> {
     
         const key = path.resolve(sourceFile);
     
@@ -123,35 +169,15 @@ export class AutomaticQuestionService {
         }
     
         this.pendingQuestions.delete(key);
-    
-        return questions.filter(question => {
-    
-            const current = result.analysis.detections.find(
-                detection =>
-                    detection.symbol === question.detection.symbol &&
-                    detection.patternId === question.detection.patternId &&
-                    detection.filePath === question.detection.filePath
-            );
-    
-            // Do not present questions based on outdated code.
-            if (
-                !current ||
-                JSON.stringify(current.evidence) !==
-                JSON.stringify(question.detection.evidence)
-            ) {
-                return false;
-            }
-    
-            // Do not present questions answered since generation.
-            return !result.memory.decisions.some(decision =>
-                decision.status === "accepted" &&
-                decision.considerationId ===
-                    question.question.considerationId &&
-                decision.source.symbol === current.symbol &&
-                decision.source.patternId === current.patternId &&
-                path.resolve(projectRoot, decision.source.file) ===
-                    path.resolve(current.filePath)
-            );
-        });
+        const { isQuestionCurrent, isQuestionReviewed } = await import("core");
+        const enabled = vscode.workspace.isTrusted &&
+            process.env.AI_PROVIDER?.toLowerCase() === "ollama" &&
+            vscode.workspace.getConfiguration("devrecall", vscode.Uri.file(sourceFile))
+                .get<boolean>("experimentalDiscovery", false);
+        return questions.filter(question =>
+            (question.discoveryOrigin !== "ai-discovered" || enabled) &&
+            isQuestionCurrent(question, result) &&
+            !isQuestionReviewed(question, result, projectRoot)
+        );
     }
 }

@@ -9,5 +9,11 @@ public record Decision(
     Condition condition,
     String consequence,
     String status,
-    String considerationId
+    String considerationId,
+    // Optional additive fields: older schemaVersion 1 records remain readable.
+    String requirement,
+    String assumption,
+    String discoveryOrigin,
+    java.util.List<String> evidence,
+    SemanticBaseline semanticBaseline
 ) {}

@@ -112,3 +112,50 @@ test("not sure records unresolved intent and no monitoring condition", () => {
     assert.equal(saved.status, "unresolved");
     assert.equal(validator.validate(saved, analysis(3), checks).status, "UNMONITORED");
 });
+
+const annotation = "org.springframework.transaction.annotation.Transactional";
+const sourceCheck = {
+    checkId: "annotation-presence", description: "Explicit annotation", valueType: "boolean",
+    operators: ["eq"], requiredContext: ["sourceFacts.methods"],
+    targetKind: "method", allowedAnnotations: [annotation]
+};
+const sourceCondition = {
+    check: "annotation-presence", operator: "eq", expected: true, target: {annotation}
+};
+const symbol = "demo.OrderService#createOrder(String)";
+const sourceAnalysis = (annotations, unresolvedAnnotations = [], methodSymbol = symbol) => ({
+    ...analysis(null), sourceFacts: {filePath: "/project/OrderService.java", methods: [
+        {symbol: methodSymbol, annotations, unresolvedAnnotations}
+    ]}
+});
+test("explicit annotation checks report satisfied, violated and unknown independent of detections", () => {
+    assert.deepEqual(validator.evaluateCondition(sourceCondition, sourceAnalysis([annotation]), [sourceCheck], symbol),
+        {status:"SATISFIED", actual:true, expected:true});
+    assert.deepEqual(validator.evaluateCondition(sourceCondition, sourceAnalysis([]), [sourceCheck], symbol),
+        {status:"VIOLATED", actual:false, expected:true});
+    for (const input of [sourceAnalysis([], ["Transactional"]), sourceAnalysis([], [], "other")]) {
+        assert.deepEqual(validator.evaluateCondition(sourceCondition, input, [sourceCheck], symbol),
+            {status:"UNKNOWN", actual:null, expected:true});
+    }
+});
+test("rejects unregistered annotation targets and incorrect scalar types", () => {
+    assert.throws(() => validator.evaluateCondition({...sourceCondition, target:{annotation:"invented.Annotation"}}, sourceAnalysis([]), [sourceCheck], symbol));
+    assert.throws(() => validator.evaluateCondition({...sourceCondition, expected:1}, sourceAnalysis([]), [sourceCheck], symbol));
+});
+test("records distinct requirement and assumption and preserves discovery provenance", () => {
+    const result = {
+        discoveryOrigin: "ai-discovered",
+        detection: {category:"data-integrity", filePath:"/project/OrderService.java", symbol, patternId:"MULTIPLE_PERSISTENCE_CALLS", evidence:{candidatePersistenceCalls:["orderRepository.save","auditRepository.save"]}},
+        question: {category:"data-integrity", considerationId:"atomic-writes", question:"Must the writes be atomic?"}
+    };
+    const selected = {
+        label:"Yes", reason:"Both writes must succeed together", consequence:"Possible partial state",
+        intentConfirmed:true, condition:sourceCondition
+    };
+    const saved = new DecisionBuilder().build(result, selected, "/project");
+    assert.match(saved.requirement, /Both writes must succeed together/);
+    assert.match(saved.assumption, /Transactional/);
+    assert.equal(saved.discoveryOrigin,"ai-discovered");
+    assert.match(saved.source.fingerprint, /^sha256:[a-f0-9]{64}$/);
+    assert.ok(saved.evidence.some(value => value.includes("auditRepository.save")));
+});

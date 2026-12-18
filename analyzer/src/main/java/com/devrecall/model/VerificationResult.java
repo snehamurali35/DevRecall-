@@ -5,7 +5,7 @@ public record VerificationResult(
     String title,
     VerificationStatus status,
     String reason,
-    Integer expected,
-    Integer actual,
+    Object expected,
+    Object actual,
     String consequence
 ) {}

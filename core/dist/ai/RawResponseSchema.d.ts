@@ -2,7 +2,10 @@ import { z } from "zod";
 export declare const ProposedConditionSchema: z.ZodObject<{
     check: z.ZodString;
     operator: z.ZodString;
-    expected: z.ZodNumber;
+    expected: z.ZodUnion<readonly [z.ZodNumber, z.ZodBoolean]>;
+    target: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+        annotation: z.ZodString;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 export declare const RawAnswerSchema: z.ZodObject<{
     label: z.ZodString;
@@ -12,7 +15,10 @@ export declare const RawAnswerSchema: z.ZodObject<{
     proposedCondition: z.ZodNullable<z.ZodObject<{
         check: z.ZodString;
         operator: z.ZodString;
-        expected: z.ZodNumber;
+        expected: z.ZodUnion<readonly [z.ZodNumber, z.ZodBoolean]>;
+        target: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+            annotation: z.ZodString;
+        }, z.core.$strict>>>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
 export declare const RawQuestionSchema: z.ZodObject<{
@@ -28,7 +34,10 @@ export declare const RawQuestionSchema: z.ZodObject<{
         proposedCondition: z.ZodNullable<z.ZodObject<{
             check: z.ZodString;
             operator: z.ZodString;
-            expected: z.ZodNumber;
+            expected: z.ZodUnion<readonly [z.ZodNumber, z.ZodBoolean]>;
+            target: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+                annotation: z.ZodString;
+            }, z.core.$strict>>>;
         }, z.core.$strict>>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
@@ -46,7 +55,10 @@ export declare const RawResponseSchema: z.ZodObject<{
             proposedCondition: z.ZodNullable<z.ZodObject<{
                 check: z.ZodString;
                 operator: z.ZodString;
-                expected: z.ZodNumber;
+                expected: z.ZodUnion<readonly [z.ZodNumber, z.ZodBoolean]>;
+                target: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+                    annotation: z.ZodString;
+                }, z.core.$strict>>>;
             }, z.core.$strict>>;
         }, z.core.$strict>>;
     }, z.core.$strict>>;

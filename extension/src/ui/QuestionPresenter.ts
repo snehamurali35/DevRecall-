@@ -11,6 +11,9 @@ const operatorLabels: Record<string, string> = {
 };
 
 function describe(condition: Condition): string {
+    if (condition.check === "annotation-presence") {
+        return `Explicit ${condition.target?.annotation} on method or class: ${condition.expected ? "present" : "absent"}`;
+    }
     return `${condition.check}: ${operatorLabels[condition.operator] ?? condition.operator} ${condition.expected}`;
 }
 
@@ -24,7 +27,8 @@ function evaluationDetail(evaluation: ConditionEvaluation): string {
 type IntentItem = vscode.QuickPickItem & (
     { intentKind: "answer"; option: RawAnswer } |
     { intentKind: "custom" } |
-    { intentKind: "unsure" }
+    { intentKind: "unsure" } |
+    { intentKind: "dismiss" }
 );
 
 export class QuestionPresenter {
@@ -35,12 +39,14 @@ export class QuestionPresenter {
         validator: DecisionValidator
     ): Promise<ConfirmedAnswer | undefined> {
         const { question } = result;
+        const citations = result.detection.evidence?.citations;
+        const evidence = Array.isArray(citations) ? citations.join("; ") : "";
         const items: IntentItem[] = question.options
             .filter(option => option.label.trim().toLowerCase() !== "not sure")
             .map<IntentItem>(option => ({
                 intentKind: "answer",
                 label: option.label,
-                detail: `AI assessment (not verified): ${option.currentCodeImpact}`,
+                detail: `AI assessment (not verified): ${option.currentCodeImpact}` + (evidence ? ` | Evidence: ${evidence}` : ""),
                 option
             }));
 
@@ -49,15 +55,31 @@ export class QuestionPresenter {
             { intentKind: "unsure", label: "Not sure", detail: "Leave this concern unresolved." }
         );
 
+        if (result.discoveryOrigin === "ai-discovered") {
+            items.push({
+                intentKind: "dismiss", label: "Not relevant — dismiss discovery",
+                detail: "Remember this feedback for this method snapshot. No monitoring condition will be saved."
+            });
+        }
         const selected = await vscode.window.showQuickPick(items, {
-            title: question.question,
-            placeHolder: question.explanation,
+            title: result.discoveryOrigin === "ai-discovered"
+                ? "AI discovery (unverified): " + question.question : question.question,
+            placeHolder: evidence ? question.explanation + " | Evidence: " + evidence : question.explanation,
             ignoreFocusOut: true
         });
         if (!selected) {
             return undefined;
         }
 
+        if (selected.intentKind === "dismiss") {
+            return {
+                label: "Not relevant",
+                reason: "Developer dismissed this discovery for the current evidence.",
+                consequence: question.explanation,
+                currentCodeImpact: "Unverified discovery dismissed by developer.",
+                intentConfirmed: false, dismissed: true, condition: null
+            };
+        }
         if (selected.intentKind === "unsure") {
             return {
                 label: "Not sure",
@@ -93,7 +115,7 @@ export class QuestionPresenter {
         let condition: Condition | null = null;
         if (option.proposedCondition) {
             const confirmed = await this.confirmMonitoring(
-                option.proposedCondition, analysis, checks, validator
+                option.proposedCondition, analysis, checks, validator, result.detection.symbol
             );
             if (confirmed === undefined) {
                 return undefined;
@@ -115,22 +137,25 @@ export class QuestionPresenter {
         proposed: Condition,
         analysis: AnalysisResult,
         checks: SupportedCheck[],
-        validator: DecisionValidator
+        validator: DecisionValidator,
+        symbol: string
     ): Promise<Condition | null | undefined> {
-        const evaluation = validator.evaluateCondition(proposed, analysis, checks);
+        const evaluation = validator.evaluateCondition(proposed, analysis, checks, symbol);
         const choices: (vscode.QuickPickItem & { action: "use" | "edit" | "none" })[] = [
             {
                 label: `Monitor ${describe(proposed)}`,
                 detail: evaluationDetail(evaluation),
                 action: "use"
             },
-            { label: "Edit the comparison or threshold", action: "edit" },
             {
                 label: "Remember intent without this automatic check",
                 detail: "Choose this if the condition does not express your actual requirement.",
                 action: "none"
             }
         ];
+        if (typeof proposed.expected === "number") {
+            choices.splice(1, 0, { label: "Edit the comparison or threshold", action: "edit" });
+        }
         const selection = await vscode.window.showQuickPick(choices, {
             title: "Does this proposed check represent your intent?",
             placeHolder: "Confirm the requirement even if the current value violates it.",

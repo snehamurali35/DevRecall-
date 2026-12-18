@@ -1,9 +1,15 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import type { AnalyzerOutput } from "../models/Analysis.js";
 
 const execFileAsync = promisify(execFile);
+
+export async function fileFingerprint(file: string): Promise<string> {
+    return "sha256:" + createHash("sha256").update(await readFile(file)).digest("hex");
+}
 
 export class AnalyzerClient {
 
@@ -17,6 +23,7 @@ export class AnalyzerClient {
         const absoluteFilePath = path.resolve(filePath);
         const absoluteProjectRoot = path.resolve(projectRoot);
 
+        const fingerprint = await fileFingerprint(absoluteFilePath);
         const { stdout } = await execFileAsync(
             "/opt/homebrew/bin/mvn",
             [
@@ -38,6 +45,9 @@ export class AnalyzerClient {
             .replace(/\x1b\[[0-9;]*m/g, "")
             .trim();
 
-        return JSON.parse(cleanOutput) as AnalyzerOutput;
+        if (await fileFingerprint(absoluteFilePath) !== fingerprint) {
+            throw new Error("Source changed during analysis; wait for the next saved snapshot.");
+        }
+        return { ...JSON.parse(cleanOutput) as AnalyzerOutput, analyzedContentFingerprint: fingerprint };
     }
 }

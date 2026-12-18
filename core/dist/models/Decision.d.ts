@@ -1,7 +1,10 @@
 export interface Condition {
     check: string;
     operator: string;
-    expected: number;
+    expected: number | boolean;
+    target?: {
+        annotation: string;
+    } | null;
 }
 export interface DecisionSource {
     file: string;
@@ -13,7 +16,11 @@ export interface DecisionSource {
  * accepted = developer-confirmed intent (not proof that the code satisfies it).
  * requires-change is retained for compatibility with existing decision files.
  */
-export type DecisionStatus = "accepted" | "requires-change" | "unresolved";
+export type DecisionStatus = "accepted" | "requires-change" | "unresolved" | "dismissed";
+export interface SemanticBaseline {
+    methodFingerprint: string;
+    facts: string[];
+}
 export interface Decision {
     id: string;
     category: string;
@@ -23,7 +30,12 @@ export interface Decision {
     condition: Condition | null;
     consequence: string;
     status: DecisionStatus;
-    considerationId?: string;
+    considerationId?: string | null;
+    requirement?: string | null;
+    assumption?: string | null;
+    discoveryOrigin?: "catalog" | "ai-discovered" | "manual" | null;
+    evidence?: string[] | null;
+    semanticBaseline?: SemanticBaseline | null;
 }
 export interface DecisionMemory {
     schemaVersion: number;

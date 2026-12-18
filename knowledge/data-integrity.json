@@ -1,0 +1,24 @@
+{
+  "categoryId": "data-integrity",
+  "categoryName": "Data Integrity",
+  "description": "Decisions about preserving consistent data across operations.",
+  "patterns": [
+    {
+      "patternId": "MULTIPLE_PERSISTENCE_CALLS",
+      "description": "A method has multiple calls that look like persistence writes. The names alone do not prove actual writes or a common transaction.",
+      "considerations": [
+        {
+          "id": "atomic-writes",
+          "concern": "Whether apparent related writes must succeed or fail together and what implementation assumptions support that requirement.",
+          "guidance": [
+            "Ask about desired consistency, not whether the observed annotation exists.",
+            "Consider cases where operations can be independent, must be atomic, or deliberately use compensation.",
+            "Existing explicit annotations may be intentional safeguards worth remembering; do not claim they establish atomicity.",
+            "If this requirement relies on preserving an explicit Spring Transactional annotation on the method or declaring class, propose annotation-presence with the registered target and expected true. Otherwise use null.",
+            "Do not infer real database writes, rollback behavior, transaction manager, same database, proxy invocation, or programmatic transaction boundaries from call names alone."
+          ]
+        }
+      ]
+    }
+  ]
+}

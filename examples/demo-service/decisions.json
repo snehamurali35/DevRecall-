@@ -52,6 +52,56 @@
       "condition": null,
       "consequence": "The application will not run out of memory due to the buckets Map.",
       "status": "accepted"
+    },
+    {
+      "id": "DEC-7ac618eb-3f44-4a03-8ac8-722d0167ac92",
+      "category": "transactional-behavior",
+      "considerationId": "discovery:transactional-intent",
+      "title": "Is the refund operation intended to be transactional?",
+      "reason": "Yes, the refund operation is transactional",
+      "requirement": "Is the refund operation intended to be transactional? — Yes, the refund operation is transactional",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Source: com.example.demoservice.fixtures.RefundService#processRefund(String)",
+        "Pattern: AI_DISCOVERED_CONCERN",
+        "Evidence: Call: paymentGateway.refund",
+        "Evidence: Call: orderEvents.publishRefunded"
+      ],
+      "source": {
+        "file": "fixtures/RefundService.java",
+        "symbol": "com.example.demoservice.fixtures.RefundService#processRefund(String)",
+        "fingerprint": "sha256:6a5a8160170593fbb1c4ce7a80ec0b56d3e568002612c27f5ddd2e03431b040d",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "The refund operation will be wrapped in a database transaction",
+      "status": "accepted"
+    },
+    {
+      "id": "DEC-d1ff8fd0-2bfb-41f3-8b87-cf2ad821fd1a",
+      "category": "failure-recovery",
+      "considerationId": "discovery:payment-gateway-failure-recovery",
+      "title": "If the payment gateway refund operation fails, should the refund operation retry or fail permanently?",
+      "reason": "Retry payment gateway refund operation",
+      "requirement": "If the payment gateway refund operation fails, should the refund operation retry or fail permanently? — Retry payment gateway refund operation",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Source: com.example.demoservice.fixtures.RefundService#processRefund(String)",
+        "Pattern: AI_DISCOVERED_CONCERN",
+        "Evidence: Call: paymentGateway.refund",
+        "Evidence: Call: orderEvents.publishRefunded"
+      ],
+      "source": {
+        "file": "fixtures/RefundService.java",
+        "symbol": "com.example.demoservice.fixtures.RefundService#processRefund(String)",
+        "fingerprint": "sha256:02478cfc20292f2f05b4bba79769bdfd88f2b52339397e9da1f73ae00b4957db",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "Failed refund operations are retried, and the application continues processing.",
+      "status": "accepted"
     }
   ]
 }

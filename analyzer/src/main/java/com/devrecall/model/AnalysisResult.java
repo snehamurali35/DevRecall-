@@ -4,5 +4,6 @@ import java.util.List;
 
 public record AnalysisResult(
     List<Detection> detections,
-    DeploymentContext deploymentContext
+    DeploymentContext deploymentContext,
+    SourceFacts sourceFacts
 ) {}

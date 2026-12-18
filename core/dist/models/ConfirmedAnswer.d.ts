@@ -6,5 +6,6 @@ export interface ConfirmedAnswer {
     consequence: string;
     currentCodeImpact: string;
     intentConfirmed: boolean;
+    dismissed?: boolean;
     condition: Condition | null;
 }

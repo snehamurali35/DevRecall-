@@ -5,6 +5,10 @@ export interface SupportedCheck {
     valueType: string;
     operators: string[];
     requiredContext: string[];
+    targetKind?: "method";
+    allowedAnnotations?: string[];
+    configurationFiles?: string[];
 }
-/** A structurally valid candidate is not necessarily a meaningful decision. */
+export declare function describeCondition(condition: Condition): string;
+/** Validate only registered, executable checks; never run AI-generated logic. */
 export declare function conditionProblem(condition: Condition, supportedChecks: SupportedCheck[]): string | undefined;

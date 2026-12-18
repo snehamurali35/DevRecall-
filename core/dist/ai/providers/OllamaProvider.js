@@ -7,13 +7,14 @@ export class OllamaProvider {
         this.model =
             process.env.OLLAMA_MODEL ?? "llama3.1:8b";
     }
-    async generate(prompt) {
+    async generate(prompt, responseFormat) {
         console.log(`Using Ollama model: ${this.model}`);
         console.log(`Prompt size: ${prompt.length} characters`);
         console.log("Generating response locally...");
         const start = Date.now();
         const response = await fetch("http://127.0.0.1:11434/api/chat", {
             method: "POST",
+            redirect: "error",
             headers: {
                 "Content-Type": "application/json"
             },
@@ -26,7 +27,7 @@ export class OllamaProvider {
                     }
                 ],
                 stream: false,
-                format: z.toJSONSchema(RawResponseSchema),
+                format: responseFormat ?? z.toJSONSchema(RawResponseSchema),
                 options: {
                     temperature: 0.1,
                     num_ctx: 8192,

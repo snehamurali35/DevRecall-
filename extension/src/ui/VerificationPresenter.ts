@@ -13,11 +13,17 @@ export class VerificationPresenter {
 
         for (const violation of violations.slice(0, 3)) {
 
+            const decision = result.memory.decisions.find(item =>
+                item.id === violation.decisionId
+            );
+            const condition = decision?.condition;
+            const assumption = decision?.assumption ??
+                (condition ? `${condition.check} ${condition.operator} ${condition.expected}` : "Recorded condition");
             vscode.window.showWarningMessage(
                 `DevRecall: Historical assumption violated. ` +
-                `Previous intent: ${violation.reason}. ` +
-                `Expected value: ${violation.expected}. ` +
-                `Current value: ${violation.actual}.`
+                `Requirement: ${decision?.requirement ?? violation.reason}. ` +
+                `Assumption: ${assumption}. ` +
+                `Expected: ${violation.expected}; current: ${violation.actual}.`
             );
         }
     }

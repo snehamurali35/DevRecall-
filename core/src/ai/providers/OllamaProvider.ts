@@ -11,7 +11,7 @@ export class OllamaProvider implements AIProvider {
             process.env.OLLAMA_MODEL ?? "llama3.1:8b";
     }
 
-    async generate(prompt: string): Promise<unknown> {
+    async generate(prompt: string, responseFormat?: Record<string, unknown>): Promise<unknown> {
 
         console.log(`Using Ollama model: ${this.model}`);
         console.log(`Prompt size: ${prompt.length} characters`);
@@ -23,6 +23,7 @@ export class OllamaProvider implements AIProvider {
             "http://127.0.0.1:11434/api/chat",
             {
                 method: "POST",
+                redirect: "error",
                 headers: {
                     "Content-Type": "application/json"
                 },
@@ -35,7 +36,7 @@ export class OllamaProvider implements AIProvider {
                         }
                     ],
                     stream: false,
-                    format: z.toJSONSchema(RawResponseSchema),
+                    format: responseFormat ?? z.toJSONSchema(RawResponseSchema),
                     options: {
                         temperature: 0.1,
                         num_ctx: 8192,

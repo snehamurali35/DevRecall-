@@ -1,58 +1,69 @@
 import { conditionProblem } from "./MonitoringCondition.js";
-/** Add context readers as supported Java verification handlers are introduced. */
 const contextReaders = {
     "deployment-replicas": analysis => {
         const replicas = analysis.deploymentContext?.configuredReplicas;
         return typeof replicas === "number" &&
             Number.isSafeInteger(replicas) && replicas >= 0 && replicas <= 2147483647
             ? replicas : undefined;
+    },
+    "annotation-presence": (analysis, condition, symbol) => {
+        const annotation = condition?.target?.annotation;
+        if (!annotation || !symbol)
+            return undefined;
+        const matches = analysis.sourceFacts?.methods.filter(method => method.symbol === symbol) ?? [];
+        if (matches.length !== 1)
+            return undefined;
+        const method = matches[0];
+        if (method.annotations.includes(annotation))
+            return true;
+        const simpleName = annotation.split(".").at(-1) ?? "";
+        return method.unresolvedAnnotations.includes(simpleName) ? undefined : false;
     }
 };
 export class DecisionValidator {
-    currentValue(check, analysis) {
-        return Object.hasOwn(contextReaders, check)
-            ? contextReaders[check](analysis)
+    currentValue(check, analysis, symbol) {
+        const id = typeof check === "string" ? check : check.check;
+        return Object.hasOwn(contextReaders, id)
+            ? contextReaders[id](analysis, typeof check === "string" ? undefined : check, symbol)
             : undefined;
     }
-    validate(decision, analysis, supportedChecks) {
-        if (!decision.reason.trim()) {
+    validate(decision, analysis, checks) {
+        if (!decision.reason.trim())
             throw new Error("A developer-confirmed reason is required.");
-        }
-        if (!["accepted", "requires-change", "unresolved"].includes(decision.status)) {
+        if (!["accepted", "requires-change", "unresolved", "dismissed"].includes(decision.status)) {
             throw new Error("Invalid decision status.");
         }
         if (decision.status !== "accepted" && decision.condition !== null) {
             throw new Error("Only confirmed intents may have monitoring conditions.");
         }
-        if (!decision.condition) {
+        if (!decision.condition)
             return { status: "UNMONITORED" };
-        }
-        // A currently violated condition is valid as a requirement.
-        // Do not force a developer to change their intent to match existing code.
-        return this.evaluateCondition(decision.condition, analysis, supportedChecks);
+        return this.evaluateCondition(decision.condition, analysis, checks, decision.source?.symbol);
     }
-    evaluateCondition(condition, analysis, supportedChecks) {
-        const problem = conditionProblem(condition, supportedChecks);
-        if (problem) {
+    evaluateCondition(condition, analysis, checks, symbol) {
+        const problem = conditionProblem(condition, checks);
+        if (problem)
             throw new Error(problem);
+        const actual = this.currentValue(condition, analysis, symbol);
+        const expected = condition.expected;
+        if (actual === undefined || typeof actual !== typeof expected) {
+            return { status: "UNKNOWN", actual: null, expected };
         }
-        const actual = this.currentValue(condition.check, analysis);
-        if (actual === undefined) {
-            return { status: "UNKNOWN", actual: null, expected: condition.expected };
+        let satisfied;
+        if (condition.operator === "eq") {
+            satisfied = actual === expected;
         }
-        const compare = {
-            lte: () => actual <= condition.expected,
-            gte: () => actual >= condition.expected,
-            eq: () => actual === condition.expected
-        };
-        if (!Object.hasOwn(compare, condition.operator)) {
-            throw new Error(`No deterministic comparison for ${condition.operator}.`);
+        else if (typeof actual === "number" && typeof expected === "number") {
+            if (condition.operator === "lte")
+                satisfied = actual <= expected;
+            else if (condition.operator === "gte")
+                satisfied = actual >= expected;
+            else
+                throw new Error(`No deterministic comparison for ${condition.operator}.`);
         }
-        const satisfied = compare[condition.operator]();
-        return {
-            status: satisfied ? "SATISFIED" : "VIOLATED",
-            actual,
-            expected: condition.expected
-        };
+        else {
+            throw new Error("Only equality can compare boolean conditions.");
+        }
+        return { status: satisfied ? "SATISFIED" : "VIOLATED", actual, expected };
     }
 }

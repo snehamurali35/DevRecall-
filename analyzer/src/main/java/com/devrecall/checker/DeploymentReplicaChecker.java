@@ -20,7 +20,8 @@ public class DeploymentReplicaChecker
 
         Condition condition = decision.condition();
 
-        Integer expected = condition.expected();
+        Integer expected = condition.expected() instanceof Integer number && number >= 0
+            ? number : null;
 
         Integer actual = context == null
             ? null
@@ -29,7 +30,7 @@ public class DeploymentReplicaChecker
         VerificationStatus status;
 
         if (actual == null || expected == null
-                || condition.operator() == null) {
+                || condition.operator() == null || condition.target() != null) {
 
             status = VerificationStatus.UNKNOWN;
 
@@ -58,7 +59,7 @@ public class DeploymentReplicaChecker
             decision.title(),
             status,
             decision.reason(),
-            expected,
+            condition.expected(),
             actual,
             decision.consequence()
         );

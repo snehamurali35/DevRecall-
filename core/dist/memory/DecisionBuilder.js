@@ -1,7 +1,9 @@
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
+import { describeCondition } from "./MonitoringCondition.js";
+import { captureSemanticBaseline } from "../semantic/SemanticEvidence.js";
 export class DecisionBuilder {
-    build(result, selected, projectRoot) {
+    build(result, selected, projectRoot, analysis) {
         const { detection, question } = result;
         const relativeFile = path.relative(projectRoot, detection.filePath);
         if (relativeFile === ".." ||
@@ -9,21 +11,53 @@ export class DecisionBuilder {
             path.isAbsolute(relativeFile)) {
             throw new Error("Decision source is outside the project.");
         }
+        const evidence = [`Source: ${detection.symbol}`, `Pattern: ${detection.patternId}`];
+        const calls = detection.evidence?.candidatePersistenceCalls;
+        if (Array.isArray(calls)) {
+            for (const call of calls) {
+                if (typeof call === "string")
+                    evidence.push(`Possible persistence call: ${call}`);
+            }
+        }
+        const mutations = detection.evidence?.mutations;
+        if (Array.isArray(mutations))
+            evidence.push(`Observed mutation expressions: ${mutations.length}`);
+        const citations = detection.evidence?.citations;
+        if (Array.isArray(citations)) {
+            for (const citation of citations) {
+                if (typeof citation === "string")
+                    evidence.push(`Evidence: ${citation}`);
+            }
+        }
+        const discovered = result.discoveryOrigin === "ai-discovered";
+        const fingerprint = discovered && typeof detection.evidence?.methodFingerprint === "string"
+            ? detection.evidence.methodFingerprint
+            : "sha256:" + createHash("sha256").update(JSON.stringify(detection.evidence ?? null)).digest("hex");
         return {
             id: `DEC-${randomUUID()}`,
             category: detection.category,
             considerationId: question.considerationId,
             title: question.question,
             reason: selected.reason,
+            requirement: selected.intentConfirmed
+                ? `${question.question} — ${selected.reason}`
+                : null,
+            // Describe only the monitoring assumption explicitly confirmed by the user.
+            assumption: selected.condition ? describeCondition(selected.condition) : null,
+            discoveryOrigin: result.discoveryOrigin ?? "catalog",
+            evidence,
+            semanticBaseline: selected.intentConfirmed && !selected.condition && analysis
+                ? captureSemanticBaseline(analysis, detection.filePath, detection.symbol) ?? null
+                : null,
             source: {
                 file: relativeFile.split(path.sep).join("/"),
                 symbol: detection.symbol,
-                fingerprint: "",
+                fingerprint,
                 patternId: detection.patternId
             },
             condition: selected.condition,
             consequence: selected.consequence,
-            status: selected.intentConfirmed ? "accepted" : "unresolved"
+            status: selected.dismissed ? "dismissed" : selected.intentConfirmed ? "accepted" : "unresolved"
         };
     }
 }

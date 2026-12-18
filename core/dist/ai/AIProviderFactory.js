@@ -3,6 +3,11 @@ import { GeminiProvider } from "./providers/GeminiProvider.js";
 import { OllamaProvider } from "./providers/OllamaProvider.js";
 import "dotenv/config";
 export class AIProviderFactory {
+    /** Open-ended discovery is opt-in and only uses the pinned loopback Ollama endpoint. */
+    static createLocalDiscovery() {
+        return process.env.AI_PROVIDER?.toLowerCase() === "ollama"
+            ? new OllamaProvider() : undefined;
+    }
     static create() {
         const provider = process.env.AI_PROVIDER ?? "gemini";
         switch (provider.toLowerCase()) {

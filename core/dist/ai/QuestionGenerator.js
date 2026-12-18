@@ -18,8 +18,10 @@ export class QuestionGenerator {
             path.resolve(projectRoot, decision.source.file) ===
                 path.resolve(projectRoot, detection.filePath));
     }
-    async generate(analyzerOutput, projectRoot) {
+    async generate(analyzerOutput, projectRoot, limit = 3) {
         const results = [];
+        if (limit <= 0)
+            return results;
         const supportedChecks = await this.knowledgeLoader.getSupportedChecks();
         for (const detection of analyzerOutput.analysis.detections) {
             const knowledge = await this.knowledgeLoader.getPatternKnowledge(detection.patternId);
@@ -33,11 +35,14 @@ export class QuestionGenerator {
                 continue;
             }
             const pendingIds = new Set(pendingKnowledge.flatMap(pattern => pattern.considerations.map(consideration => consideration.id)));
-            const prompt = this.promptBuilder.build(detection, analyzerOutput, pendingKnowledge, supportedChecks);
+            // A field detection cannot be used as a method annotation target.
+            const isMethod = analyzerOutput.analysis.sourceFacts?.methods.some(method => method.symbol === detection.symbol) ?? false;
+            const applicableChecks = supportedChecks.filter(check => check.targetKind !== "method" || isMethod);
+            const prompt = this.promptBuilder.build(detection, analyzerOutput, pendingKnowledge, applicableChecks);
             const response = await this.aiService.generate(prompt);
             console.log("Raw AI response:");
             console.log(JSON.stringify(response, null, 2));
-            const questions = this.validator.validate(response, supportedChecks);
+            const questions = this.validator.validate(response, applicableChecks);
             for (const question of questions) {
                 // Do not trust AI to avoid repeated questions.
                 if (!pendingIds.has(question.considerationId)) {
@@ -48,12 +53,13 @@ export class QuestionGenerator {
                 pendingIds.delete(question.considerationId);
                 results.push({
                     detection,
+                    discoveryOrigin: "catalog",
                     question: {
                         ...question,
                         category: detection.category
                     }
                 });
-                if (results.length === 3) {
+                if (results.length >= limit) {
                     return results;
                 }
             }

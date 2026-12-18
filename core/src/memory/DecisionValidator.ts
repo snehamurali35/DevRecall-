@@ -3,85 +3,75 @@ import type { Condition, Decision } from "../models/Decision.js";
 import type { SupportedCheck } from "./MonitoringCondition.js";
 import { conditionProblem } from "./MonitoringCondition.js";
 
-/**
- * A check result is separate from confirmation of intent. SATISFIED means
- * only that the specific monitored condition holds, not that the entire
- * implementation satisfies a business or architectural requirement.
- */
-export type ConditionEvaluation =
-    | { status: "SATISFIED" | "VIOLATED"; actual: number; expected: number }
-    | { status: "UNKNOWN"; actual: null; expected: number };
+type CheckValue = number | boolean;
 
+/** SATISFIED refers only to the monitored condition, not the whole requirement. */
+export type ConditionEvaluation =
+    | { status: "SATISFIED" | "VIOLATED"; actual: CheckValue; expected: CheckValue }
+    | { status: "UNKNOWN"; actual: null; expected: CheckValue };
 export type DecisionEvaluation = ConditionEvaluation | { status: "UNMONITORED" };
 
-/** Add context readers as supported Java verification handlers are introduced. */
-const contextReaders: Record<string, (analysis: AnalysisResult) => number | undefined> = {
+type ContextReader = (analysis: AnalysisResult, condition?: Condition, symbol?: string) => CheckValue | undefined;
+const contextReaders: Record<string, ContextReader> = {
     "deployment-replicas": analysis => {
         const replicas = analysis.deploymentContext?.configuredReplicas;
         return typeof replicas === "number" &&
             Number.isSafeInteger(replicas) && replicas >= 0 && replicas <= 2147483647
             ? replicas : undefined;
+    },
+    "annotation-presence": (analysis, condition, symbol) => {
+        const annotation = condition?.target?.annotation;
+        if (!annotation || !symbol) return undefined;
+        const matches = analysis.sourceFacts?.methods.filter(method => method.symbol === symbol) ?? [];
+        if (matches.length !== 1) return undefined;
+        const method = matches[0];
+        if (method.annotations.includes(annotation)) return true;
+        const simpleName = annotation.split(".").at(-1) ?? "";
+        return method.unresolvedAnnotations.includes(simpleName) ? undefined : false;
     }
 };
 
 export class DecisionValidator {
-    currentValue(check: string, analysis: AnalysisResult): number | undefined {
-        return Object.hasOwn(contextReaders, check)
-            ? contextReaders[check](analysis)
+    currentValue(check: string | Condition, analysis: AnalysisResult, symbol?: string): CheckValue | undefined {
+        const id = typeof check === "string" ? check : check.check;
+        return Object.hasOwn(contextReaders, id)
+            ? contextReaders[id](analysis, typeof check === "string" ? undefined : check, symbol)
             : undefined;
     }
 
-    validate(
-        decision: Decision,
-        analysis: AnalysisResult,
-        supportedChecks: SupportedCheck[]
-    ): DecisionEvaluation {
-        if (!decision.reason.trim()) {
-            throw new Error("A developer-confirmed reason is required.");
-        }
-        if (!["accepted", "requires-change", "unresolved"].includes(decision.status)) {
+    validate(decision: Decision, analysis: AnalysisResult, checks: SupportedCheck[]): DecisionEvaluation {
+        if (!decision.reason.trim()) throw new Error("A developer-confirmed reason is required.");
+        if (!["accepted", "requires-change", "unresolved", "dismissed"].includes(decision.status)) {
             throw new Error("Invalid decision status.");
         }
         if (decision.status !== "accepted" && decision.condition !== null) {
             throw new Error("Only confirmed intents may have monitoring conditions.");
         }
-        if (!decision.condition) {
-            return { status: "UNMONITORED" };
-        }
-
-        // A currently violated condition is valid as a requirement.
-        // Do not force a developer to change their intent to match existing code.
-        return this.evaluateCondition(decision.condition, analysis, supportedChecks);
+        if (!decision.condition) return { status: "UNMONITORED" };
+        return this.evaluateCondition(decision.condition, analysis, checks, decision.source?.symbol);
     }
 
     evaluateCondition(
-        condition: Condition,
-        analysis: AnalysisResult,
-        supportedChecks: SupportedCheck[]
+        condition: Condition, analysis: AnalysisResult, checks: SupportedCheck[], symbol?: string
     ): ConditionEvaluation {
-        const problem = conditionProblem(condition, supportedChecks);
-        if (problem) {
-            throw new Error(problem);
+        const problem = conditionProblem(condition, checks);
+        if (problem) throw new Error(problem);
+        const actual = this.currentValue(condition, analysis, symbol);
+        const expected = condition.expected;
+        if (actual === undefined || typeof actual !== typeof expected) {
+            return { status: "UNKNOWN", actual: null, expected };
         }
 
-        const actual = this.currentValue(condition.check, analysis);
-        if (actual === undefined) {
-            return { status: "UNKNOWN", actual: null, expected: condition.expected };
+        let satisfied: boolean;
+        if (condition.operator === "eq") {
+            satisfied = actual === expected;
+        } else if (typeof actual === "number" && typeof expected === "number") {
+            if (condition.operator === "lte") satisfied = actual <= expected;
+            else if (condition.operator === "gte") satisfied = actual >= expected;
+            else throw new Error(`No deterministic comparison for ${condition.operator}.`);
+        } else {
+            throw new Error("Only equality can compare boolean conditions.");
         }
-
-        const compare = {
-            lte: () => actual <= condition.expected,
-            gte: () => actual >= condition.expected,
-            eq: () => actual === condition.expected
-        };
-        if (!Object.hasOwn(compare, condition.operator)) {
-            throw new Error(`No deterministic comparison for ${condition.operator}.`);
-        }
-        const satisfied = compare[condition.operator as keyof typeof compare]();
-        return {
-            status: satisfied ? "SATISFIED" : "VIOLATED",
-            actual,
-            expected: condition.expected
-        };
+        return { status: satisfied ? "SATISFIED" : "VIOLATED", actual, expected };
     }
 }

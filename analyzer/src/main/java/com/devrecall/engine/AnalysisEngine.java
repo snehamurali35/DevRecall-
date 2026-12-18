@@ -1,6 +1,7 @@
 package com.devrecall.engine;
 
 import com.devrecall.detector.PatternDetector;
+import com.devrecall.facts.SourceFactsExtractor;
 import com.devrecall.model.Detection;
 import com.devrecall.model.DeploymentContext;
 import com.devrecall.model.AnalysisResult;
@@ -45,7 +46,8 @@ public class AnalysisEngine {
 
         return new AnalysisResult(
             results,
-            deploymentContext
+            deploymentContext,
+            new SourceFactsExtractor().extract(cu, filePath)
         );
     }
 }

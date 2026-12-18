@@ -11,7 +11,26 @@
       ],
       "requiredContext": [
         "deploymentContext.configuredReplicas"
+      ],
+      "configurationFiles": [
+        "deployment.yaml"
       ]
+    },
+    {
+      "checkId": "annotation-presence",
+      "description": "Check explicit presence of a registered annotation on the anchored method or its declaring class. This is structural evidence only, not proof of runtime transaction behavior.",
+      "valueType": "boolean",
+      "operators": [
+        "eq"
+      ],
+      "requiredContext": [
+        "sourceFacts.methods"
+      ],
+      "targetKind": "method",
+      "allowedAnnotations": [
+        "org.springframework.transaction.annotation.Transactional"
+      ],
+      "configurationFiles": []
     }
   ]
 }
