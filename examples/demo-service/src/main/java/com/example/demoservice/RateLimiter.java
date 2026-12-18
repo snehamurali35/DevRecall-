@@ -11,7 +11,7 @@ public class RateLimiter {
             new ConcurrentHashMap<>();
 
     public boolean allowRequest(String userId) {
-        int count = buckets.merge(userId, 1, Integer::sum);
-        return count <= 5;
+        int count = buckets.merge(userId, 5, Integer::sum);
+        return count <= 10;
     }
 }

@@ -3,10 +3,33 @@ import * as path from "node:path";
 import { QuestionPresenter } from "./ui/QuestionPresenter";
 import type { DecisionEvaluation } from "core" with { "resolution-mode": "import" };
 import { VerificationPresenter } from "./ui/VerificationPresenter";
+import { WorkspaceMonitor } from "./monitoring/WorkspaceMonitor";
+import { AutomaticQuestionService } from "./monitoring/AutomaticQuestionService";
+
 export function activate(context: vscode.ExtensionContext) {
 
     console.log("DevRecall is active!");
+    const automaticQuestions =
+    new AutomaticQuestionService(
+        path.resolve(
+            context.extensionPath,
+            "..",
+            "knowledge"
+        )
+    );
 
+const monitor = new WorkspaceMonitor(
+    path.resolve(
+        context.extensionPath,
+        "..",
+        "analyzer"
+    ),
+    automaticQuestions
+);
+
+    context.subscriptions.push(monitor);
+
+    
     const disposable = vscode.commands.registerCommand(
         "devrecall.analyzeCurrentFile",
         async () => {
@@ -105,16 +128,7 @@ export function activate(context: vscode.ExtensionContext) {
                     return;
                 }
                 
-                const permission = await vscode.window.showInformationMessage(
-                    "Generate engineering questions using your configured AI provider?",
-                    "Generate Questions",
-                    "Cancel"
-                );
-                
-                if (permission !== "Generate Questions") {
-                    return;
-                }
-                
+
                 const knowledgePath = path.resolve(
                     context.extensionPath,
                     "..",
@@ -123,23 +137,49 @@ export function activate(context: vscode.ExtensionContext) {
                 
                 const knowledgeLoader = new KnowledgeLoader(knowledgePath);
                 
-                const aiProvider = AIProviderFactory.create();
-                
-                const questionGenerator = new QuestionGenerator(
-                    aiProvider,
-                    knowledgeLoader
+                // Try using questions generated automatically.
+                let questions = automaticQuestions.takePending(
+                    filePath,
+                    result,
+                    projectRoot
                 );
                 
-                const questions = await vscode.window.withProgress(
-                    {
-                        location: vscode.ProgressLocation.Notification,
-                        title: "DevRecall: Generating engineering questions...",
-                        cancellable: false
-                    },
-                    async () => {
-                        return await questionGenerator.generate(result, projectRoot);
+                if (questions === undefined) {
+                
+                    // No cached questions, so use manual generation.
+                    const permission =
+                        await vscode.window.showInformationMessage(
+                            "Generate engineering questions using your configured AI provider?",
+                            "Generate Questions",
+                            "Cancel"
+                        );
+                
+                    if (permission !== "Generate Questions") {
+                        return;
                     }
-                );
+                
+                    const aiProvider = AIProviderFactory.create();
+                
+                    const questionGenerator = new QuestionGenerator(
+                        aiProvider,
+                        knowledgeLoader
+                    );
+                
+                    questions = await vscode.window.withProgress(
+                        {
+                            location: vscode.ProgressLocation.Notification,
+                            title: "DevRecall: Generating engineering questions...",
+                            cancellable: false
+                        },
+                        async () => {
+                            return await questionGenerator.generate(
+                                result,
+                                projectRoot
+                            );
+                        }
+                    );
+                }
+                
                 
                 if (questions.length === 0) {
                     vscode.window.showInformationMessage(
