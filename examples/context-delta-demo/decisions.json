@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-test-approval",
+      "category": "business-invariant",
+      "title": "Refunds require approval",
+      "reason": "payments.refund must only execute for approved orders.",
+      "requirement": "payments.refund must only execute for approved orders.",
+      "discoveryOrigin": "manual",
+      "source": {
+        "file": "RefundProcessor.java",
+        "symbol": "demo.RefundProcessor#processRefund(String, boolean)",
+        "fingerprint": "sha256:f6cc5e755ae769db85d6c15afda11878ecd5c560a8864a196f853e6e28f15bd9",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "Unapproved orders could receive refunds.",
+      "status": "accepted",
+      "semanticBaseline": {
+        "methodFingerprint": "sha256:f6cc5e755ae769db85d6c15afda11878ecd5c560a8864a196f853e6e28f15bd9",
+        "facts": [
+          "Lexical call 1: payments.refund",
+          "Call occurrences: payments.refund = 1",
+          "Total observed call occurrences: 1",
+          "Call context: payments.refund · after-early-exit(cond: !approved)",
+          "Call context coverage: complete bounded lexical shape",
+          "Statement 1: IfStmt",
+          "Statement 2: ReturnStmt",
+          "Statement 3: ExpressionStmt",
+          "Modifier: public",
+          "Syntax 1: BlockStmt",
+          "Syntax 2:   IfStmt",
+          "Syntax 3:     UnaryExpr: !",
+          "Syntax 4:       NameExpr",
+          "Syntax 5:         SimpleName: approved",
+          "Syntax 6:     BlockStmt",
+          "Syntax 7:       ReturnStmt",
+          "Syntax 8:   ExpressionStmt",
+          "Syntax 9:     MethodCallExpr",
+          "Syntax 10:       NameExpr",
+          "Syntax 11:         SimpleName: payments",
+          "Syntax 12:       SimpleName: refund",
+          "Syntax 13:       NameExpr",
+          "Syntax 14:         SimpleName: orderId",
+          "Further syntax or operations may be omitted. Literal values are not inspected."
+        ]
+      }
+    }
+  ]
+}

@@ -3,8 +3,9 @@ import * as path from "node:path";
 import { HistoricalDiagnostics } from "../ui/HistoricalDiagnostics";
 import type { AnalyzerOutput, SemanticReviewResult, DependencyIndex, Decision, DecisionDependency, SemanticReviewJob, HistoricalLocation } from "core" with { "resolution-mode": "import" };
 
-type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult }>;
+type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult; policyVersion?: number; model?: string }>;
 const CACHE_KEY = "devrecall.semanticReview.v1";
+const REVIEW_POLICY_VERSION = 4;
 
 export class SemanticVerificationService implements vscode.Disposable {
     private readonly diagnostics = new HistoricalDiagnostics();
@@ -109,11 +110,12 @@ export class SemanticVerificationService implements vscode.Disposable {
         if (!await isCurrent()) {
             return;
         }
+        const model = process.env.OLLAMA_MODEL ?? "llama3.1:8b";
         const cache = { ...this.state.get<Cache>(CACHE_KEY, {}) };
         let changedCache = false;
         const mark = (key: string, snapshotKey: string, status: string, result?: SemanticReviewResult) => {
             delete cache[key];
-            cache[key] = {snapshotKey,status,...(result?.status === "POTENTIAL_CONFLICT" ? {result} : {})};
+            cache[key] = {snapshotKey,status,policyVersion:REVIEW_POLICY_VERSION,model,...(result?.status === "POTENTIAL_CONFLICT" ? {result} : {})};
             changedCache = true;
         };
         this.diagnostics.reconcile(file,new Set(plan.jobs.map(job => job.key)));
@@ -156,16 +158,20 @@ export class SemanticVerificationService implements vscode.Disposable {
             return this.diagnostics.publish(root,job,result,location,anchor,() => jobCurrent(job));
         };
         const pending: SemanticReviewJob[] = [];
+        let reused = 0;
         for (const job of plan.jobs) {
             if (!await isCurrent()) break;
             const cached = cache[job.key];
-            if (cached?.snapshotKey === job.snapshotKey && cached.status !== "POTENTIAL_CONFLICT") {
+            const cacheMatches = cached?.snapshotKey === job.snapshotKey &&
+                cached.policyVersion === REVIEW_POLICY_VERSION && cached.model === model;
+            if (cached && cacheMatches && cached.status !== "POTENTIAL_CONFLICT") {
+                reused++;
                 this.diagnostics.remove(job.key);
                 continue;
             }
             // Restore the warning at the *current* declaration line without another
             // model call or popup. Old cache entries lack evidence and must be reviewed.
-            if (cached?.snapshotKey === job.snapshotKey && cached.result?.status === "POTENTIAL_CONFLICT" &&
+            if (cached && cacheMatches && cached.result?.status === "POTENTIAL_CONFLICT" &&
                 cached.result.decisionId === job.decision.id) {
                 if (await jobCurrent(job)) {
                     const shown = await showDiagnostic(job,cached.result);
@@ -173,11 +179,16 @@ export class SemanticVerificationService implements vscode.Disposable {
                 } else {
                     this.diagnostics.remove(job.key);
                 }
+                reused++;
                 continue;
             }
             this.diagnostics.remove(job.key);
             pending.push(job);
         }
+        console.log("DevRecall: Historical review plan:", {
+            model, pending:pending.length, reused, unchanged:plan.unchanged.length,
+            unavailable:plan.unavailable.length
+        });
         if (pending.length > 0) {
             console.log("DevRecall: Historical semantic review of", pending.length, "remembered requirement(s).");
         }

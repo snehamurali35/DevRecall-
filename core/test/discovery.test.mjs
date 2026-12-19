@@ -140,3 +140,17 @@ test("does not accept AI concern at already reviewed symbol with known concern k
     const other = {...d,source:{...d.source,patternId:"KNOWN_PATTERN"},considerationId:"retry-idempotency"};
     assert.deepEqual(await run([candidate],output([method],[other])),[]);
 });
+
+test("initial discovery receives the same redacted call context",async()=>{
+    const guarded={...method,calls:["paymentGateway.refund"],semanticShapeComplete:true,semanticShape:[
+        "BlockStmt","  IfStmt","    NameExpr","      SimpleName: approved","    ExpressionStmt","      MethodCallExpr",
+        "        NameExpr","          SimpleName: paymentGateway","        SimpleName: refund"
+    ]};
+    let sawContext=false;
+    const reviewer=new DiscoveryService({generate:async(prompt)=>{
+        sawContext=prompt.includes("Call context: paymentGateway.refund · if-then(cond: approved)");
+        return {questions:[]};
+    }});
+    await reviewer.generate(output([guarded]),"/project",checks,[],3);
+    assert.equal(sawContext,true);
+});

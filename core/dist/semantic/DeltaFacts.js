@@ -1,0 +1,98 @@
+import { CONTEXT_COMPLETE } from "./ControlContext.js";
+/** Intent-relevant operation names: whole dotted identifiers only. */
+export function intentOperations(intent) {
+    return [...new Set(intent.match(/[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+/g) ?? [])];
+}
+export function mentionsOperation(text, op) {
+    const escaped = op.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("(^|[^\\w$.])" + escaped + "(?=$|[^\\w$.]|\\.(?:$|\\s))").test(text);
+}
+const COUNT = /^Call occurrences: ([\w$]+(?:\.[\w$]+)*) = (\d+)$/;
+const CONTEXT = /^Call context: (.+?) · (.+)$/;
+const LEXICAL = /^Lexical call \d+: (.+)$/;
+const TOTAL = /^Total observed call occurrences: (\d+)$/;
+function counts(facts) {
+    const out = new Map();
+    for (const f of facts) {
+        const m = COUNT.exec(f);
+        if (m)
+            out.set(m[1], Number(m[2]));
+    }
+    return out;
+}
+function countCoverage(facts, values) {
+    const total = facts.map(f => TOTAL.exec(f)).find(Boolean);
+    return Boolean(total && Number(total[1]) === [...values.values()].reduce((a, b) => a + b, 0));
+}
+function contexts(facts) {
+    const out = new Map();
+    for (const f of facts) {
+        const m = CONTEXT.exec(f);
+        // Preserve multiplicity (×N): same set of guards with a changed
+        // number of call sites is still a structural difference.
+        if (m)
+            out.set(m[1], (out.get(m[1]) ?? new Set()).add(m[2]));
+    }
+    return out;
+}
+function firstOrder(facts) {
+    const order = [];
+    for (const f of facts) {
+        const m = LEXICAL.exec(f);
+        if (m && !order.includes(m[1]))
+            order.push(m[1]);
+    }
+    return order;
+}
+/** Redacted, observed before/after facts, not execution guarantees. */
+export function deltaFacts(baseline, current, intent, limit = 8) {
+    const ops = intentOperations(intent);
+    const deltas = [];
+    const before = counts(baseline), after = counts(current);
+    const beforeComplete = countCoverage(baseline, before), afterComplete = countCoverage(current, after);
+    for (const op of new Set([...before.keys(), ...after.keys()])) {
+        // A missing bounded fact is not a zero count, unless the aggregate
+        // total demonstrates that all lexical call counts were represented.
+        if ((!before.has(op) && !beforeComplete) || (!after.has(op) && !afterComplete))
+            continue;
+        const a = before.get(op) ?? 0, b = after.get(op) ?? 0;
+        if (a !== b)
+            deltas.push(`Call count changed: ${op} ${a} → ${b}`);
+    }
+    if (baseline.includes(CONTEXT_COMPLETE) && current.includes(CONTEXT_COMPLETE)) {
+        const cb = contexts(baseline), ca = contexts(current);
+        for (const op of new Set([...cb.keys(), ...ca.keys()])) {
+            if (!cb.has(op) || !ca.has(op))
+                continue;
+            const x = [...cb.get(op)].sort().join(" | ");
+            const y = [...ca.get(op)].sort().join(" | ");
+            if (x !== y)
+                deltas.push(`Call context changed: ${op}: ${x} → ${y}`);
+        }
+    }
+    const ob = firstOrder(baseline), oa = firstOrder(current);
+    const shared = ob.filter(op => oa.includes(op));
+    const reordered = oa.filter(x => shared.includes(x));
+    // Only first *observed textual* occurrence, not an execution sequence.
+    if (!shared.every((op, i) => op === reordered[i])) {
+        deltas.push(`Lexical first-call order changed: ${shared.join(", ")} → ${reordered.join(", ")}`);
+    }
+    // Do not truncate an apparent change halfway through its evidence.
+    return deltas.filter(text => text.length <= 240).map((text, i) => ({
+        text, i, hit: ops.some(op => mentionsOperation(text, op)) ? 0 : 1
+    })).sort((x, y) => x.hit - y.hit || x.i - y.i).slice(0, limit).map(item => item.text);
+}
+export function toDeltaEvidence(texts) {
+    return texts.map((text, i) => ({ id: "D" + (i + 1), kind: "delta", text }));
+}
+/** Shared by direct and cross-file reviews. Older and incomplete snapshots
+ * never treat newly available context or missing context as a code change. */
+export function compareFacts(baseline, current, intent) {
+    const comparableContext = baseline.includes(CONTEXT_COMPLETE) && current.includes(CONTEXT_COMPLETE);
+    const comparable = (text) => !text.startsWith("Call context") ||
+        (comparableContext && text.startsWith("Call context: "));
+    const added = current.filter(text => !baseline.includes(text) && comparable(text));
+    const removed = baseline.filter(text => !current.includes(text) && comparable(text));
+    const delta = toDeltaEvidence(deltaFacts(baseline, current, intent));
+    return { added, removed, delta, hasVisibleChange: added.length > 0 || removed.length > 0 || delta.length > 0 };
+}

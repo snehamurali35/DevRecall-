@@ -6,6 +6,7 @@ import type { AnalyzerOutput, MethodFacts } from "../models/Analysis.js";
 import type { Condition } from "../models/Decision.js";
 import type { SupportedCheck } from "../memory/MonitoringCondition.js";
 import { conditionProblem } from "../memory/MonitoringCondition.js";
+import { controlContextFacts } from "../semantic/ControlContext.js";
 import { DISCOVERY_PATTERN, isQuestionReviewed, methodFingerprint, summarizeDiscoveryFeedback } from "./DiscoveryEvidence.js";
 
 type Obj = Record<string, unknown>;
@@ -77,8 +78,13 @@ function buildAnchors(methods: MethodFacts[]): Anchor[] {
     return methods.filter(m => m.hasBody === true && counts.get(m.symbol) === 1)
         .slice(0, MAX_METHODS).map((method, i) => {
             const id = "M" + (i + 1);
+            const context = controlContextFacts(method.semanticShape, method.semanticShapeComplete, method.calls);
+            // Preserve call evidence and reserve room for relationships in
+            // the existing discovery budget; no additional model calls.
             const values = [
-                ...method.calls.slice(0, 10).map(value => "Call: " + value),
+                ...[...new Set(method.calls)].slice(0, 8).map(value => "Call: " + value),
+                ...context.slice(0,4),
+                ...(context.length > 4 ? ["Additional call context omitted from discovery input."] : []),
                 ...method.annotations.slice(0, 5).map(value => "Explicit annotation: " + value),
                 ...method.unresolvedAnnotations.slice(0, 3).map(value => "Unresolved annotation: " + value),
                 ...(method.statementKinds ?? []).slice(0, 10).map(value => "Statement kind: " + value),
@@ -201,6 +207,8 @@ Discover dependencies, constraints, invariants, and assumptions
 that future code changes could invalidate.
 
 Ground each concern in observable implementation evidence.
+Call context describes redacted syntactic nesting, not runtime guarantees.
+Missing context is not evidence of a missing guard.
 Do not invent requirements or speculate about unsupported
 failure scenarios.
 

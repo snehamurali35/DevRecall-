@@ -2,7 +2,7 @@ import type { AnalyzerOutput, MethodFacts, AnalysisResult } from "../models/Anal
 import type { Decision, SemanticBaseline } from "../models/Decision.js";
 export type SemanticEvidence = {
     id: string;
-    kind: "current" | "added" | "removed" | "original-citation" | "context";
+    kind: "current" | "added" | "removed" | "original-citation" | "context" | "delta";
     text: string;
 };
 export interface SemanticReviewJob {

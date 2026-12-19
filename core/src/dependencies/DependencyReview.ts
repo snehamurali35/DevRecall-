@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { AnalyzerOutput } from "../models/Analysis.js";
 import { methodFingerprint } from "../discovery/DiscoveryEvidence.js";
 import { semanticDecisionKey, semanticFacts, type SemanticEvidence, type SemanticReviewPlan } from "../semantic/SemanticEvidence.js";
+import { compareFacts } from "../semantic/DeltaFacts.js";
 import { DependencyIndex, eligibleDecision } from "./DependencyIndex.js";
 
 const hash = (value: unknown) => "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -50,11 +51,11 @@ export function planDependencyReviews(output: AnalyzerOutput, index: DependencyI
             })));
             let hasVisibleChange = true;
             if (baseline) {
-                const added = current.filter(text => !baseline.facts.includes(text));
-                const removed = baseline.facts.filter(text => !current.includes(text));
-                evidence.push(...added.slice(0,18).map((text,i) => ({id:"A"+(i+1),kind:"added" as const,text})));
-                evidence.push(...removed.slice(0,18).map((text,i) => ({id:"R"+(i+1),kind:"removed" as const,text})));
-                hasVisibleChange = added.length > 0 || removed.length > 0;
+                const changes = compareFacts(baseline.facts,current,d.requirement ?? d.reason);
+                evidence.push(...changes.added.slice(0,18).map((text,i) => ({id:"A"+(i+1),kind:"added" as const,text})));
+                evidence.push(...changes.removed.slice(0,18).map((text,i) => ({id:"R"+(i+1),kind:"removed" as const,text})));
+                evidence.push(...changes.delta);
+                hasVisibleChange = changes.hasVisibleChange;
             }
             plan.jobs.push({decision:d,key,snapshotKey,evidence,hasVisibleChange,
                 baselineKind:baseline ? "recorded-method-facts" : "legacy-citations-only",

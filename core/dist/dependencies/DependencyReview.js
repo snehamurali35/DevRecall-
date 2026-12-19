@@ -2,6 +2,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { methodFingerprint } from "../discovery/DiscoveryEvidence.js";
 import { semanticDecisionKey, semanticFacts } from "../semantic/SemanticEvidence.js";
+import { compareFacts } from "../semantic/DeltaFacts.js";
 import { eligibleDecision } from "./DependencyIndex.js";
 const hash = (value) => "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
 /** Only compare methods in the changed file that the candidate graph links to a decision. */
@@ -49,11 +50,11 @@ export function planDependencyReviews(output, index, file) {
             })));
             let hasVisibleChange = true;
             if (baseline) {
-                const added = current.filter(text => !baseline.facts.includes(text));
-                const removed = baseline.facts.filter(text => !current.includes(text));
-                evidence.push(...added.slice(0, 18).map((text, i) => ({ id: "A" + (i + 1), kind: "added", text })));
-                evidence.push(...removed.slice(0, 18).map((text, i) => ({ id: "R" + (i + 1), kind: "removed", text })));
-                hasVisibleChange = added.length > 0 || removed.length > 0;
+                const changes = compareFacts(baseline.facts, current, d.requirement ?? d.reason);
+                evidence.push(...changes.added.slice(0, 18).map((text, i) => ({ id: "A" + (i + 1), kind: "added", text })));
+                evidence.push(...changes.removed.slice(0, 18).map((text, i) => ({ id: "R" + (i + 1), kind: "removed", text })));
+                evidence.push(...changes.delta);
+                hasVisibleChange = changes.hasVisibleChange;
             }
             plan.jobs.push({ decision: d, key, snapshotKey, evidence, hasVisibleChange,
                 baselineKind: baseline ? "recorded-method-facts" : "legacy-citations-only",

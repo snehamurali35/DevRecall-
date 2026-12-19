@@ -28,7 +28,7 @@ function refs(j){
     return [j.evidence.find(f=>f.kind==="current"&&f.text.includes("paymentGateway.refund = 2")).id,
         j.evidence.find(f=>f.kind==="added"&&f.text.includes("paymentGateway.refund = 2")).id];
 }
-const conflict={status:"potential-conflict",confidence:"high",explanation:"Two lexical refund calls may repeat the external operation.",
+const conflict={status:"potential-conflict",confidence:"high",explanation:"Two lexical paymentGateway.refund calls may repeat the external operation.",
     consequence:"The order could be refunded twice if both calls execute."};
 const service=response=>new SemanticReviewService({generate:async()=>({results:[{
     ...response,reviewId:"J1",decisionId:decision.id,
@@ -300,4 +300,94 @@ test("malformed JSON is isolated once; provider outage is deferred",async()=>{
     const [failed]=await collect(stopped.reviewWithRecovery([j]));
     assert.equal(calls,1);
     assert.match(failed.failure,/Provider unavailable/);
+});
+
+test("negative verdict overlooking a named repeated operation triggers isolated reevaluation",async()=>{
+    const j=job();
+    j.decision={...j.decision,requirement:"Each request must invoke paymentGateway.refund at most once."};
+    const firstCall=j.evidence.find(f=>f.kind==="current"&&f.text.includes("Lexical call 1: paymentGateway.refund"));
+    const count=j.evidence.find(f=>f.kind==="current"&&f.text.includes("paymentGateway.refund = 2"));
+    const delta=j.evidence.find(f=>f.kind==="added"&&f.text.includes("paymentGateway.refund = 2"));
+    const changed=j.evidence.find(f=>f.kind==="delta"&&f.text.includes("Call count changed: paymentGateway.refund 1 → 2"));
+    let calls=0;
+    const reasons=[];
+    const reviewer=new SemanticReviewService({generate:async(prompt)=>{
+        calls++;
+        const input=JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0];
+        if(calls===1) {
+            assert.deepEqual(input.focusEvidenceIds,["J1."+count.id,"J1."+changed.id]);
+            assert.equal(Object.keys(input.facts)[0],"J1."+count.id);
+            assert.ok(input.facts["J1."+firstCall.id],"Original facts remain available");
+            return {results:[row(j,"J1",{status:"no-conflict-observed",
+                explanation:"Each request invokes paymentGateway.refund at most once.",
+                evidenceIds:["J1."+firstCall.id]})]};
+        }
+        assert.deepEqual(input.focusEvidenceIds,[count.id,changed.id]);
+        return {results:[row(j,"J1",{evidenceIds:[count.id,delta.id]})]};
+    }});
+    const [result]=await collect(reviewer.reviewWithRecovery([j],async()=>true,(_job,reason)=>reasons.push(reason)));
+    assert.equal(calls,2);
+    assert.match(reasons[0],/omitted relevant repeated-operation count evidence/);
+    assert.equal(result.result.status,"POTENTIAL_CONFLICT");
+});
+test("repeated call evidence alone does not prove a runtime conflict",async()=>{
+    const j=job();
+    j.decision={...j.decision,requirement:"Multiple invocations of paymentGateway.refund are permitted."};
+    const count=j.evidence.find(f=>f.kind==="current"&&f.text.includes("paymentGateway.refund = 2"));
+    const result=await batchProvider([row(j,"J1",{status:"no-conflict-observed",
+        explanation:"The two lexical call sites are compatible with the confirmed intent.",
+        evidenceIds:["J1."+count.id]})]).reviewBatch([j]);
+    assert.equal(result[0].result.status,"NO_CONFLICT_OBSERVED");
+});
+test("unrelated or partial operation names do not mandate count citations",async()=>{
+    const j=job();
+    j.decision={...j.decision,requirement:"Only invoke paymentGateway.refundOther once."};
+    const reviewer=new SemanticReviewService({generate:async(prompt)=>{
+        const input=JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0];
+        assert.equal(input.focusEvidenceIds,undefined);
+        return {results:[row(j,"J1",{status:"insufficient-evidence",confidence:"low",evidenceIds:[]})]};
+    }});
+    const results=await reviewer.reviewBatch([j]);
+    assert.equal(results[0].result.status,"UNKNOWN");
+});
+
+test("approval review rejects unrelated copied example despite valid C/R citations",async()=>{
+    const original={...before,calls:["paymentGateway.refund"],bodyFingerprint:"approval-before",
+        semanticShape:["BlockStmt","  IfStmt","    UnaryExpr: !","      NameExpr","        SimpleName: approved",
+            "    ReturnStmt","  ExpressionStmt","    MethodCallExpr","      NameExpr","        SimpleName: paymentGateway","      SimpleName: refund"]};
+    const remembered={...decision,requirement:"paymentGateway.refund must only execute for approved orders.",
+        source:{...decision.source,fingerprint:methodFingerprint(original)},
+        semanticBaseline:captureSemanticBaseline(source(original),file,symbol)};
+    const changed={...original,bodyFingerprint:"approval-after",
+        semanticShape:["BlockStmt","  ExpressionStmt","    MethodCallExpr","      NameExpr","        SimpleName: paymentGateway","      SimpleName: refund"]};
+    const [j]=plan(changed,[remembered]).jobs;
+    const count=j.evidence.find(f=>f.kind==="current"&&f.text.includes("paymentGateway.refund = 1"));
+    const removed=j.evidence.find(f=>f.kind==="removed"&&f.text.includes("after-early-exit"));
+    const current=j.evidence.find(f=>f.kind==="current"&&f.text.includes("no enclosing context observed"));
+    const delta=j.evidence.find(f=>f.kind==="delta"&&f.text.includes("Call context changed: paymentGateway.refund"));
+    assert.ok(count&&removed&&current&&delta);
+    let calls=0;
+    const reasons=[];
+    const reviewer=new SemanticReviewService({generate:async(prompt)=>{
+        calls++;
+        const input=JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0];
+        const instructions=prompt.split("INPUT:\n")[0];
+        assert.ok(!instructions.includes("The owner filter may have been removed."));
+        assert.ok(!instructions.includes("Other owners' records could appear."));
+        if(calls===1){
+            assert.ok(input.focusEvidenceIds.includes("J1."+delta.id));
+            return {results:[{...conflict,reviewId:"J1",decisionId:j.decision.id,
+                explanation:"The owner filter may have been removed.",consequence:"Other owners' records could appear.",
+                evidenceIds:["J1."+count.id,"J1."+removed.id]}]};
+        }
+        assert.ok(input.focusEvidenceIds.includes(delta.id));
+        return {results:[{...conflict,reviewId:"J1",decisionId:j.decision.id,
+            explanation:"paymentGateway.refund no longer follows the approval-related early exit.",
+            consequence:"Unapproved orders could receive refunds.",evidenceIds:[current.id,delta.id]}]};
+    }});
+    const [outcome]=await collect(reviewer.reviewWithRecovery([j],async()=>true,(_job,reason)=>reasons.push(reason)));
+    assert.equal(calls,2);
+    assert.match(reasons[0],/does not identify a cited operation/);
+    assert.equal(outcome.result.status,"POTENTIAL_CONFLICT");
+    assert.ok(outcome.result.evidence.some(f=>f.kind==="delta"));
 });

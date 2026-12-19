@@ -3,8 +3,10 @@ import { createHash } from "node:crypto";
 import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvidence.js";
 import type { AnalyzerOutput, MethodFacts, AnalysisResult } from "../models/Analysis.js";
 import type { Decision, SemanticBaseline } from "../models/Decision.js";
+import { controlContextFacts } from "./ControlContext.js";
+import { compareFacts } from "./DeltaFacts.js";
 
-export type SemanticEvidence = { id: string; kind: "current" | "added" | "removed" | "original-citation" | "context"; text: string };
+export type SemanticEvidence = { id: string; kind: "current" | "added" | "removed" | "original-citation" | "context" | "delta"; text: string };
 
 export interface SemanticReviewJob {
     decision: Decision;
@@ -38,6 +40,7 @@ export function semanticFacts(method: MethodFacts): string[] {
         ...calls.map((call, i) => "Lexical call " + (i + 1) + ": " + call),
         ...[...counts].slice(0, 12).map(([call,count]) => "Call occurrences: " + call + " = " + count),
         "Total observed call occurrences: " + method.calls.length,
+        ...controlContextFacts(method.semanticShape, method.semanticShapeComplete, method.calls),
         ...(method.statementKinds ?? []).slice(0, 12).map((kind, i) => "Statement " + (i + 1) + ": " + kind),
         ...(method.modifiers ?? []).slice(0, 5).map(value => "Modifier: " + value),
         ...((method.semanticShape ?? []).slice(0, 42).map((value, i) => "Syntax " + (i + 1) + ": " + value)),
@@ -93,11 +96,11 @@ export function planSemanticReviews(output: AnalyzerOutput, root: string, source
         const baseline = d.semanticBaseline?.facts;
         let hasVisibleChange = true;
         if (Array.isArray(baseline)) {
-            const added = current.filter(text => !baseline.includes(text));
-            const removed = baseline.filter(text => !current.includes(text));
-            evidence.push(...added.slice(0,18).map((text,i) => ({id:"A"+(i+1),kind:"added" as const,text})));
-            evidence.push(...removed.slice(0,18).map((text,i) => ({id:"R"+(i+1),kind:"removed" as const,text})));
-            hasVisibleChange = added.length > 0 || removed.length > 0;
+            const changes = compareFacts(baseline,current,d.requirement ?? d.reason);
+            evidence.push(...changes.added.slice(0,18).map((text,i) => ({id:"A"+(i+1),kind:"added" as const,text})));
+            evidence.push(...changes.removed.slice(0,18).map((text,i) => ({id:"R"+(i+1),kind:"removed" as const,text})));
+            evidence.push(...changes.delta);
+            hasVisibleChange = changes.hasVisibleChange;
         } else {
             // An old discovery stored citations, not a complete before snapshot.
             // Do not manufacture a historical diff from a partial citation list.

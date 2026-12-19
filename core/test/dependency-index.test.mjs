@@ -135,3 +135,37 @@ test("diagnostic location comes from current changed dependency symbol, not hist
     assert.equal(locateHistoricalMethod(dependency({...c,lineNumber:-1}),root,facts.filePath,j),undefined);
     assert.equal(locateHistoricalMethod(facts,root,facts.filePath,{...j,relatedContext:{...j.relatedContext,changedFile:"../outside.java"}}),undefined);
 });
+
+test("cross-file count evidence uses the stored method name and is prioritized without a hardcoded category",async()=>{
+    const repeated={...b,calls:["data.findByOwner","data.findByOwner"],bodyFingerprint:"two-calls"};
+    const d={...decision(),requirement:"Invoke data.findByOwner at most once.",category:"custom-domain-rule"};
+    const j=plan(dependency(repeated),[d]).jobs[0];
+    const count=j.evidence.find(f=>f.kind==="current"&&f.text.endsWith("data.findByOwner = 2"));
+    const reviewer=new SemanticReviewService({generate:async(prompt)=>{
+        const input=JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0];
+        const delta=j.evidence.find(f=>f.kind==="delta"&&f.text.includes("data.findByOwner 1 → 2"));
+        assert.deepEqual(input.focusEvidenceIds,["J1."+count.id,"J1."+delta.id]);
+        assert.equal(input.facts["J1."+count.id],"Call occurrences: data.findByOwner = 2");
+        assert.equal(input.category,"custom-domain-rule");
+        return {results:[{reviewId:"J1",decisionId:d.id,status:"no-conflict-observed",confidence:"high",
+            evidenceIds:[],explanation:"No conflict.",consequence:"None."}]};
+    }});
+    const [result]=await reviewer.reviewBatch([j]);
+    assert.match(result.failure,/omitted relevant repeated-operation count evidence/);
+});
+
+test("cross-file guard removal emits a comparable lexical context delta", () => {
+    const guarded={...b,semanticShapeComplete:true,semanticShape:["BlockStmt","  IfStmt","    NameExpr",
+        "      SimpleName: owned","    ExpressionStmt","      MethodCallExpr","        NameExpr",
+        "          SimpleName: data","        SimpleName: findByOwner"]};
+    const changed={...guarded,bodyFingerprint:"no-guard",semanticShape:["BlockStmt","  ExpressionStmt",
+        "    MethodCallExpr","      NameExpr","        SimpleName: data","      SimpleName: findByOwner"]};
+    const i=index();
+    i.update(dependency(guarded));
+    const d={...decision(),requirement:"data.findByOwner only if owned",dependencies:i.capture(anchorFile,anchorSymbol)};
+    const [j]=plan(dependency(changed),[d],i).jobs;
+    assert.ok(j.evidence.some(f=>f.kind==="delta" && f.text.includes("if-then(cond: owned) → no enclosing context observed")));
+    const legacy={...d,dependencies:d.dependencies.map(dep=>({...dep,facts:dep.facts.filter(f=>!f.startsWith("Call context"))}))};
+    const [old]=plan(dependency(changed),[legacy],i).jobs;
+    assert.ok(!old.evidence.some(f=>f.kind==="delta" && f.text.startsWith("Call context changed")));
+});
