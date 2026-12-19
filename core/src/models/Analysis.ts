@@ -33,9 +33,20 @@ export interface MethodFacts {
     semanticShapeComplete?: boolean;
 }
 
+export interface MethodLinks {
+    symbol: string;
+    ownerType: string;
+    methodName: string;
+    arity: number;
+    varargs: boolean;
+    calls: { targetType: string; methodName: string; arity: number }[];
+}
+
 export interface SourceFacts {
     filePath: string;
     methods: MethodFacts[];
+    methodLinks?: MethodLinks[];
+    contentFingerprint?: string | null;
 }
 
 export interface AnalysisResult {

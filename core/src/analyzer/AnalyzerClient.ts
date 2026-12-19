@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import type { AnalyzerOutput } from "../models/Analysis.js";
+import type { AnalyzerOutput, SourceFacts } from "../models/Analysis.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -14,6 +14,17 @@ export async function fileFingerprint(file: string): Promise<string> {
 export class AnalyzerClient {
 
     constructor(private readonly analyzerPath: string) {}
+
+    async indexProject(projectRoot: string): Promise<{ sources: SourceFacts[]; skipped: number; truncated: boolean }> {
+        const root = path.resolve(projectRoot);
+        const { stdout } = await execFileAsync(
+            "/opt/homebrew/bin/mvn",
+            ["-q", "-Dstyle.color=never", "compile", "exec:java",
+                "-Dexec.mainClass=com.devrecall.ProjectIndexMain", `-Dexec.args="${root}"`],
+            { cwd: this.analyzerPath, maxBuffer: 32 * 1024 * 1024, timeout: 90000 }
+        );
+        return JSON.parse(stdout.replace(/\x1b\[[0-9;]*m/g, "").trim());
+    }
 
     async analyze(
         filePath: string,

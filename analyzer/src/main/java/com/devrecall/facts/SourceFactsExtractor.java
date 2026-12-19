@@ -82,7 +82,7 @@ public final class SourceFactsExtractor {
                 ));
             }
         }
-        return new SourceFacts(path.toAbsolutePath().normalize().toString(), methods);
+        return new SourceFacts(path.toAbsolutePath().normalize().toString(), methods, new DependencyExtractor().extract(cu), null);
     }
 
     private boolean appendShape(Node node, int depth, List<String> shape) {

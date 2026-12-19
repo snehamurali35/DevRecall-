@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-fixture-order-visibility",
+      "category": "business-invariants",
+      "considerationId": "discovery:order-ownership",
+      "title": "Which orders can a requester see?",
+      "reason": "Only orders belonging to the requesting owner",
+      "requirement": "The visibleOrders workflow must only return orders belonging to the supplied ownerId, including when the repository query changes.",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": ["Evidence: Call: repository.findVisible"],
+      "source": {
+        "file": "OrderAccessService.java",
+        "symbol": "demo.OrderAccessService#visibleOrders(String)",
+        "fingerprint": "",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "A query that returns all orders could expose unrelated owners' orders.",
+      "status": "accepted"
+    }
+  ]
+}

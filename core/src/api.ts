@@ -32,7 +32,14 @@ export { DiscoveryService } from "./discovery/DiscoveryService.js";
 export { ReviewService } from "./discovery/ReviewService.js";
 export { discoveryEligible, isQuestionCurrent, isQuestionReviewed, reviewSignature, summarizeDiscoveryFeedback } from "./discovery/DiscoveryEvidence.js";
 
-export { SemanticReviewService } from "./semantic/SemanticReviewService.js";
-export type { SemanticReviewResult } from "./semantic/SemanticReviewService.js";
+export { SemanticReviewService, partitionSemanticReviews } from "./semantic/SemanticReviewService.js";
+export type { SemanticReviewResult, SemanticBatchOutcome } from "./semantic/SemanticReviewService.js";
 export { planSemanticReviews, semanticDecisionKey } from "./semantic/SemanticEvidence.js";
 export { fileFingerprint } from "./analyzer/AnalyzerClient.js";
+
+export { DependencyIndex, eligibleDecision } from "./dependencies/DependencyIndex.js";
+export { planDependencyReviews } from "./dependencies/DependencyReview.js";
+export type { DecisionDependency } from "./models/Decision.js";
+export { locateHistoricalMethod } from "./semantic/HistoricalLocation.js";
+export type { HistoricalLocation } from "./semantic/HistoricalLocation.js";
+export type { SemanticReviewJob } from "./semantic/SemanticEvidence.js";

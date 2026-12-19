@@ -10,6 +10,9 @@ import { SemanticVerificationService } from "./monitoring/SemanticVerificationSe
 export function activate(context: vscode.ExtensionContext) {
 
     console.log("DevRecall is active!");
+    const semanticVerification = new SemanticVerificationService(
+        context.workspaceState, path.resolve(context.extensionPath,"..","analyzer")
+    );
     const automaticQuestions =
     new AutomaticQuestionService(
         path.resolve(
@@ -17,7 +20,7 @@ export function activate(context: vscode.ExtensionContext) {
             "..",
             "knowledge"
         ),
-        new SemanticVerificationService(context.workspaceState)
+        semanticVerification
     );
 
 const monitor = new WorkspaceMonitor(
@@ -29,7 +32,7 @@ const monitor = new WorkspaceMonitor(
     automaticQuestions
 );
 
-    context.subscriptions.push(monitor);
+    context.subscriptions.push(monitor,semanticVerification);
 
     
     const disposable = vscode.commands.registerCommand(
@@ -267,7 +270,16 @@ const monitor = new WorkspaceMonitor(
                         continue;
                     }
                     try {
+                        const dependencies = await semanticVerification.captureDependencies(decision,latest,projectRoot,filePath);
+                        if (dependencies !== undefined) {
+                            decision.dependencies = dependencies;
+                        }
+                        if (document.isDirty) {
+                            vscode.window.showWarningMessage("DevRecall: Source changed while recording. Save and reanalyze.");
+                            continue;
+                        }
                         await decisionStore.save(decision);
+                        console.log("DevRecall: Recorded decision:",JSON.stringify(decision,null,2));
                     } catch (error) {
                         vscode.window.showWarningMessage(
                             `DevRecall: Decision could not be saved. ${String(error)}`

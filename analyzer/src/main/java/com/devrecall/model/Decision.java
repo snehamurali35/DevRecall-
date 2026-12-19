@@ -15,5 +15,6 @@ public record Decision(
     String assumption,
     String discoveryOrigin,
     java.util.List<String> evidence,
-    SemanticBaseline semanticBaseline
+    SemanticBaseline semanticBaseline,
+    java.util.List<DecisionDependency> dependencies
 ) {}

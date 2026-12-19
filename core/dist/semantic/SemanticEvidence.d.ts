@@ -2,7 +2,7 @@ import type { AnalyzerOutput, MethodFacts, AnalysisResult } from "../models/Anal
 import type { Decision, SemanticBaseline } from "../models/Decision.js";
 export type SemanticEvidence = {
     id: string;
-    kind: "current" | "added" | "removed" | "original-citation";
+    kind: "current" | "added" | "removed" | "original-citation" | "context";
     text: string;
 };
 export interface SemanticReviewJob {
@@ -12,6 +12,13 @@ export interface SemanticReviewJob {
     baselineKind: "recorded-method-facts" | "legacy-citations-only";
     evidence: SemanticEvidence[];
     hasVisibleChange: boolean;
+    relatedContext?: {
+        changedFile: string;
+        changedSymbol: string;
+        anchorFile: string;
+        relationship: string;
+    };
+    contextFiles?: string[];
 }
 export interface SemanticReviewPlan {
     jobs: SemanticReviewJob[];

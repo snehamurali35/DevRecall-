@@ -12,6 +12,12 @@ export class AnalyzerClient {
     constructor(analyzerPath) {
         this.analyzerPath = analyzerPath;
     }
+    async indexProject(projectRoot) {
+        const root = path.resolve(projectRoot);
+        const { stdout } = await execFileAsync("/opt/homebrew/bin/mvn", ["-q", "-Dstyle.color=never", "compile", "exec:java",
+            "-Dexec.mainClass=com.devrecall.ProjectIndexMain", `-Dexec.args="${root}"`], { cwd: this.analyzerPath, maxBuffer: 32 * 1024 * 1024, timeout: 90000 });
+        return JSON.parse(stdout.replace(/\x1b\[[0-9;]*m/g, "").trim());
+    }
     async analyze(filePath, projectRoot) {
         const absoluteFilePath = path.resolve(filePath);
         const absoluteProjectRoot = path.resolve(projectRoot);

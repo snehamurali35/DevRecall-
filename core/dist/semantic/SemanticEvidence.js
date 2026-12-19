@@ -34,7 +34,7 @@ export function captureSemanticBaseline(analysis, file, symbol) {
 export function semanticDecisionKey(decision) {
     // Include the actual confirmed intent; a revised decision must invalidate cache.
     return hash([decision.id, decision.status, decision.condition, decision.requirement,
-        decision.reason, decision.source, decision.semanticBaseline ?? null, decision.evidence ?? []]);
+        decision.reason, decision.source, decision.semanticBaseline ?? null, decision.evidence ?? [], decision.dependencies ?? []]);
 }
 export function planSemanticReviews(output, root, sourceFile) {
     const plan = { jobs: [], unchanged: [], unavailable: [] };

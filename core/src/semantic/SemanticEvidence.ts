@@ -4,7 +4,7 @@ import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvid
 import type { AnalyzerOutput, MethodFacts, AnalysisResult } from "../models/Analysis.js";
 import type { Decision, SemanticBaseline } from "../models/Decision.js";
 
-export type SemanticEvidence = { id: string; kind: "current" | "added" | "removed" | "original-citation"; text: string };
+export type SemanticEvidence = { id: string; kind: "current" | "added" | "removed" | "original-citation" | "context"; text: string };
 
 export interface SemanticReviewJob {
     decision: Decision;
@@ -13,6 +13,8 @@ export interface SemanticReviewJob {
     baselineKind: "recorded-method-facts" | "legacy-citations-only";
     evidence: SemanticEvidence[];
     hasVisibleChange: boolean;
+    relatedContext?: { changedFile: string; changedSymbol: string; anchorFile: string; relationship: string };
+    contextFiles?: string[];
 }
 
 export interface SemanticReviewPlan {
@@ -54,7 +56,7 @@ export function captureSemanticBaseline(analysis: AnalysisResult, file: string, 
 export function semanticDecisionKey(decision: Decision): string {
     // Include the actual confirmed intent; a revised decision must invalidate cache.
     return hash([decision.id, decision.status, decision.condition, decision.requirement,
-        decision.reason, decision.source, decision.semanticBaseline ?? null, decision.evidence ?? []]);
+        decision.reason, decision.source, decision.semanticBaseline ?? null, decision.evidence ?? [], decision.dependencies ?? []]);
 }
 
 export function planSemanticReviews(output: AnalyzerOutput, root: string, sourceFile: string): SemanticReviewPlan {

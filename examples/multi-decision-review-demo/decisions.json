@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-demo-approval",
+      "category": "validation",
+      "considerationId": "discovery:refund-approval",
+      "title": "Is approval required before a refund?",
+      "reason": "The refund workflow must not call payments.refund unless the approved argument is true.",
+      "requirement": "The refund workflow must not call payments.refund unless the approved argument is true.",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Evidence: Call: processor.processRefund"
+      ],
+      "source": {
+        "file": "RefundWorkflow.java",
+        "symbol": "demo.RefundWorkflow#requestRefund(String)",
+        "fingerprint": "",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "A refund could be processed without approval.",
+      "status": "accepted"
+    },
+    {
+      "id": "DEC-demo-duplicate",
+      "category": "reliability",
+      "considerationId": "discovery:refund-duplicate",
+      "title": "May a request invoke the refund operation twice?",
+      "reason": "Each request must invoke payments.refund at most once.",
+      "requirement": "Each request must invoke payments.refund at most once.",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Evidence: Call: processor.processRefund"
+      ],
+      "source": {
+        "file": "RefundWorkflow.java",
+        "symbol": "demo.RefundWorkflow#requestRefund(String)",
+        "fingerprint": "",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "The payment operation could be repeated.",
+      "status": "accepted"
+    },
+    {
+      "id": "DEC-demo-ordering",
+      "category": "business-workflow",
+      "considerationId": "discovery:refund-ordering",
+      "title": "When may refund confirmation be published?",
+      "reason": "The refund workflow must not invoke events.publishRefunded before the payments.refund call completes normally.",
+      "requirement": "The refund workflow must not invoke events.publishRefunded before the payments.refund call completes normally.",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Evidence: Call: processor.processRefund"
+      ],
+      "source": {
+        "file": "RefundWorkflow.java",
+        "symbol": "demo.RefundWorkflow#requestRefund(String)",
+        "fingerprint": "",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "A completion event could be published before the payment operation completes.",
+      "status": "accepted"
+    },
+    {
+      "id": "DEC-demo-event-count",
+      "category": "api-contract",
+      "considerationId": "discovery:refund-event-count",
+      "title": "How many completion events may one request publish?",
+      "reason": "One request must invoke events.publishRefunded at most once.",
+      "requirement": "One request must invoke events.publishRefunded at most once.",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Evidence: Call: processor.processRefund"
+      ],
+      "source": {
+        "file": "RefundWorkflow.java",
+        "symbol": "demo.RefundWorkflow#requestRefund(String)",
+        "fingerprint": "",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "Consumers could receive duplicate refund completion events.",
+      "status": "accepted"
+    }
+  ]
+}

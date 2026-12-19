@@ -27,6 +27,12 @@ export interface SemanticBaseline {
     facts: string[];
 }
 
+export interface DecisionDependency extends SemanticBaseline {
+    file: string;
+    symbol: string;
+    relationship: string;
+}
+
 export interface Decision {
     id: string;
     category: string;
@@ -43,6 +49,7 @@ export interface Decision {
     discoveryOrigin?: "catalog" | "ai-discovered" | "manual" | null;
     evidence?: string[] | null;
     semanticBaseline?: SemanticBaseline | null;
+    dependencies?: DecisionDependency[] | null;
 }
 
 export interface DecisionMemory {

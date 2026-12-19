@@ -1,15 +1,46 @@
 import * as vscode from "vscode";
-import type { AnalyzerOutput, SemanticReviewResult } from "core" with { "resolution-mode": "import" };
+import * as path from "node:path";
+import { HistoricalDiagnostics } from "../ui/HistoricalDiagnostics";
+import type { AnalyzerOutput, SemanticReviewResult, DependencyIndex, Decision, DecisionDependency, SemanticReviewJob, HistoricalLocation } from "core" with { "resolution-mode": "import" };
 
-type Cache = Record<string, { snapshotKey: string; status: string }>;
+type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult }>;
 const CACHE_KEY = "devrecall.semanticReview.v1";
-const MAX_REVIEWS_PER_SAVE = 3;
 
-export class SemanticVerificationService {
-    constructor(private readonly state: vscode.Memento) {}
+export class SemanticVerificationService implements vscode.Disposable {
+    private readonly diagnostics = new HistoricalDiagnostics();
+    private disposed = false;
+
+    dispose(): void {
+        this.disposed = true;
+        this.diagnostics.dispose();
+    }
+    private readonly indexes = new Map<string,DependencyIndex>();
+    constructor(private readonly state: vscode.Memento, private readonly analyzerPath: string) {}
+
+    async captureDependencies(decision: Decision, output: AnalyzerOutput, root: string, file: string): Promise<DecisionDependency[] | undefined> {
+        if (!this.enabled(file)) return undefined;
+        const { AnalyzerClient, DependencyIndex, eligibleDecision, fileFingerprint } = await import("core");
+        if (!eligibleDecision(decision) || !output.analysis.sourceFacts || !output.analyzedContentFingerprint) return undefined;
+        const scan = await new AnalyzerClient(this.analyzerPath).indexProject(root).catch((error: unknown) => {
+            console.warn("DevRecall: Could not capture dependency baseline; recording intent without cross-file baseline.",error);
+            return undefined;
+        });
+        if (!scan) return undefined;
+        const index = new DependencyIndex(root,scan.sources);
+        index.update({...output.analysis.sourceFacts, contentFingerprint:output.analyzedContentFingerprint});
+        const snapshots = index.capture(file,decision.source.symbol);
+        for (const source of new Set([file,...snapshots.map(d => vscode.Uri.joinPath(vscode.Uri.file(root),d.file).fsPath)])) {
+            if (await fileFingerprint(source) !== index.contentFingerprint(source)) {
+                throw new Error("Dependency source changed while capturing the decision.");
+            }
+        }
+        console.log("DevRecall: Captured",snapshots.length,"candidate dependency snapshot(s).",
+            "Index coverage:",scan.sources.length,"files; skipped:",scan.skipped,"truncated:",scan.truncated);
+        return snapshots;
+    }
 
     private enabled(file: string): boolean {
-        return vscode.workspace.isTrusted &&
+        return !this.disposed && vscode.workspace.isTrusted &&
             process.env.AI_PROVIDER?.toLowerCase() === "ollama" &&
             vscode.workspace.getConfiguration("devrecall", vscode.Uri.file(file))
                 .get<boolean>("experimentalSemanticVerification", false);
@@ -20,14 +51,16 @@ export class SemanticVerificationService {
             return;
         }
         const { AIProviderFactory, SemanticReviewService, planSemanticReviews,
-            fileFingerprint, DecisionStore, semanticDecisionKey } = await import("core");
+            fileFingerprint, DecisionStore, semanticDecisionKey, AnalyzerClient, DependencyIndex, eligibleDecision, planDependencyReviews, partitionSemanticReviews, locateHistoricalMethod } = await import("core");
         const local = AIProviderFactory.createLocalDiscovery();
         if (!local) {
             return;
         }
+        const dirty = (source: string) => vscode.workspace.textDocuments.some(doc =>
+            doc.uri.scheme === "file" && path.resolve(doc.uri.fsPath) === path.resolve(source) && doc.isDirty);
         const isCurrent = async () => {
             try {
-                return !superseded() && this.enabled(file) &&
+                return !superseded() && this.enabled(file) && !dirty(file) &&
                     await fileFingerprint(file) === output.analyzedContentFingerprint;
             } catch {
                 return false;
@@ -38,20 +71,61 @@ export class SemanticVerificationService {
         }
         const memory = await new DecisionStore(root).load();
         const plan = planSemanticReviews({ ...output, memory }, root, file);
+        let index = this.indexes.get(root);
+        if (output.analysis.sourceFacts) {
+            try {
+                if (!index && memory.decisions.some(eligibleDecision)) {
+                    const scan = await new AnalyzerClient(this.analyzerPath).indexProject(root);
+                    index = new DependencyIndex(root,scan.sources);
+                    this.indexes.set(root,index);
+                    console.log("DevRecall: Dependency index initialized:",scan.sources.length,"files; skipped:",scan.skipped,"truncated:",scan.truncated);
+                }
+                if (index && await isCurrent()) {
+                    index.update({...output.analysis.sourceFacts,contentFingerprint:output.analyzedContentFingerprint});
+                    const related = planDependencyReviews({...output,memory},index,file);
+                    plan.jobs.push(...related.jobs);
+                    plan.unchanged.push(...related.unchanged);
+                    plan.unavailable.push(...related.unavailable);
+                    console.log("DevRecall: Affected remembered decisions:", [...index.affected(file)]);
+                }
+            } catch (error) {
+                console.warn("DevRecall: Dependency index unavailable; direct-file review remains available.",error);
+                index = undefined;
+                this.indexes.delete(root);
+            }
+        }
+        const contextCurrent = async (files: string[] = []) => {
+            try {
+                for (const f of files) {
+                    if (!index || dirty(path.resolve(root,f)) || await fileFingerprint(path.resolve(root,f)) !== index.contentFingerprint(f)) {
+                        return false;
+                    }
+                }
+                return true;
+            } catch {
+                return false;
+            }
+        };
+        if (!await isCurrent()) {
+            return;
+        }
         const cache = { ...this.state.get<Cache>(CACHE_KEY, {}) };
         let changedCache = false;
-        const mark = (key: string, snapshotKey: string, status: string) => {
+        const mark = (key: string, snapshotKey: string, status: string, result?: SemanticReviewResult) => {
             delete cache[key];
-            cache[key] = {snapshotKey,status};
+            cache[key] = {snapshotKey,status,...(result?.status === "POTENTIAL_CONFLICT" ? {result} : {})};
             changedCache = true;
         };
+        this.diagnostics.reconcile(file,new Set(plan.jobs.map(job => job.key)));
         for (const item of plan.unchanged) {
+            this.diagnostics.remove(item.key);
             if (cache[item.key]?.snapshotKey !== item.snapshotKey) {
                 // Returning to the original implementation resets the warning episode.
                 mark(item.key,item.snapshotKey,"UNCHANGED");
             }
         }
         for (const item of plan.unavailable) {
+            this.diagnostics.remove(item.key);
             if (cache[item.key]?.snapshotKey === item.snapshotKey) {
                 continue;
             }
@@ -60,51 +134,114 @@ export class SemanticVerificationService {
             }
             console.warn("DevRecall: Historical intent cannot be checked.", item.decision.id, item.reason);
             vscode.window.showWarningMessage(
-                "DevRecall: Historical intent could not be checked (method not found): " + item.decision.title
+                "DevRecall: Historical intent could not be checked: " + item.decision.title
             );
             mark(item.key,item.snapshotKey,"UNKNOWN");
         }
 
-        const pending = plan.jobs.filter(item => cache[item.key]?.snapshotKey !== item.snapshotKey);
+        const jobCurrent = async (job: SemanticReviewJob) => {
+            if (!await isCurrent() || dirty(path.resolve(root,"decisions.json")) || !await contextCurrent(job.contextFiles)) return false;
+            const latest = await new DecisionStore(root).load();
+            const remembered = latest.decisions.find(d => d.id === job.decision.id);
+            return Boolean(remembered && semanticDecisionKey(remembered) === semanticDecisionKey(job.decision));
+        };
+        const showDiagnostic = async (job: SemanticReviewJob, result: SemanticReviewResult) => {
+            const location = locateHistoricalMethod(output.analysis.sourceFacts,root,file,job);
+            if (!location) return false;
+            const original = index?.method(job.decision.source.file,job.decision.source.symbol);
+            const anchor: HistoricalLocation | undefined = job.relatedContext && original &&
+                Number.isInteger(original.method.lineNumber) && original.method.lineNumber > 0
+                ? {file:path.resolve(root,original.file),symbol:original.method.symbol,lineNumber:original.method.lineNumber}
+                : undefined;
+            return this.diagnostics.publish(root,job,result,location,anchor,() => jobCurrent(job));
+        };
+        const pending: SemanticReviewJob[] = [];
+        for (const job of plan.jobs) {
+            if (!await isCurrent()) break;
+            const cached = cache[job.key];
+            if (cached?.snapshotKey === job.snapshotKey && cached.status !== "POTENTIAL_CONFLICT") {
+                this.diagnostics.remove(job.key);
+                continue;
+            }
+            // Restore the warning at the *current* declaration line without another
+            // model call or popup. Old cache entries lack evidence and must be reviewed.
+            if (cached?.snapshotKey === job.snapshotKey && cached.result?.status === "POTENTIAL_CONFLICT" &&
+                cached.result.decisionId === job.decision.id) {
+                if (await jobCurrent(job)) {
+                    const shown = await showDiagnostic(job,cached.result);
+                    if (!shown) this.diagnostics.remove(job.key);
+                } else {
+                    this.diagnostics.remove(job.key);
+                }
+                continue;
+            }
+            this.diagnostics.remove(job.key);
+            pending.push(job);
+        }
         if (pending.length > 0) {
             console.log("DevRecall: Historical semantic review of", pending.length, "remembered requirement(s).");
         }
         const reviewer = new SemanticReviewService(local);
-        for (const job of pending.slice(0,MAX_REVIEWS_PER_SAVE)) {
+        const batches = partitionSemanticReviews(pending);
+        let completed = 0;
+        for (const [i,batch] of batches.entries()) {
             if (!await isCurrent()) {
                 break;
             }
-            let result: SemanticReviewResult;
+            const ready: SemanticReviewJob[] = [];
+            for (const job of batch) {
+                if (await jobCurrent(job)) {
+                    ready.push(job);
+                } else {
+                    console.log("DevRecall: Related source snapshot is stale; cross-file review deferred.",job.decision.id);
+                }
+            }
+            if (!ready.length) continue;
+            console.log("DevRecall: Historical review batch",i+1,"of",batches.length,ready.map(job => job.decision.id));
             try {
-                result = await reviewer.review(job);
+                const outcomes = reviewer.reviewWithRecovery(ready,jobCurrent,(job,reason) => {
+                    console.warn("DevRecall: Retrying historical review individually:",job.decision.id,reason);
+                });
+                for await (const {job,result,failure} of outcomes) {
+                    if (!await isCurrent()) break;
+                    if (!result) {
+                        console.warn("DevRecall: Incomplete historical review (retry on later save):",job.decision.id,failure);
+                        continue;
+                    }
+                    if (!await jobCurrent(job)) {
+                        console.log("DevRecall: Source or intent changed during historical review; result discarded.");
+                        continue;
+                    }
+                    console.log("DevRecall: Historical semantic result", JSON.stringify(result,null,2));
+                    if (result.status === "POTENTIAL_CONFLICT") {
+                        const shown = await showDiagnostic(job,result);
+                        if (!await jobCurrent(job)) {
+                            this.diagnostics.remove(job.key);
+                            continue;
+                        }
+                        this.present(job,result,shown);
+                    } else {
+                        this.diagnostics.remove(job.key);
+                    }
+                    mark(job.key,job.snapshotKey,result.status,result);
+                    completed++;
+                }
             } catch (error) {
-                // Provider errors are not completed reviews; allow retry on a later save.
-                console.error("DevRecall historical semantic provider failed:", error);
-                continue;
+                // Failed batches are not cached as reviewed. A subsequent save can retry them.
+                console.error("DevRecall historical semantic provider failed:",error);
             }
-            if (!await isCurrent()) {
-                break;
-            }
-            const latest = await new DecisionStore(root).load();
-            const remembered = latest.decisions.find(d => d.id === job.decision.id);
-            if (!remembered || semanticDecisionKey(remembered) !== semanticDecisionKey(job.decision)) {
-                continue;
-            }
-            console.log("DevRecall: Historical semantic result", JSON.stringify(result,null,2));
-            if (result.status === "POTENTIAL_CONFLICT") {
-                this.present(job.decision.requirement ?? job.decision.reason,result);
-            }
-            mark(job.key,job.snapshotKey,result.status);
         }
-        if (pending.length > MAX_REVIEWS_PER_SAVE) {
-            console.log("DevRecall: Additional historical intents remain unreviewed; budget per save:", MAX_REVIEWS_PER_SAVE);
+        if (pending.length) {
+            console.log("DevRecall: Historical reviews completed:",completed,"of",pending.length,
+                "Unavailable or superseded reviews are not confirmed.");
         }
         if (changedCache) {
             await this.state.update(CACHE_KEY, Object.fromEntries(Object.entries(cache).slice(-300)));
         }
     }
 
-    private present(requirement: string, result: SemanticReviewResult): void {
+    private present(job: SemanticReviewJob, result: SemanticReviewResult, hasDiagnostic: boolean): void {
+        const requirement = job.decision.requirement ?? job.decision.reason;
         const baselineNote = result.baselineKind === "legacy-citations-only"
             ? "The original evidence is partial; this is a possible current conflict, not proof of a newly introduced bug."
             : "AI assessment of bounded changed evidence, not a verified violation.";
@@ -117,9 +254,11 @@ export class SemanticVerificationService {
         ].join("\n\n");
         void Promise.resolve(vscode.window.showWarningMessage(
             "DevRecall: Potential historical requirement conflict (AI assessment): " + result.explanation,
-            "Review Evidence"
+            "Review Evidence", ...(hasDiagnostic ? ["Go to Code"] : [])
         )).then(async action => {
-            if (action === "Review Evidence") {
+            if (action === "Go to Code") {
+                await this.diagnostics.reveal(job.key);
+            } else if (action === "Review Evidence") {
                 await vscode.window.showInformationMessage("DevRecall historical review", {modal:true,detail});
             }
         }).catch((error: unknown) => console.error("DevRecall: Could not display historical evidence.",error));
