@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-ed10cf30-928a-4411-84b2-ebe65cc58532",
+      "category": "data-integrity",
+      "considerationId": "discovery:transactional-boundary",
+      "title": "Is the `complete` method intended to be transactional, ensuring that `paymentRepository.save` either fully succeeds or fails without partial updates?",
+      "reason": "Method is transactional",
+      "requirement": "Is the `complete` method intended to be transactional, ensuring that `paymentRepository.save` either fully succeeds or fails without partial updates? — Method is transactional",
+      "assumption": "Explicit org.springframework.transaction.annotation.Transactional on the method or its declaring class: present",
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Source: demo.PaymentService#complete(String)",
+        "Pattern: AI_DISCOVERED_CONCERN",
+        "Evidence: Call: paymentRepository.save"
+      ],
+      "semanticBaseline": null,
+      "source": {
+        "file": "PaymentService.java",
+        "symbol": "demo.PaymentService#complete(String)",
+        "fingerprint": "sha256:fbdb9fb602510ade0c188e054fa8502bc150e1ad0e0cc3dfcd0c31e93fefb2f7",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": {
+        "check": "annotation-presence",
+        "operator": "eq",
+        "expected": true,
+        "target": {
+          "annotation": "org.springframework.transaction.annotation.Transactional"
+        }
+      },
+      "consequence": "All operations within the method are executed within a single transaction, ensuring data integrity.",
+      "status": "accepted"
+    }
+  ]
+}

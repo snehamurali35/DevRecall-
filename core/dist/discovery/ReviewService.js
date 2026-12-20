@@ -1,14 +1,19 @@
 import { QuestionGenerator } from "../ai/QuestionGenerator.js";
 import { DiscoveryService } from "./DiscoveryService.js";
+import { AgenticDiscoveryService } from "./agent/AgenticDiscoveryService.js";
 /** Preserve catalog path; reserve a slot for open-ended discovery when enabled. */
 export class ReviewService {
     catalogProvider;
     knowledge;
     localDiscoveryProvider;
-    constructor(catalogProvider, knowledge, localDiscoveryProvider) {
+    agentic;
+    constructor(catalogProvider, knowledge, localDiscoveryProvider, 
+    /** Opt-in investigation step that gathers cross-method evidence before discovery. */
+    agentic) {
         this.catalogProvider = catalogProvider;
         this.knowledge = knowledge;
         this.localDiscoveryProvider = localDiscoveryProvider;
+        this.agentic = agentic;
     }
     async generate(output, root) {
         let catalog = [];
@@ -26,7 +31,12 @@ export class ReviewService {
         if (!this.localDiscoveryProvider)
             return catalog;
         try {
-            const discoveries = await new DiscoveryService(this.localDiscoveryProvider).generate(output, root, await this.knowledge.getSupportedChecks(), catalog, 3 - catalog.length);
+            const checks = await this.knowledge.getSupportedChecks();
+            const discoveries = this.agentic
+                ? await new AgenticDiscoveryService(this.localDiscoveryProvider, this.agentic)
+                    .generate(output, root, checks, catalog, 3 - catalog.length)
+                : await new DiscoveryService(this.localDiscoveryProvider)
+                    .generate(output, root, checks, catalog, 3 - catalog.length);
             return [...catalog, ...discoveries];
         }
         catch (error) {

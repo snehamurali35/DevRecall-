@@ -1,5 +1,7 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { semanticDecisionKey } from "../semantic/SemanticEvidence.js";
+import { investigatedSources } from "./Provenance.js";
 export const DISCOVERY_PATTERN = "AI_DISCOVERED_CONCERN";
 export function methodFingerprint(method) {
     // Exclude line number: an unrelated inserted line must not stale a question.
@@ -7,15 +9,30 @@ export function methodFingerprint(method) {
     const { lineNumber: _line, semanticShape: _shape, semanticShapeComplete: _complete, ...facts } = method;
     return "sha256:" + createHash("sha256").update(JSON.stringify(facts)).digest("hex");
 }
-export function isQuestionCurrent(question, output) {
+/**
+ * Without `context` only the anchor method is compared (legacy behavior, fine for display).
+ * With `context`, every investigated method and remembered decision that supplied evidence
+ * must still match what the question was generated from; use it before confirming.
+ */
+export function isQuestionCurrent(question, output, context) {
     const detection = question.detection;
     if (question.discoveryOrigin === "ai-discovered") {
         const facts = output.analysis.sourceFacts;
         if (!facts || path.resolve(facts.filePath) !== path.resolve(detection.filePath))
             return false;
         const matches = facts.methods.filter(method => method.symbol === detection.symbol);
-        return matches.length === 1 &&
-            methodFingerprint(matches[0]) === detection.evidence.methodFingerprint;
+        if (matches.length !== 1 || methodFingerprint(matches[0]) !== detection.evidence.methodFingerprint)
+            return false;
+        if (!context)
+            return true;
+        return investigatedSources(question).every(source => {
+            if (source.kind === "decision") {
+                const remembered = output.memory.decisions.find(d => d.id === source.decisionId);
+                return Boolean(remembered && semanticDecisionKey(remembered) === source.decisionKey);
+            }
+            const current = context.method(source.file, source.symbol);
+            return Boolean(current && methodFingerprint(current) === source.methodFingerprint);
+        });
     }
     return output.analysis.detections.some(current => current.symbol === detection.symbol &&
         current.patternId === detection.patternId &&

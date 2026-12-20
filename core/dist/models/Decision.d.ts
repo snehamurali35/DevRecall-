@@ -25,6 +25,11 @@ export interface DecisionDependency extends SemanticBaseline {
     file: string;
     symbol: string;
     relationship: string;
+    /** For investigated dependencies reached through another linked method rather than the anchor itself. */
+    via?: {
+        file: string;
+        symbol: string;
+    };
 }
 export interface Decision {
     id: string;

@@ -1,10 +1,19 @@
 import type { SourceFacts, MethodFacts, MethodLinks } from "../models/Analysis.js";
 import type { Decision, DecisionDependency } from "../models/Decision.js";
-type MethodEntry = {
+export type MethodEntry = {
     file: string;
     method: MethodFacts;
     links: MethodLinks;
 };
+export type FunctionReference = {
+    entry: MethodEntry;
+    calls: {
+        name: string;
+        ordinal: number;
+    }[];
+    match: "declared-type-candidate" | "same-name-candidate";
+};
+export declare const isGenericName: (name: string) => boolean;
 type Target = MethodEntry & {
     relationship: string;
     contextFiles: string[];
@@ -17,6 +26,7 @@ export declare class DependencyIndex {
     private readonly methods;
     private readonly lookup;
     private readonly varargs;
+    private readonly referencesByName;
     readonly decisionToFiles: Map<string, Set<string>>;
     readonly fileToDecisions: Map<string, Set<string>>;
     constructor(root: string, sources: SourceFacts[]);
@@ -26,6 +36,24 @@ export declare class DependencyIndex {
     private rebuildMethods;
     method(file: string, symbol: string): MethodEntry | undefined;
     contentFingerprint(file: string): string | null | undefined;
+    private resolveCall;
+    /** Direct callees under the conservative resolution rule; includes same-file methods. */
+    callees(file: string, symbol: string): MethodEntry[];
+    /** Direct callers: the reverse of callees(). Conservative; may omit callers. */
+    callers(file: string, symbol: string): MethodEntry[];
+    /** Only names observed in the selected method may be searched; never accept arbitrary source queries. */
+    referenceQueries(file: string, symbol: string): string[];
+    /** Observed names that currently have at least one candidate under the same rules as references(). */
+    referenceQueriesWithHits(file: string, symbol: string): string[];
+    /** True when another method calls an observed name on the same declared type and arity. */
+    hasTypedReferences(file: string, symbol: string): boolean;
+    /**
+     * Project-wide AST call-site lookup. Exact name match (not a substring or runtime
+     * dispatch claim). Prefer declared-type/arity candidates and identical call
+     * spellings; retain unresolved same-name candidates for exploratory retrieval, except for
+     * generic names, which only match on a declared type. `typedOnly` drops all same-name matches.
+     */
+    references(file: string, symbol: string, name: string, limit?: number, typedOnly?: boolean): FunctionReference[];
     targets(file: string, symbol: string): Target[];
     capture(file: string, symbol: string): DecisionDependency[];
     rebuildDecisions(decisions: Decision[]): void;

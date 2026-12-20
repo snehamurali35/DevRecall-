@@ -103,9 +103,19 @@ export class AutomaticQuestionService {
         const provider =
             AIProviderFactory.create();
 
+        const agentic = enabled && vscode.workspace.getConfiguration("devrecall", vscode.Uri.file(sourceFile))
+            .get<boolean>("experimentalAgenticDiscovery", false);
+        const index = agentic ? await this.semanticVerification.projectIndex(projectRoot) : undefined;
+
         const generator =
             new ReviewService(provider, loader,
-                enabled ? AIProviderFactory.createLocalDiscovery() : undefined);
+                enabled ? AIProviderFactory.createLocalDiscovery() : undefined,
+                index ? {
+                    index,
+                    maxSteps: 3,
+                    isFresh: file => this.semanticVerification.ensureCurrent(projectRoot, index, file),
+                    onStep: step => console.log("DevRecall agent step:", JSON.stringify(step))
+                } : undefined);
 
         const questions = await generator.generate(
             result,
@@ -169,14 +179,17 @@ export class AutomaticQuestionService {
         }
     
         this.pendingQuestions.delete(key);
-        const { isQuestionCurrent, isQuestionReviewed } = await import("core");
+        const { isQuestionCurrent, isQuestionReviewed, investigatedSources } = await import("core");
+        // Display-time check uses the cached index only; confirmation re-verifies against a fresh snapshot.
+        const cached = this.semanticVerification.cachedIndex(projectRoot);
+        const context = cached ? { method: (file: string, symbol: string) => cached.method(file, symbol)?.method } : undefined;
         const enabled = vscode.workspace.isTrusted &&
             process.env.AI_PROVIDER?.toLowerCase() === "ollama" &&
             vscode.workspace.getConfiguration("devrecall", vscode.Uri.file(sourceFile))
                 .get<boolean>("experimentalDiscovery", false);
         return questions.filter(question =>
             (question.discoveryOrigin !== "ai-discovered" || enabled) &&
-            isQuestionCurrent(question, result) &&
+            isQuestionCurrent(question, result, investigatedSources(question).length ? context : undefined) &&
             !isQuestionReviewed(question, result, projectRoot)
         );
     }

@@ -18,26 +18,112 @@ export class SemanticVerificationService implements vscode.Disposable {
     private readonly indexes = new Map<string,DependencyIndex>();
     constructor(private readonly state: vscode.Memento, private readonly analyzerPath: string) {}
 
-    async captureDependencies(decision: Decision, output: AnalyzerOutput, root: string, file: string): Promise<DecisionDependency[] | undefined> {
+    async captureDependencies(decision: Decision, output: AnalyzerOutput, root: string, file: string,
+                               options: { index?: DependencyIndex; verifyFiles?: string[] } = {}): Promise<DecisionDependency[] | undefined> {
         if (!this.enabled(file)) return undefined;
         const { AnalyzerClient, DependencyIndex, eligibleDecision, fileFingerprint } = await import("core");
         if (!eligibleDecision(decision) || !output.analysis.sourceFacts || !output.analyzedContentFingerprint) return undefined;
-        const scan = await new AnalyzerClient(this.analyzerPath).indexProject(root).catch((error: unknown) => {
-            console.warn("DevRecall: Could not capture dependency baseline; recording intent without cross-file baseline.",error);
-            return undefined;
-        });
-        if (!scan) return undefined;
-        const index = new DependencyIndex(root,scan.sources);
-        index.update({...output.analysis.sourceFacts, contentFingerprint:output.analyzedContentFingerprint});
+        let index = options.index;
+        let coverage = "reused verified snapshot";
+        if (!index) {
+            const scan = await new AnalyzerClient(this.analyzerPath).indexProject(root).catch((error: unknown) => {
+                console.warn("DevRecall: Could not capture dependency baseline; recording intent without cross-file baseline.",error);
+                return undefined;
+            });
+            if (!scan) return undefined;
+            index = new DependencyIndex(root,scan.sources);
+            index.update({...output.analysis.sourceFacts, contentFingerprint:output.analyzedContentFingerprint});
+            coverage = scan.sources.length + " files; skipped: " + scan.skipped + " truncated: " + scan.truncated;
+        }
         const snapshots = index.capture(file,decision.source.symbol);
-        for (const source of new Set([file,...snapshots.map(d => vscode.Uri.joinPath(vscode.Uri.file(root),d.file).fsPath)])) {
+        const linked = (options.verifyFiles ?? []).map(f => vscode.Uri.joinPath(vscode.Uri.file(root),f).fsPath);
+        for (const source of new Set([file,...snapshots.map(d => vscode.Uri.joinPath(vscode.Uri.file(root),d.file).fsPath),...linked])) {
             if (await fileFingerprint(source) !== index.contentFingerprint(source)) {
                 throw new Error("Dependency source changed while capturing the decision.");
             }
         }
-        console.log("DevRecall: Captured",snapshots.length,"candidate dependency snapshot(s).",
-            "Index coverage:",scan.sources.length,"files; skipped:",scan.skipped,"truncated:",scan.truncated);
+        console.log("DevRecall: Captured",snapshots.length,"candidate dependency snapshot(s).","Index coverage:",coverage);
         return snapshots;
+    }
+
+    /**
+     * Project index for agentic discovery. Independent of the semantic-verification
+     * setting; shares the cache so both features see one index per root. Only the
+     * saved file is refreshed per review, so linked files may be as old as the last scan.
+     */
+    async projectIndex(root: string): Promise<DependencyIndex | undefined> {
+        const cached = this.indexes.get(root);
+        if (cached || this.disposed) { return cached; }
+        const { AnalyzerClient, DependencyIndex } = await import("core");
+        try {
+            const scan = await new AnalyzerClient(this.analyzerPath).indexProject(root);
+            const index = new DependencyIndex(root, scan.sources);
+            this.indexes.set(root, index);
+            console.log("DevRecall: Dependency index initialized for discovery:", scan.sources.length, "files; skipped:", scan.skipped, "truncated:", scan.truncated);
+            return index;
+        } catch (error) {
+            console.warn("DevRecall: Project index unavailable; agentic discovery disabled for this save.", error);
+            return undefined;
+        }
+    }
+
+    /** Cached index, if any; never scans. For display-time checks only. */
+    cachedIndex(root: string): DependencyIndex | undefined {
+        return this.indexes.get(root);
+    }
+
+    private isDirty(file: string): boolean {
+        return vscode.workspace.textDocuments.some(doc =>
+            doc.uri.scheme === "file" && path.resolve(doc.uri.fsPath) === path.resolve(file) && doc.isDirty);
+    }
+
+    /**
+     * Make one linked file's index entry current: unchanged files pass, changed files are
+     * re-analyzed and merged. Unsaved or unreadable files are not trusted as evidence.
+     */
+    async ensureCurrent(root: string, index: DependencyIndex, file: string): Promise<boolean> {
+        const absolute = path.resolve(root, file);
+        if (this.disposed || this.isDirty(absolute)) { return false; }
+        const { AnalyzerClient, fileFingerprint } = await import("core");
+        try {
+            if (await fileFingerprint(absolute) === index.contentFingerprint(file)) { return true; }
+            const fresh = await new AnalyzerClient(this.analyzerPath).analyze(absolute, root);
+            if (!fresh.analysis.sourceFacts || !fresh.analyzedContentFingerprint) { return false; }
+            index.update({...fresh.analysis.sourceFacts, contentFingerprint: fresh.analyzedContentFingerprint});
+            return true;
+        } catch (error) {
+            console.warn("DevRecall: Could not refresh linked file; excluded from agent evidence.", file, error);
+            return false;
+        }
+    }
+
+    /** A new project snapshot from disk, merged with the just-analyzed saved file. */
+    async freshIndex(output: AnalyzerOutput, root: string): Promise<DependencyIndex | undefined> {
+        if (!output.analysis.sourceFacts || !output.analyzedContentFingerprint) { return undefined; }
+        const { AnalyzerClient, DependencyIndex } = await import("core");
+        try {
+            const scan = await new AnalyzerClient(this.analyzerPath).indexProject(root);
+            const index = new DependencyIndex(root, scan.sources);
+            index.update({...output.analysis.sourceFacts, contentFingerprint: output.analyzedContentFingerprint});
+            return index;
+        } catch (error) {
+            console.warn("DevRecall: Could not build a fresh project snapshot.", error);
+            return undefined;
+        }
+    }
+
+    /** True when every file still matches the snapshot the index was built from. */
+    async verifyCurrent(root: string, index: DependencyIndex, files: string[]): Promise<boolean> {
+        const { fileFingerprint } = await import("core");
+        try {
+            for (const file of new Set(files)) {
+                const absolute = path.resolve(root, file);
+                if (this.isDirty(absolute) || await fileFingerprint(absolute) !== index.contentFingerprint(file)) { return false; }
+            }
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     private enabled(file: string): boolean {

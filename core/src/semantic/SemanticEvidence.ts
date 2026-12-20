@@ -48,6 +48,22 @@ export function semanticFacts(method: MethodFacts): string[] {
     ].map(value => value.slice(0, 160));
 }
 
+/**
+ * The analyzer's calls list is not subject to the bounded syntax tree limit.
+ * Retain an exact-name count even when that occurrence was beyond the general
+ * semanticFacts() call budget. This is lexical cardinality, not execution.
+ */
+export function referenceSemanticFacts(method: MethodFacts, name: string): string[] {
+    const matches = method.calls.filter(call => call.split(".").pop() === name);
+    const counts = new Map<string, number>();
+    for (const call of matches) counts.set(call,(counts.get(call) ?? 0) + 1);
+    return [...new Set([
+        "Function reference occurrences: " + name + " = " + matches.length,
+        ...[...counts].slice(0,8).map(([call,count]) => "Call occurrences: " + call + " = " + count),
+        ...semanticFacts(method)
+    ])];
+}
+
 export function captureSemanticBaseline(analysis: AnalysisResult, file: string, symbol: string): SemanticBaseline | undefined {
     const facts = analysis.sourceFacts;
     if (!facts || path.resolve(facts.filePath) !== path.resolve(file)) return undefined;

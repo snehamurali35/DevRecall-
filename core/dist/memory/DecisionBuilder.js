@@ -29,6 +29,19 @@ export class DecisionBuilder {
                     evidence.push(`Evidence: ${citation}`);
             }
         }
+        // Preserve prompt-local citation IDs and exact source identity for investigated facts.
+        // The ordinary text citations above remain backward compatible.
+        const citedFacts = detection.evidence?.citedFacts;
+        if (Array.isArray(citedFacts)) {
+            for (const fact of citedFacts) {
+                if (typeof fact?.id === "string" && /^M\d+\.T\d+$/.test(fact.id) &&
+                    typeof fact.text === "string" && typeof fact.origin?.file === "string" &&
+                    typeof fact.origin?.symbol === "string") {
+                    evidence.push("Evidence: [" + fact.id + "] " + fact.origin.file + " · " +
+                        fact.origin.symbol + " · " + fact.text);
+                }
+            }
+        }
         const discovered = result.discoveryOrigin === "ai-discovered";
         const fingerprint = discovered && typeof detection.evidence?.methodFingerprint === "string"
             ? detection.evidence.methodFingerprint

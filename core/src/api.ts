@@ -43,3 +43,8 @@ export type { DecisionDependency } from "./models/Decision.js";
 export { locateHistoricalMethod } from "./semantic/HistoricalLocation.js";
 export type { HistoricalLocation } from "./semantic/HistoricalLocation.js";
 export type { SemanticReviewJob } from "./semantic/SemanticEvidence.js";
+export { AgenticDiscoveryService } from "./discovery/agent/AgenticDiscoveryService.js";
+export type { AgenticOptions, AgentStep } from "./discovery/agent/AgenticDiscoveryService.js";
+export { investigatedSources, dependenciesFromInvestigation, mergeDependencies, isInvestigatedDependency } from "./discovery/Provenance.js";
+export type { InvestigatedSource } from "./discovery/Provenance.js";
+export type { InvestigationContext } from "./discovery/DiscoveryEvidence.js";

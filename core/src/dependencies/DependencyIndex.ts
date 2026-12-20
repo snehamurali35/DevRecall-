@@ -4,7 +4,29 @@ import type { Decision, DecisionDependency } from "../models/Decision.js";
 import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvidence.js";
 import { semanticFacts } from "../semantic/SemanticEvidence.js";
 
-type MethodEntry = { file: string; method: MethodFacts; links: MethodLinks };
+export type MethodEntry = { file: string; method: MethodFacts; links: MethodLinks };
+export type FunctionReference = {
+    entry: MethodEntry;
+    calls: {name: string; ordinal: number}[];
+    match: "declared-type-candidate" | "same-name-candidate";
+};
+const callName = (call: string) => call.split(".").pop() ?? "";
+/**
+ * Names so common (collections, Object, streams, logging) that matching them by name alone says
+ * nothing about a relationship. They can still match when the receiver's declared type agrees.
+ * Persistence verbs such as save/update/delete are deliberately not listed.
+ */
+const GENERIC_NAMES = new Set([
+    "add","addAll","append","apply","accept","build","clear","clone","close","collect","contains","containsKey",
+    "copy","count","debug","entrySet","equals","equalsIgnoreCase","error","filter","flush","forEach","format",
+    "get","getClass","getKey","getValue","hasNext","hashCode","ifPresent","info","is","isEmpty","isPresent",
+    "iterator","join","keySet","length","limit","log","map","max","min","next","of","ofNullable","orElse",
+    "orElseGet","orElseThrow","peek","print","printf","println","put","putAll","read","reduce","remove","requireNonNull",
+    "run","set","size","sort","split","startsWith","endsWith","stream","substring","sum","toList","toString",
+    "trace","trim","valueOf","values","warn","write"
+]);
+export const isGenericName = (name: string) => GENERIC_NAMES.has(name);
+const validName = (name: string) => /^[A-Za-z_$][A-Za-z0-9_$]{0,79}$/.test(name);
 type Target = MethodEntry & { relationship: string; contextFiles: string[] };
 const MAX_TARGETS = 12;
 const MAX_DEPTH = 2;
@@ -22,6 +44,8 @@ export class DependencyIndex {
     private readonly methods = new Map<string,MethodEntry>();
     private readonly lookup = new Map<string,MethodEntry[]>();
     private readonly varargs = new Set<string>();
+    // Exact AST call names, including calls the declared-type resolver could not link.
+    private readonly referencesByName = new Map<string, Map<string, FunctionReference>>();
     readonly decisionToFiles = new Map<string,Set<string>>();
     readonly fileToDecisions = new Map<string,Set<string>>();
 
@@ -50,6 +74,7 @@ export class DependencyIndex {
         this.methods.clear();
         this.lookup.clear();
         this.varargs.clear();
+        this.referencesByName.clear();
         for (const [file,source] of this.sources) {
             for (const link of source.methodLinks ?? []) {
                 const matches = source.methods.filter(m => m.symbol === link.symbol);
@@ -63,6 +88,16 @@ export class DependencyIndex {
                 entries.push(entry);
                 this.lookup.set(signature,entries);
                 this.methods.set(key,entry);
+                if (entry.method.hasBody !== true) continue;
+                for (const [ordinal, call] of entry.method.calls.entries()) {
+                    const name = callName(call);
+                    if (!validName(name)) continue;
+                    const bucket = this.referencesByName.get(name) ?? new Map<string, FunctionReference>();
+                    const hit: FunctionReference = bucket.get(key) ?? {entry, calls: [], match: "same-name-candidate"};
+                    hit.calls.push({name: call, ordinal: ordinal + 1});
+                    bucket.set(key, hit);
+                    this.referencesByName.set(name, bucket);
+                }
             }
         }
     }
@@ -75,6 +110,95 @@ export class DependencyIndex {
     contentFingerprint(file: string): string | null | undefined {
         const relative = this.relative(file);
         return relative ? this.sources.get(relative)?.contentFingerprint : undefined;
+    }
+
+    private resolveCall(call: { targetType: string; methodName: string; arity: number }): MethodEntry | undefined {
+        const name = call.targetType + "#" + call.methodName;
+        if (this.varargs.has(name)) return undefined;
+        const matches = this.lookup.get(name + "/" + call.arity);
+        // Same rule as targets(): never guess between overloads or implementations.
+        return matches?.length === 1 && matches[0].method.hasBody === true ? matches[0] : undefined;
+    }
+
+    /** Direct callees under the conservative resolution rule; includes same-file methods. */
+    callees(file: string, symbol: string): MethodEntry[] {
+        const anchor = this.method(file,symbol);
+        if (!anchor) return [];
+        const seen = new Set([methodKey(anchor.file,anchor.method.symbol)]);
+        const result: MethodEntry[] = [];
+        for (const call of anchor.links.calls) {
+            const target = this.resolveCall(call);
+            if (!target) continue;
+            const key = methodKey(target.file,target.method.symbol);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            result.push(target);
+        }
+        return result;
+    }
+
+    /** Direct callers: the reverse of callees(). Conservative; may omit callers. */
+    callers(file: string, symbol: string): MethodEntry[] {
+        const anchor = this.method(file,symbol);
+        if (!anchor) return [];
+        const wanted = methodKey(anchor.file,anchor.method.symbol);
+        const result: MethodEntry[] = [];
+        for (const entry of this.methods.values()) {
+            if (methodKey(entry.file,entry.method.symbol) === wanted) continue;
+            if (entry.links.calls.some(call => {
+                const target = this.resolveCall(call);
+                return target !== undefined && methodKey(target.file,target.method.symbol) === wanted;
+            })) result.push(entry);
+        }
+        return result;
+    }
+
+    /** Only names observed in the selected method may be searched; never accept arbitrary source queries. */
+    referenceQueries(file: string, symbol: string): string[] {
+        const entry = this.method(file,symbol);
+        if (!entry) return [];
+        return [...new Set([entry.links.methodName, ...entry.method.calls.map(callName)])]
+            .filter(validName).slice(0, 10);
+    }
+
+    /** Observed names that currently have at least one candidate under the same rules as references(). */
+    referenceQueriesWithHits(file: string, symbol: string): string[] {
+        return this.referenceQueries(file,symbol).filter(name => this.references(file,symbol,name,1).length > 0);
+    }
+
+    /** True when another method calls an observed name on the same declared type and arity. */
+    hasTypedReferences(file: string, symbol: string): boolean {
+        return this.referenceQueries(file,symbol).some(name => this.references(file,symbol,name,1,true).length > 0);
+    }
+
+    /**
+     * Project-wide AST call-site lookup. Exact name match (not a substring or runtime
+     * dispatch claim). Prefer declared-type/arity candidates and identical call
+     * spellings; retain unresolved same-name candidates for exploratory retrieval, except for
+     * generic names, which only match on a declared type. `typedOnly` drops all same-name matches.
+     */
+    references(file: string, symbol: string, name: string, limit = 3, typedOnly = false): FunctionReference[] {
+        const origin = this.method(file,symbol);
+        if (!origin || !this.referenceQueries(file,symbol).includes(name) || limit <= 0) return [];
+        const ownKey = methodKey(origin.file, origin.method.symbol);
+        const originCalls = origin.links.calls.filter(call => call.methodName === name);
+        const spellings = new Set(origin.method.calls.filter(call => callName(call) === name));
+        const expected = name === origin.links.methodName
+            ? [{targetType: origin.links.ownerType, arity: origin.links.arity}, ...originCalls]
+            : originCalls;
+        const matches = [...(this.referencesByName.get(name)?.entries() ?? [])]
+            .filter(([key]) => key !== ownKey)
+            .map(([, hit]) => {
+                const typed = hit.entry.links.calls.some(call => call.methodName === name &&
+                    expected.some(target => call.targetType === target.targetType && call.arity === target.arity));
+                const spelling = hit.calls.some(call => spellings.has(call.name));
+                const match: FunctionReference["match"] = typed ? "declared-type-candidate" : "same-name-candidate";
+                const sameDirectory = path.posix.dirname(hit.entry.file) === path.posix.dirname(origin.file);
+                return {...hit, match, score: (typed ? 4 : 0) + (spelling ? 2 : 0) + (hit.entry.file !== origin.file ? 1 : 0) +
+                    (sameDirectory ? 1 : 0)};
+            }).filter(hit => hit.match === "declared-type-candidate" || (!typedOnly && !isGenericName(name))).sort((a,b) => b.score - a.score || a.entry.file.localeCompare(b.entry.file) ||
+                a.entry.method.symbol.localeCompare(b.entry.method.symbol));
+        return matches.slice(0, Math.min(limit, 8)).map(({entry,calls,match}) => ({entry,calls,match}));
     }
 
     targets(file: string, symbol: string): Target[] {

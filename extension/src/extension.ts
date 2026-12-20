@@ -94,6 +94,9 @@ const monitor = new WorkspaceMonitor(
                     discoveryEligible,
                     isQuestionCurrent,
                     isQuestionReviewed,
+                    investigatedSources,
+                    dependenciesFromInvestigation,
+                    mergeDependencies,
                     AIProviderFactory, 
                     DecisionBuilder,
                     DecisionStore,
@@ -243,7 +246,23 @@ const monitor = new WorkspaceMonitor(
                     }
 
                     const latest = await analyzer.analyze(filePath, projectRoot);
-                    if (!isQuestionCurrent(question, latest)) {
+                    // Evidence the agent retrieved from linked methods and remembered decisions must still
+                    // match what the question was generated from. Verify against a fresh project snapshot.
+                    const investigated = investigatedSources(question);
+                    const linkedFiles = investigated.filter(source => source.kind === "method").map(source => source.file);
+                    let linkedIndex: Awaited<ReturnType<typeof semanticVerification.freshIndex>>;
+                    if (investigated.length) {
+                        linkedIndex = await semanticVerification.freshIndex(latest, projectRoot);
+                        if (!linkedIndex || !await semanticVerification.verifyCurrent(projectRoot, linkedIndex, linkedFiles)) {
+                            vscode.window.showWarningMessage(
+                                "DevRecall: Linked code used as evidence could not be verified. Reanalyze before recording this decision."
+                            );
+                            continue;
+                        }
+                    }
+                    const snapshot = linkedIndex;
+                    if (!isQuestionCurrent(question, latest,
+                        snapshot ? { method: (file, symbol) => snapshot.method(file, symbol)?.method } : undefined)) {
                         vscode.window.showWarningMessage(
                             "DevRecall: Code evidence changed. Reanalyze before recording this decision."
                         );
@@ -270,9 +289,18 @@ const monitor = new WorkspaceMonitor(
                         continue;
                     }
                     try {
-                        const dependencies = await semanticVerification.captureDependencies(decision,latest,projectRoot,filePath);
-                        if (dependencies !== undefined) {
-                            decision.dependencies = dependencies;
+                        const dependencies = await semanticVerification.captureDependencies(
+                            decision,latest,projectRoot,filePath,{index:linkedIndex,verifyFiles:linkedFiles});
+                        // Files that supplied cited evidence (e.g. an upstream caller) become candidates for
+                        // future historical review. The downstream call walk alone cannot see them.
+                        const provenance = decision.status === "accepted" ? dependenciesFromInvestigation(question) : [];
+                        if (dependencies !== undefined || provenance.length) {
+                            decision.dependencies = mergeDependencies(dependencies ?? [],provenance);
+                        }
+                        if (linkedFiles.length && linkedIndex &&
+                            !await semanticVerification.verifyCurrent(projectRoot,linkedIndex,linkedFiles)) {
+                            vscode.window.showWarningMessage("DevRecall: Linked source changed while recording. Reanalyze.");
+                            continue;
                         }
                         if (document.isDirty) {
                             vscode.window.showWarningMessage("DevRecall: Source changed while recording. Save and reanalyze.");

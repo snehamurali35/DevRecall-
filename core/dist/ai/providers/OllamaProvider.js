@@ -3,13 +3,21 @@ import { z } from "zod";
 import { RawResponseSchema } from "../RawResponseSchema.js";
 export class OllamaProvider {
     model;
+    numCtx;
     constructor() {
         this.model =
             process.env.OLLAMA_MODEL ?? "llama3.1:8b";
+        const configured = Number(process.env.OLLAMA_NUM_CTX);
+        this.numCtx = Number.isInteger(configured) && configured >= 2048 ? configured : 8192;
     }
     async generate(prompt, responseFormat) {
         console.log(`Using Ollama model: ${this.model}`);
         console.log(`Prompt size: ${prompt.length} characters`);
+        // Rough bound (about 3 characters per token for code-heavy JSON). Ollama truncates silently.
+        if (prompt.length / 3 > this.numCtx) {
+            console.warn(`Prompt may exceed the ${this.numCtx}-token context window and be truncated. ` +
+                "Raise OLLAMA_NUM_CTX or reduce the evidence.");
+        }
         console.log("Generating response locally...");
         const start = Date.now();
         const response = await fetch("http://127.0.0.1:11434/api/chat", {
@@ -30,7 +38,7 @@ export class OllamaProvider {
                 format: responseFormat ?? z.toJSONSchema(RawResponseSchema),
                 options: {
                     temperature: 0.1,
-                    num_ctx: 8192,
+                    num_ctx: this.numCtx,
                     num_predict: 2048
                 }
             }),
@@ -41,6 +49,10 @@ export class OllamaProvider {
         }
         const data = await response.json();
         console.log(`Ollama responded in ${(Date.now() - start) / 1000}s`);
+        if (typeof data.prompt_eval_count === "number" && data.prompt_eval_count >= this.numCtx - 16) {
+            console.warn(`Ollama evaluated ${data.prompt_eval_count} prompt tokens against a ${this.numCtx}-token ` +
+                "context window; the prompt was probably truncated. Raise OLLAMA_NUM_CTX.");
+        }
         if (!data.message?.content) {
             throw new Error("Ollama returned an empty response");
         }

@@ -10,6 +10,7 @@ export function mentionsOperation(text, op) {
 const COUNT = /^Call occurrences: ([\w$]+(?:\.[\w$]+)*) = (\d+)$/;
 const CONTEXT = /^Call context: (.+?) · (.+)$/;
 const LEXICAL = /^Lexical call \d+: (.+)$/;
+const REFERENCE_COUNT = /^Function reference occurrences: ([A-Za-z_$][\w$]*) = (\d+)$/;
 const TOTAL = /^Total observed call occurrences: (\d+)$/;
 function counts(facts) {
     const out = new Map();
@@ -49,6 +50,14 @@ export function deltaFacts(baseline, current, intent, limit = 8) {
     const ops = intentOperations(intent);
     const deltas = [];
     const before = counts(baseline), after = counts(current);
+    // A reference count is emitted explicitly from the complete lexical call list.
+    // Never infer a count of zero from an older snapshot with no reference count.
+    const oldReference = baseline.map(f => REFERENCE_COUNT.exec(f)).find(Boolean);
+    const newReference = current.map(f => REFERENCE_COUNT.exec(f)).find(Boolean);
+    if (oldReference && newReference && oldReference[1] === newReference[1] && oldReference[2] !== newReference[2]) {
+        deltas.push("Function reference occurrences changed: " + oldReference[1] + " " +
+            oldReference[2] + " → " + newReference[2]);
+    }
     const beforeComplete = countCoverage(baseline, before), afterComplete = countCoverage(current, after);
     for (const op of new Set([...before.keys(), ...after.keys()])) {
         // A missing bounded fact is not a zero count, unless the aggregate

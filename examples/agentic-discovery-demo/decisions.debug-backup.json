@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-1e285cad-c0bd-48a9-ac77-10417bcf145d",
+      "category": "data-integrity",
+      "considerationId": "discovery:refund-transactional",
+      "title": "Is the refund operation transactional, ensuring data integrity in case of failures?",
+      "reason": "Refund operation is transactional",
+      "requirement": "Is the refund operation transactional, ensuring data integrity in case of failures? — Refund operation is transactional",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Source: demo.RefundProcessor#refund(String)",
+        "Pattern: AI_DISCOVERED_CONCERN",
+        "Evidence: Call: payments.refund",
+        "Evidence: Call context: payments.refund · no enclosing context observed"
+      ],
+      "semanticBaseline": {
+        "methodFingerprint": "sha256:c9aff57db253dbd77fc56370a6f92bc78f0ad827f55b0593dd7e3083168ef546",
+        "facts": [
+          "Lexical call 1: payments.refund",
+          "Call occurrences: payments.refund = 1",
+          "Total observed call occurrences: 1",
+          "Call context: payments.refund · no enclosing context observed",
+          "Call context coverage: complete bounded lexical shape",
+          "Statement 1: ExpressionStmt",
+          "Modifier: public",
+          "Syntax 1: BlockStmt",
+          "Syntax 2:   ExpressionStmt",
+          "Syntax 3:     MethodCallExpr",
+          "Syntax 4:       NameExpr",
+          "Syntax 5:         SimpleName: payments",
+          "Syntax 6:       SimpleName: refund",
+          "Syntax 7:       NameExpr",
+          "Syntax 8:         SimpleName: refundOrderId",
+          "Further syntax or operations may be omitted. Literal values are not inspected."
+        ]
+      },
+      "source": {
+        "file": "RefundProcessor.java",
+        "symbol": "demo.RefundProcessor#refund(String)",
+        "fingerprint": "sha256:c9aff57db253dbd77fc56370a6f92bc78f0ad827f55b0593dd7e3083168ef546",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "A transactional annotation or context should be added to the method to ensure data integrity.",
+      "status": "accepted",
+      "dependencies": []
+    }
+  ]
+}

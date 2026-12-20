@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-6cf6d97b-3f7f-498c-9632-ee3ef6a67407",
+      "category": "data-integrity",
+      "considerationId": "discovery:transaction-boundary",
+      "title": "Is the payment completion operation intended to be transactional, ensuring that the payment is saved only if all operations succeed?",
+      "reason": "Transactional operation",
+      "requirement": "Is the payment completion operation intended to be transactional, ensuring that the payment is saved only if all operations succeed? — Transactional operation",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Source: demo.PaymentService#complete(String)",
+        "Pattern: AI_DISCOVERED_CONCERN",
+        "Evidence: Call: paymentRepository.save",
+        "Evidence: Call context: paymentRepository.save · no enclosing context observed",
+        "Evidence: Call context coverage: complete bounded lexical shape",
+        "Evidence: Statement kind: ExpressionStmt"
+      ],
+      "semanticBaseline": {
+        "methodFingerprint": "sha256:fbdb9fb602510ade0c188e054fa8502bc150e1ad0e0cc3dfcd0c31e93fefb2f7",
+        "facts": [
+          "Lexical call 1: paymentRepository.save",
+          "Call occurrences: paymentRepository.save = 1",
+          "Total observed call occurrences: 1",
+          "Call context: paymentRepository.save · no enclosing context observed",
+          "Call context coverage: complete bounded lexical shape",
+          "Statement 1: ExpressionStmt",
+          "Modifier: public",
+          "Syntax 1: BlockStmt",
+          "Syntax 2:   ExpressionStmt",
+          "Syntax 3:     MethodCallExpr",
+          "Syntax 4:       NameExpr",
+          "Syntax 5:         SimpleName: paymentRepository",
+          "Syntax 6:       SimpleName: save",
+          "Syntax 7:       NameExpr",
+          "Syntax 8:         SimpleName: paymentId",
+          "Further syntax or operations may be omitted. Literal values are not inspected."
+        ]
+      },
+      "source": {
+        "file": "PaymentService.java",
+        "symbol": "demo.PaymentService#complete(String)",
+        "fingerprint": "sha256:fbdb9fb602510ade0c188e054fa8502bc150e1ad0e0cc3dfcd0c31e93fefb2f7",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "If any operation fails, the transaction will roll back, preserving data consistency.",
+      "status": "accepted",
+      "dependencies": []
+    }
+  ]
+}

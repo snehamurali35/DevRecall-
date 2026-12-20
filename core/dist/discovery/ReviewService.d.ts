@@ -2,11 +2,16 @@ import type { AnalyzerOutput } from "../models/Analysis.js";
 import type { AIProvider } from "../ai/AIProvider.js";
 import { type GeneratedQuestion } from "../ai/QuestionGenerator.js";
 import { KnowledgeLoader } from "../knowledge/KnowledgeLoader.js";
+import { type AgenticOptions } from "./agent/AgenticDiscoveryService.js";
 /** Preserve catalog path; reserve a slot for open-ended discovery when enabled. */
 export declare class ReviewService {
     private readonly catalogProvider;
     private readonly knowledge;
     private readonly localDiscoveryProvider?;
-    constructor(catalogProvider: AIProvider, knowledge: KnowledgeLoader, localDiscoveryProvider?: AIProvider | undefined);
+    /** Opt-in investigation step that gathers cross-method evidence before discovery. */
+    private readonly agentic?;
+    constructor(catalogProvider: AIProvider, knowledge: KnowledgeLoader, localDiscoveryProvider?: AIProvider | undefined, 
+    /** Opt-in investigation step that gathers cross-method evidence before discovery. */
+    agentic?: AgenticOptions | undefined);
     generate(output: AnalyzerOutput, root: string): Promise<GeneratedQuestion[]>;
 }

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AnalyzerClient } from "../dist/analyzer/AnalyzerClient.js";
+import { DecisionStore } from "../dist/memory/DecisionStore.js";
 import { semanticFacts } from "../dist/semantic/SemanticEvidence.js";
 import { deltaFacts } from "../dist/semantic/DeltaFacts.js";
 import { CONTEXT_COMPLETE } from "../dist/semantic/ControlContext.js";
@@ -47,4 +48,50 @@ test("actual JavaParser method shapes support guard, loop and handler context", 
         assert.ok(deltaFacts(facts("guarded"),changed,"payments.refund requires approval")
             .some(f=>f.includes("if-then(cond: approved) → no enclosing context observed")));
     } finally { await rm(root,{recursive:true,force:true}); }
+});
+
+// Verify the real TypeScript -> decisions.json -> Java/Jackson -> TypeScript boundary.
+// A Java model that does not know about "via" will fail as soon as the analyzer loads memory.
+test("Java analyzer round-trips legacy and investigated multi-hop dependencies", {timeout:180000}, async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "devrecall-provenance-"));
+    const file = path.join(root, "RefundProcessor.java");
+    const client = new AnalyzerClient(fileURLToPath(new URL("../../analyzer/", import.meta.url)));
+    try {
+        await writeFile(file, "class RefundProcessor { void refund() {} }");
+        const store = new DecisionStore(root);
+        const direct = {
+            file: "RefundWorkflow.java", symbol: "RefundWorkflow#request()",
+            relationship: "investigated:caller", methodFingerprint: "workflow-v1",
+            facts: ["Lexical call 1: processor.refund"]
+        };
+        const indirect = {
+            file: "RefundController.java", symbol: "RefundController#request()",
+            relationship: "investigated:caller", methodFingerprint: "controller-v1",
+            facts: ["Lexical call 1: workflow.request"],
+            via: {file: direct.file, symbol: direct.symbol}
+        };
+        const base = {
+            id: "DEC-legacy", category: "authorization", title: "Refund approval",
+            reason: "Refunds require approval", requirement: "Refunds require approval",
+            source: {file: "RefundProcessor.java", symbol: "RefundProcessor#refund()",
+                fingerprint: "processor-v1", patternId: "AI_DISCOVERED_CONCERN"},
+            condition: null, consequence: "Unapproved refunds", status: "accepted",
+            discoveryOrigin: "ai-discovered", considerationId: "discovery:approval"
+        };
+        // Save a decision with the pre-existing shape, and a new decision with a via link.
+        await store.save({...base, dependencies: [direct]});
+        await store.save({...base, id: "DEC-multi-hop", considerationId: "discovery:workflow",
+            dependencies: [direct, indirect]});
+        const initial = await client.analyze(file, root);
+        assert.deepEqual(initial.memory.decisions.find(d => d.id === "DEC-legacy").dependencies, [direct]);
+        assert.deepEqual(initial.memory.decisions.find(d => d.id === "DEC-multi-hop").dependencies, [direct, indirect]);
+        // Round-trip the actual Java response and verify the TypeScript store retains it.
+        await writeFile(path.join(root, "decisions.json"), JSON.stringify(initial.memory));
+        const loaded = await store.load();
+        assert.deepEqual(loaded.decisions.find(d => d.id === "DEC-multi-hop").dependencies, [direct, indirect]);
+        const again = await client.analyze(file, root);
+        assert.deepEqual(again.memory.decisions.find(d => d.id === "DEC-multi-hop").dependencies, [direct, indirect]);
+    } finally {
+        await rm(root, {recursive: true, force: true});
+    }
 });

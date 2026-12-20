@@ -15,3 +15,5 @@ export { fileFingerprint } from "./analyzer/AnalyzerClient.js";
 export { DependencyIndex, eligibleDecision } from "./dependencies/DependencyIndex.js";
 export { planDependencyReviews } from "./dependencies/DependencyReview.js";
 export { locateHistoricalMethod } from "./semantic/HistoricalLocation.js";
+export { AgenticDiscoveryService } from "./discovery/agent/AgenticDiscoveryService.js";
+export { investigatedSources, dependenciesFromInvestigation, mergeDependencies, isInvestigatedDependency } from "./discovery/Provenance.js";

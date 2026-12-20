@@ -23,6 +23,12 @@
           "scope": "resource",
           "description": "Enable experimental local Ollama discovery of new concerns on saved Java files. Sends structured method facts and relevant decision feedback to the loopback Ollama server; no cloud provider is used for this discovery mode."
         },
+        "devrecall.experimentalAgenticDiscovery": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Requires experimental discovery. Before discovering new concerns, run a short read-only investigation (at most 3 lookups) over linked methods and remembered decisions in the project index, then discover with that evidence. Sends only bounded, redacted facts to the loopback Ollama server. Adds up to 3 local model calls per saved file. Cannot create decisions, execute code or read files."
+        },
         "devrecall.experimentalSemanticVerification": {
           "type": "boolean",
           "default": false,

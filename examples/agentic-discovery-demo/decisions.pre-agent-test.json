@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-ca9164f0-6872-4a79-aceb-7c02e955e9fa",
+      "category": "data-integrity",
+      "considerationId": "discovery:refund-transactional",
+      "title": "Is the refund operation transactional, ensuring data consistency across the payment system?",
+      "reason": "Refund operation is transactional",
+      "requirement": "Is the refund operation transactional, ensuring data consistency across the payment system? — Refund operation is transactional",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Source: demo.RefundProcessor#refund(String)",
+        "Pattern: AI_DISCOVERED_CONCERN",
+        "Evidence: Call: payments.refund",
+        "Evidence: Call context: payments.refund · no enclosing context observed",
+        "Evidence: Call context coverage: complete bounded lexical shape"
+      ],
+      "semanticBaseline": {
+        "methodFingerprint": "sha256:9b64b48dbd7005c5693e7225a7d2b5a9b98b7a6ddf712a50f069b1b9486a6fe7",
+        "facts": [
+          "Lexical call 1: payments.refund",
+          "Call occurrences: payments.refund = 1",
+          "Total observed call occurrences: 1",
+          "Call context: payments.refund · no enclosing context observed",
+          "Call context coverage: complete bounded lexical shape",
+          "Statement 1: ExpressionStmt",
+          "Modifier: public",
+          "Syntax 1: BlockStmt",
+          "Syntax 2:   ExpressionStmt",
+          "Syntax 3:     MethodCallExpr",
+          "Syntax 4:       NameExpr",
+          "Syntax 5:         SimpleName: payments",
+          "Syntax 6:       SimpleName: refund",
+          "Syntax 7:       NameExpr",
+          "Syntax 8:         SimpleName: orderId",
+          "Further syntax or operations may be omitted. Literal values are not inspected."
+        ]
+      },
+      "source": {
+        "file": "RefundProcessor.java",
+        "symbol": "demo.RefundProcessor#refund(String)",
+        "fingerprint": "sha256:9b64b48dbd7005c5693e7225a7d2b5a9b98b7a6ddf712a50f069b1b9486a6fe7",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "If the refund operation fails, the entire transaction will be rolled back, maintaining data integrity.",
+      "status": "accepted",
+      "dependencies": []
+    }
+  ]
+}

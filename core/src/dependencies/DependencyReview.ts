@@ -2,11 +2,50 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import type { AnalyzerOutput } from "../models/Analysis.js";
 import { methodFingerprint } from "../discovery/DiscoveryEvidence.js";
-import { semanticDecisionKey, semanticFacts, type SemanticEvidence, type SemanticReviewPlan } from "../semantic/SemanticEvidence.js";
+import { semanticDecisionKey, semanticFacts, referenceSemanticFacts, type SemanticEvidence, type SemanticReviewPlan } from "../semantic/SemanticEvidence.js";
 import { compareFacts } from "../semantic/DeltaFacts.js";
-import { DependencyIndex, eligibleDecision } from "./DependencyIndex.js";
+import { DependencyIndex, eligibleDecision, type MethodEntry } from "./DependencyIndex.js";
+import { INVESTIGATED_PREFIX, isInvestigatedDependency } from "../discovery/Provenance.js";
+import type { DecisionDependency } from "../models/Decision.js";
 
 const hash = (value: unknown) => "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+type Resolved = MethodEntry & { relationship: string; contextFiles: string[] };
+
+/**
+ * A method the discovery investigation relied on (an upstream caller, say) is not reachable
+ * through the downstream call walk, so resolve it directly. A caller that no longer resolves
+ * to a direct call is still reviewed: the guard may have moved rather than disappeared.
+ */
+function resolveInvestigated(index: DependencyIndex, anchor: MethodEntry, baseline: DecisionDependency): Resolved | undefined {
+    const entry = index.method(baseline.file, baseline.symbol);
+    if (!entry) return undefined;
+    const kind = baseline.relationship.slice(INVESTIGATED_PREFIX.length);
+    const same = (e: MethodEntry) => e.file === entry.file && e.method.symbol === entry.method.symbol;
+    // The hop is measured against the method it was found through, which is the anchor for a direct find.
+    const via = baseline.via ? index.method(baseline.via.file, baseline.via.symbol) : undefined;
+    const hop = via ?? anchor;
+    const unresolved = " (no longer resolves to a direct call)";
+    let relationship: string;
+    if (kind === "caller") {
+        relationship = entry.method.symbol + " -> " + hop.method.symbol +
+            (hop === anchor ? "" : " -> " + anchor.method.symbol) +
+            (index.callers(hop.file, hop.method.symbol).some(same) ? "" : unresolved);
+    } else if (kind === "callee") {
+        relationship = anchor.method.symbol + (hop === anchor ? "" : " -> " + hop.method.symbol) + " -> " + entry.method.symbol +
+            (index.callees(hop.file, hop.method.symbol).some(same) ? "" : unresolved);
+    } else if (kind.startsWith("reference:")) {
+        const name = kind.slice("reference:".length);
+        // No direct call chain is asserted for name-only matches. The candidate
+        // remains reviewable even after the original occurrence disappears.
+        const stillPresent = entry.method.calls.some(call => call.split(".").pop() === name);
+        relationship = "Investigated exact call-name candidate (" + name + "): " + entry.method.symbol +
+            " related to " + hop.method.symbol + (stillPresent ? "; runtime target unverified" : "; original name no longer observed");
+    } else {
+        relationship = "Investigated related method: " + entry.method.symbol;
+    }
+    return {...entry, relationship, contextFiles: [...new Set([anchor.file, ...(via ? [via.file] : []), entry.file])]};
+}
 
 /** Only compare methods in the changed file that the candidate graph links to a decision. */
 export function planDependencyReviews(output: AnalyzerOutput, index: DependencyIndex, file: string): SemanticReviewPlan {
@@ -17,15 +56,21 @@ export function planDependencyReviews(output: AnalyzerOutput, index: DependencyI
     index.rebuildDecisions(output.memory.decisions);
     const affected = index.affected(file);
     for (const d of output.memory.decisions) {
-        if (!affected.has(d.id) || !eligibleDecision(d) || index.relative(d.source.file) === relative) continue;
+        if (!affected.has(d.id) || !eligibleDecision(d)) continue;
+        // The anchor's own file is reviewed directly, unless investigated evidence also lives there.
+        if (index.relative(d.source.file) === relative &&
+            !(d.dependencies ?? []).some(t => isInvestigatedDependency(t) && index.relative(t.file) === relative)) continue;
         const anchor = index.method(d.source.file,d.source.symbol);
         const currentTargets = index.targets(d.source.file,d.source.symbol).filter(t => t.file === relative);
         const baselines = (d.dependencies ?? []).filter(t => index.relative(t.file) === relative);
         const symbols = new Set([...currentTargets.map(t => t.method.symbol),...baselines.map(t => t.symbol)]);
         for (const symbol of symbols) {
             const key = hash([path.resolve(index.root),d.id,relative,symbol]);
-            const target = currentTargets.find(t => t.method.symbol === symbol);
             const baseline = baselines.find(t => t.symbol === symbol);
+            const target = (anchor && baseline && baseline.relationship.startsWith(INVESTIGATED_PREFIX + "reference:")
+                ? resolveInvestigated(index,anchor,baseline) : undefined) ??
+                currentTargets.find(t => t.method.symbol === symbol) ??
+                (anchor && baseline && isInvestigatedDependency(baseline) ? resolveInvestigated(index,anchor,baseline) : undefined);
             const historical = semanticDecisionKey(d);
             const unavailable = (reason: string) => plan.unavailable.push({
                 decision:d,key,snapshotKey:hash([historical,relative,symbol,reason]),reason
@@ -41,11 +86,14 @@ export function planDependencyReviews(output: AnalyzerOutput, index: DependencyI
                 plan.unchanged.push({key,snapshotKey});
                 continue;
             }
-            const current = semanticFacts(target.method);
+            const referencePrefix = INVESTIGATED_PREFIX + "reference:";
+            const referenceName = baseline?.relationship.startsWith(referencePrefix)
+                ? baseline.relationship.slice(referencePrefix.length) : undefined;
+            const current = referenceName ? referenceSemanticFacts(target.method,referenceName) : semanticFacts(target.method);
             const evidence: SemanticEvidence[] = current.map((text,i) => ({
                 id:"C"+(i+1),kind:"current",text:relative+" · "+symbol+" · "+text
             }));
-            evidence.push({id:"K0",kind:"context",text:"Candidate declared-type call chain: "+target.relationship});
+            evidence.push({id:"K0",kind:"context",text:(baseline?.relationship.startsWith(INVESTIGATED_PREFIX + "reference:") ? "Candidate lexical relationship (not a resolved call chain): " : "Candidate declared-type call chain: ")+target.relationship});
             evidence.push(...semanticFacts(anchor.method).slice(0,16).map((text,i) => ({
                 id:"K"+(i+1),kind:"context" as const,text:anchor.file+" · "+anchor.method.symbol+" · "+text
             })));

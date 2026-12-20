@@ -35,6 +35,12 @@ export interface SemanticReviewPlan {
 }
 /** Bounded, literal-free lexical facts. Order is syntactic, not a runtime trace. */
 export declare function semanticFacts(method: MethodFacts): string[];
+/**
+ * The analyzer's calls list is not subject to the bounded syntax tree limit.
+ * Retain an exact-name count even when that occurrence was beyond the general
+ * semanticFacts() call budget. This is lexical cardinality, not execution.
+ */
+export declare function referenceSemanticFacts(method: MethodFacts, name: string): string[];
 export declare function captureSemanticBaseline(analysis: AnalysisResult, file: string, symbol: string): SemanticBaseline | undefined;
 export declare function semanticDecisionKey(decision: Decision): string;
 export declare function planSemanticReviews(output: AnalyzerOutput, root: string, sourceFile: string): SemanticReviewPlan;
