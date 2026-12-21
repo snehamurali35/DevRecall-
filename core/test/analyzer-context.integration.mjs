@@ -95,3 +95,32 @@ test("Java analyzer round-trips legacy and investigated multi-hop dependencies",
         await rm(root, {recursive: true, force: true});
     }
 });
+
+// Actual extractor + Jackson boundary, not a synthetic MethodFacts fixture.
+test("actual JavaParser links property reads/writes and preserves general logic without literal exposure", {timeout:180000}, async () => {
+    const root=await mkdtemp(path.join(tmpdir(),"devrecall-business-"));
+    const file=path.join(root,"Policy.java");
+    const client=new AnalyzerClient(fileURLToPath(new URL("../../analyzer/",import.meta.url)));
+    try {
+        await writeFile(file,`package demo;
+            class Membership { boolean active; boolean isActive(){return active;} void setActive(boolean value){active=value;} }
+            class Policy {
+                void deactivate(Membership member) { member.setActive(false); }
+                boolean allowed(Membership member) { return member.isActive(); }
+                double price(double base, double discount, double tax) { return (base-discount)*tax; }
+                void privateValue(Membership member) { if(member.isActive()) notify("PRIVATE_VALUE"); }
+            }`);
+        const result=await client.analyze(file,root);
+        const methods=result.analysis.sourceFacts.methods;
+        assert.ok(methods.find(m=>m.methodName==="deactivate").dataAccesses.some(a=>a.key==="demo.Membership#active"&&a.mode==="WRITE"));
+        assert.ok(methods.find(m=>m.methodName==="allowed").dataAccesses.some(a=>a.key==="demo.Membership#active"&&a.mode==="READ"));
+        assert.ok(methods.find(m=>m.methodName==="price").behaviorFacts.some(f=>f.includes("base - discount")));
+        assert.ok(!JSON.stringify(methods.map(m=>[m.dataAccesses,m.behaviorFacts])).includes("PRIVATE_VALUE"));
+        const store=new DecisionStore(root);
+        await store.save({id:"DEC-property",category:"business",title:"Membership access",reason:"Inactive membership cannot access reports",
+            source:{file:"Policy.java",symbol:"demo.Policy#allowed(Membership)",patternId:"AI_DISCOVERED_CONCERN",fingerprint:"test"},
+            condition:null,status:"accepted",consequence:"Inactive membership access",dataKeys:["demo.Membership#active"]});
+        const next=await client.analyze(file,root);
+        assert.deepEqual(next.memory.decisions[0].dataKeys,["demo.Membership#active"]);
+    } finally {await rm(root,{recursive:true,force:true});}
+});

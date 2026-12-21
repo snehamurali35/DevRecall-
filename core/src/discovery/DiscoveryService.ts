@@ -6,6 +6,7 @@ import type { AnalyzerOutput, MethodFacts } from "../models/Analysis.js";
 import type { Condition } from "../models/Decision.js";
 import type { SupportedCheck } from "../memory/MonitoringCondition.js";
 import { conditionProblem } from "../memory/MonitoringCondition.js";
+import { businessFacts, dataKeyFromFact } from "../semantic/BusinessFacts.js";
 import { controlContextFacts } from "../semantic/ControlContext.js";
 import { DISCOVERY_PATTERN, isQuestionReviewed, methodFingerprint, summarizeDiscoveryFeedback } from "./DiscoveryEvidence.js";
 import type { InvestigatedSource } from "./Provenance.js";
@@ -14,11 +15,12 @@ type Obj = Record<string, unknown>;
 type Fact = { id: string; text: string; origin?: {
     file: string; symbol: string; relationship: string;
     via?: {file: string; symbol: string};
-    referenceName?: string; referenceMatch?: string;
+    referenceName?: string; referenceMatch?: string; dataKey?: string;
 } };
 export type Anchor = { id: string; method: MethodFacts; facts: Fact[] };
-const MAX_METHODS = 6;
-const MAX_FACTS = 16;
+export const DISCOVERY_BATCH_SIZE = 3;
+export const MAX_BATCH_QUESTIONS = 5;
+const MAX_FACTS = 28;
 const MAX_TEXT = 500;
 const PROMPT_WARN_CHARS = 20000;
 
@@ -63,7 +65,7 @@ const optionSchema = {
 export const DISCOVERY_SCHEMA = {
     type: "object", additionalProperties: false, required: ["questions"],
     properties: {
-        questions: { type:"array", maxItems: 3, items: {
+        questions: { type:"array", maxItems: MAX_BATCH_QUESTIONS, items: {
             type:"object", additionalProperties:false,
             required:["anchor","evidenceIds","category","concernKey","impact","confidence","question","explanation","options"],
             properties: {
@@ -82,13 +84,16 @@ export function buildAnchors(methods: MethodFacts[]): Anchor[] {
     const counts = new Map<string, number>();
     for (const method of methods) counts.set(method.symbol, (counts.get(method.symbol) ?? 0) + 1);
     return methods.filter(m => m.hasBody === true && counts.get(m.symbol) === 1)
-        .slice(0, MAX_METHODS).map((method, i) => {
+        .map((method, i) => {
             const id = "M" + (i + 1);
             const context = controlContextFacts(method.semanticShape, method.semanticShapeComplete, method.calls);
             // Preserve call evidence and reserve room for relationships in
             // the existing discovery budget; no additional model calls.
+            const business = businessFacts(method);
             const values = [
                 ...[...new Set(method.calls)].slice(0, 8).map(value => "Call: " + value),
+                ...business.filter(f=>f.startsWith("Data access:")).slice(0,8),
+                ...business.filter(f=>f.startsWith("Business:")).slice(0,10),
                 ...context.slice(0,4),
                 ...(context.length > 4 ? ["Additional call context omitted from discovery input."] : []),
                 ...method.annotations.slice(0, 5).map(value => "Explicit annotation: " + value),
@@ -98,7 +103,7 @@ export function buildAnchors(methods: MethodFacts[]): Anchor[] {
                 "Return type: " + (method.returnType ?? "unknown")
             ];
             const facts = [...new Set(values)].slice(0, MAX_FACTS)
-                .map((text, index) => ({id: id + "." + (index + 1), text: text.slice(0, 160)}));
+                .map((text, index) => ({id: id + "." + (index + 1), text: text.slice(0, 260)}));
             return { id, method, facts };
         });
 }
@@ -128,18 +133,11 @@ function option(value: unknown, checks: SupportedCheck[]): RawAnswer | undefined
 }
 
 /** Method anchors that have no accepted, dismissed or unresolved decision for their current snapshot. */
-export function undecidedAnchors(output: AnalyzerOutput, root: string): Anchor[] {
+export function undecidedAnchors(output: AnalyzerOutput, _root: string): Anchor[] {
     const source = output.analysis.sourceFacts;
     if (!source) return [];
-    return buildAnchors(source.methods).filter(anchor =>
-        !output.memory.decisions.some(d =>
-            d.source.patternId === DISCOVERY_PATTERN &&
-            d.source.symbol === anchor.method.symbol &&
-            path.resolve(root, d.source.file) === path.resolve(source.filePath) &&
-            ["accepted","dismissed","unresolved"].includes(d.status) &&
-            d.source.fingerprint === methodFingerprint(anchor.method)
-        )
-    );
+    // An existing decision answers a concern, not every possible question about its method.
+    return buildAnchors(source.methods);
 }
 
 export interface DiscoveryAugment {
@@ -156,7 +154,7 @@ function citedProvenance(anchor: Anchor, ids: string[], augment?: DiscoveryAugme
         const source = match ? augment?.sources?.[anchor.id]?.[Number(match[1]) - 1] : undefined;
         const text = match ? anchor.facts.find(f => f.id === id)?.text : undefined;
         if (!source || !text) continue;
-        const key = JSON.stringify([source.kind, source.relationship, source.file, source.symbol, source.decisionId ?? null, source.referenceName ?? null]);
+        const key = JSON.stringify([source.kind, source.relationship, source.file, source.symbol, source.decisionId ?? null, source.referenceName ?? source.dataKey ?? null]);
         const entry = grouped.get(key) ?? {...source, cited: []};
         if (!entry.cited.includes(text)) entry.cited.push(text);
         grouped.set(key, entry);
@@ -171,7 +169,7 @@ function citedProvenance(anchor: Anchor, ids: string[], augment?: DiscoveryAugme
             const present = [...grouped.values()].some(g => g.kind === "method" && g.symbol === source.via!.symbol && g.file === source.via!.file);
             const link = present ? undefined : all.find(a => a.kind === "method" && a.symbol === source.via!.symbol && a.file === source.via!.file);
             if (link) {
-                grouped.set(JSON.stringify([link.kind, link.relationship, link.file, link.symbol, null, link.referenceName ?? null]), {...link, cited: []});
+                grouped.set(JSON.stringify([link.kind, link.relationship, link.file, link.symbol, null, link.referenceName ?? link.dataKey ?? null]), {...link, cited: []});
                 grew = true;
             }
         }
@@ -209,7 +207,26 @@ export class DiscoveryService {
 
     async generate(output: AnalyzerOutput, root: string, registeredChecks: SupportedCheck[],
                    catalogQuestions: GeneratedQuestion[], limit: number,
-                   augment?: DiscoveryAugment): Promise<GeneratedQuestion[]> {
+                   augment?: DiscoveryAugment, anchorIds?: string[]): Promise<GeneratedQuestion[]> {
+        if (limit <= 0) return [];
+        const eligible=undecidedAnchors(output,root).filter(a=>!anchorIds || anchorIds.includes(a.id));
+        const results: GeneratedQuestion[]=[];
+        for (let i=0;i<eligible.length && results.length<limit;i+=DISCOVERY_BATCH_SIZE) {
+            const batch=eligible.slice(i,i+DISCOVERY_BATCH_SIZE).map(a=>a.id);
+            try {
+                results.push(...await this.generateBatch(output,root,registeredChecks,catalogQuestions,
+                    Math.min(limit-results.length,MAX_BATCH_QUESTIONS),augment,batch));
+            } catch (error) {
+                if (eligible.length<=DISCOVERY_BATCH_SIZE) throw error;
+                console.warn("DevRecall: discovery batch failed; remaining methods will still be reviewed",batch,String(error));
+            }
+        }
+        return results;
+    }
+
+    private async generateBatch(output: AnalyzerOutput, root: string, registeredChecks: SupportedCheck[],
+                   catalogQuestions: GeneratedQuestion[], limit: number, augment: DiscoveryAugment | undefined,
+                   anchorIds: string[]): Promise<GeneratedQuestion[]> {
         const source = output.analysis.sourceFacts;
         if (!source || limit <= 0) return [];
         const relative = path.relative(root, source.filePath);
@@ -218,15 +235,15 @@ export class DiscoveryService {
         // Only method-targeted registered checks are compatible with a synthetic
         // discovery anchor. Existing replica checker depends on a real catalog detection.
         const checks = registeredChecks.filter(check => check.targetKind === "method");
-        const anchors = undecidedAnchors(output, root);
+        const anchors = undecidedAnchors(output, root).filter(a=>anchorIds.includes(a.id));
         // Facts gathered by an optional investigation step. They are cited exactly like
         // the anchor's own facts and pass through the same validation below.
         for (const anchor of anchors) {
             (augment?.facts?.[anchor.id] ?? []).forEach((text, i) => {
                 const source = augment?.sources?.[anchor.id]?.[i];
-                anchor.facts.push({id: anchor.id + ".T" + (i + 1), text: text.slice(0, 160),
+                anchor.facts.push({id: anchor.id + ".T" + (i + 1), text: text.slice(0, 260),
                     ...(source ? {origin:{file:source.file,symbol:source.symbol,relationship:source.relationship,
-                        via:source.via,referenceName:source.referenceName,referenceMatch:source.referenceMatch}} : {})});
+                        via:source.via,referenceName:source.referenceName,referenceMatch:source.referenceMatch,dataKey:source.dataKey}} : {})});
             });
         }
         if (!anchors.length) return [];
@@ -243,7 +260,7 @@ export class DiscoveryService {
             methods: anchors.map(a => ({
                 anchor:a.id, symbol:a.method.symbol, facts:a.facts,
                 // Facts are limited and may omit branches/operations.
-                note:"Lexical observations only, not resolved call targets or complete execution order."
+                note:"Bounded lexical observations, not resolved call targets or complete execution order; omitted facts and literals are unknown."
             })),
             knownConcerns: [
                 ...output.analysis.detections.filter(d => symbols.has(d.symbol))
@@ -268,82 +285,26 @@ export class DiscoveryService {
             "DevRecall final discovery input:",
             JSON.stringify(input, null, 2)
         );
-        const prompt = `You are DevRecall, an engineering intent discovery assistant.
+        const prompt = `You are DevRecall's engineering intent discovery assistant.
+Identify application-specific business rules and implementation assumptions implied by the supplied facts
+that later code changes could contradict. Look across all relevant categories: workflows, ownership,
+eligibility, authorization, state transitions, calculations, validation, data integrity, reliability,
+concurrency, resource limits, contracts, ordering, and new concerns supported by evidence.
 
-        Analyze the supplied code evidence and identify
-        business rules, architectural assumptions, or failure scenarios
-        that developers should explicitly confirm.
-        
-        Look for concerns involving:
-        - Business invariants, ownership, eligibility, and state transitions.
-        - Data integrity, transactions, and partial failures.
-        - Reliability, retries, idempotency, and external dependencies.
-        - Authorization, input validation, and data lifecycle.
-        - Concurrency, ordering, scalability, and deployment assumptions.
-        
-        These categories are guidance, not an exhaustive list.
-        Discover new categories when supported by evidence.
-        
-        For each concern:
-        1. Identify a concrete scenario in which the implementation could fail.
-        2. Explain the potential consequence for this application.
-        3. Ask what behavior or guarantee the developer intends.
-        4. Offer two or three meaningful alternative intentions.
-        5. Propose a supported monitoring condition when applicable;
-           otherwise use null.
-        
-        Prioritize evidence when making ANY judgement.
-        Use exact anchor and evidence IDs.Identify implementation-level decisions and business logic
-implied by the supplied code.
+For each distinct concern ask what intended behavior must remain true. Explain a concrete possible
+failure, and offer two or three meaningful alternatives. Prefer substantial consequences over generic
+best practices. Reject invented requirements, database contracts, roles, and unsupported runtime claims.
+A candidate shared property does not prove aliasing or a shared database field. Accessor names suggest
+reads/writes, not guaranteed effects. Missing context is not missing behavior. Literal values are
+redacted; never guess them. Cite the exact IDs of every supplied implementation fact you rely on,
+including related .T facts when relevant. Remembered requirements are intent, not code evidence.
+Use only registered checks; otherwise proposedCondition is null. Do not ask an already reviewed concern.
 
-Discover dependencies, constraints, invariants, and assumptions
-that future code changes could invalidate.
-
-Ground each concern in observable implementation evidence.
-Call context describes redacted syntactic nesting, not runtime guarantees.
-Missing context is not evidence of a missing guard.
-Do not invent requirements or speculate about unsupported
-failure scenarios.
-
-Ask the developer to confirm the intended behavior wherever
-the code implies a meaningful but unconfirmed requirement.
-
-Explain how the current implementation relates to that
-requirement and what could break it in the future.
-        
-        Use kebab-case category and concernKey identifiers without prefixes.
-        Never invent verification checks.
-        
-        Return JSON matching the supplied schema, with at most
-        ${Math.min(limit, 2)} questions, one per method.
-        Return {"questions":[]} if no meaningful concern exists.
-        OUTPUT REQUIREMENTS:
-
-Return a JSON object with a "questions" array.
-
-Each question contains:
-- anchor: exact method anchor ID.
-- evidenceIds: supporting evidence IDs.
-- category: broad engineering category in kebab-case.
-- concernKey: specific reusable concern identifier in kebab-case.
-- impact: high, medium, or low.
-- confidence: high, medium, or low.
-- question: application-specific developer intent question.
-- explanation: concrete failure scenario and its consequences.
-- options: two or three distinct developer intentions.
-
-Each option contains:
-- label
-- reason
-- consequence
-- currentCodeImpact
-- proposedCondition (supported condition or null)
-
-Do not prefix identifiers with "discovery:".
-New categories and concern identifiers are encouraged.
-
-Return at most ${Math.min(limit, 2)} questions, one per method.
-Return {"questions":[]} if no meaningful concern exists.
+Return only valid JSON with a questions array, at most ${limit} distinct high-confidence questions.
+Several questions may concern one method; use distinct kebab-case concernKey and broad category.
+Each has anchor, evidenceIds (1–4 from that anchor), category, concernKey, impact, confidence,
+question, explanation, and options (label, reason, consequence, currentCodeImpact, proposedCondition).
+If evidence does not support a meaningful concern, return {"questions":[]}.
 EXAMPLE — illustrate the reasoning and response format only.
 Do not reuse these example identifiers or facts.
 
@@ -404,7 +365,7 @@ ${JSON.stringify(input)}`;
         const candidates: { result: GeneratedQuestion; score: number }[] = [];
         const reject = (why: string, anchorId?: string) =>
             console.log("DevRecall: discovery question rejected" + (anchorId ? " (" + anchorId + ")" : "") + ": " + why);
-        for (const value of raw.questions.slice(0, 3)) {
+        for (const value of raw.questions.slice(0, MAX_BATCH_QUESTIONS)) {
             const q = object(value);
             if (!q) { reject("question is not an object"); continue; }
             const anchor = anchors.find(a => a.id === q.anchor);
@@ -426,7 +387,7 @@ ${JSON.stringify(input)}`;
             // same-name reference candidate (no matching declared type) cannot carry a question by itself.
             const behavioral = evidence.filter(fact => fact!.origin?.referenceMatch !== "same-name-candidate")
                 .map(fact => fact!.text);
-            if (!behavioral.some(fact => /^(Call:|Explicit annotation:|Statement kind:|Related (?:callee|caller|method|reference) \S+: (?:Call context:|Lexical call \d+:|Explicit annotation:))/.test(fact))) {
+            if (!behavioral.some(fact => /^(Call:|Explicit annotation:|Statement kind:|Data access:|Business:|Related (?:callee|caller|method|reference|data) \S+: (?:Data access:|Business:|Call context:|Lexical call \d+:|Explicit annotation:))/.test(fact))) {
                 reject("no behavioral evidence (a return type, modifier or same-name candidate alone is not enough)", tag); continue;
             }
             if (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 3) { reject("needs two or three options", tag); continue; }
@@ -440,7 +401,7 @@ ${JSON.stringify(input)}`;
                 (c.question.considerationId === key || c.question.question.toLowerCase() === question.toLowerCase())) ||
                 output.memory.decisions.some(d => d.source.symbol === anchor.method.symbol &&
                     path.resolve(root,d.source.file) === path.resolve(source.filePath) &&
-                    d.status === "accepted" && d.considerationId === key)) { reject("duplicates a known concern or an accepted decision", tag); continue; }
+                    d.status === "accepted" && (d.considerationId === key || d.considerationId === "discovery:"+key))) { reject("duplicates a known concern or an accepted decision", tag); continue; }
             if (!referencesAreCited(anchor, q.evidenceIds as string[],
                 [question, explanation, ...validOptions.flatMap(a => [a.label,a.reason,a.consequence,a.currentCodeImpact])].join(" "),augment)) {
                 reject("names an investigated method without citing its evidence", tag);
@@ -455,6 +416,7 @@ ${JSON.stringify(input)}`;
                     symbol:anchor.method.symbol, lineNumber:anchor.method.lineNumber,
                     evidence: { methodFingerprint:methodFingerprint(anchor.method), citations:distinctEvidence, citationIds,
                         citedFacts: citationIds.map(id => anchor.facts.find(f => f.id === id)!),
+                        dataKeys: [...new Set(evidence.map(f=>dataKeyFromFact(f!.text)).filter((k): k is string=>!!k))],
                         impact:q.impact, confidence:q.confidence,
                         ...(investigated.length ? { investigated } : {}) } },
                 question: { category, considerationId:"discovery:" + key, question, explanation,
@@ -465,10 +427,13 @@ ${JSON.stringify(input)}`;
             }
         }
         const seen = new Set<string>();
+        const seenText = new Set<string>();
         return candidates.sort((a,b) => b.score-a.score).filter(({result}) => {
-            if (seen.has(result.detection.symbol)) return false;
-            seen.add(result.detection.symbol);
+            const key = result.detection.symbol+"|"+result.question.considerationId;
+            const textKey = result.detection.symbol+"|"+result.question.question.trim().toLowerCase();
+            if (seen.has(key) || seenText.has(textKey)) return false;
+            seen.add(key); seenText.add(textKey);
             return true;
-        }).slice(0, Math.min(limit,2)).map(({result}) => result);
+        }).slice(0, limit).map(({result}) => result);
     }
 }

@@ -41,6 +41,7 @@ export declare function semanticFacts(method: MethodFacts): string[];
  * semanticFacts() call budget. This is lexical cardinality, not execution.
  */
 export declare function referenceSemanticFacts(method: MethodFacts, name: string): string[];
+export declare function dataSemanticFacts(method: MethodFacts, key: string): string[];
 export declare function captureSemanticBaseline(analysis: AnalysisResult, file: string, symbol: string): SemanticBaseline | undefined;
 export declare function semanticDecisionKey(decision: Decision): string;
 export declare function planSemanticReviews(output: AnalyzerOutput, root: string, sourceFile: string): SemanticReviewPlan;

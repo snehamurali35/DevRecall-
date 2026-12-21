@@ -178,10 +178,17 @@ const monitor = new WorkspaceMonitor(
                 
                     const aiProvider = AIProviderFactory.create();
                 
-                    const questionGenerator = new ReviewService(
+                    const agentIndex = discoveryEnabled && vscode.workspace.getConfiguration("devrecall", document.uri)
+                    .get<boolean>("experimentalAgenticDiscovery",false)
+                    ? await semanticVerification.projectIndex(projectRoot) : undefined;
+                const questionGenerator = new ReviewService(
                         aiProvider,
                         knowledgeLoader,
-                        discoveryEnabled ? AIProviderFactory.createLocalDiscovery() : undefined
+                        discoveryEnabled ? AIProviderFactory.createLocalDiscovery() : undefined,
+                        agentIndex ? { index:agentIndex,
+                            isFresh: file => semanticVerification.ensureCurrent(projectRoot,agentIndex,file),
+                            onStep: step => console.log("DevRecall agent step:",JSON.stringify(step))
+                        } : undefined
                     );
                 
                     questions = await vscode.window.withProgress(

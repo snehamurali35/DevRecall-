@@ -1,7 +1,7 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { methodFingerprint } from "../discovery/DiscoveryEvidence.js";
-import { semanticDecisionKey, semanticFacts, referenceSemanticFacts } from "../semantic/SemanticEvidence.js";
+import { semanticDecisionKey, semanticFacts, referenceSemanticFacts, dataSemanticFacts } from "../semantic/SemanticEvidence.js";
 import { compareFacts } from "../semantic/DeltaFacts.js";
 import { eligibleDecision } from "./DependencyIndex.js";
 import { INVESTIGATED_PREFIX, isInvestigatedDependency } from "../discovery/Provenance.js";
@@ -31,6 +31,10 @@ function resolveInvestigated(index, anchor, baseline) {
         relationship = anchor.method.symbol + (hop === anchor ? "" : " -> " + hop.method.symbol) + " -> " + entry.method.symbol +
             (index.callees(hop.file, hop.method.symbol).some(same) ? "" : unresolved);
     }
+    else if (kind.startsWith("data:")) {
+        const key = kind.slice("data:".length);
+        relationship = "Candidate shared declared-type property " + key + "; runtime data identity unverified";
+    }
     else if (kind.startsWith("reference:")) {
         const name = kind.slice("reference:".length);
         // No direct call chain is asserted for name-only matches. The candidate
@@ -58,16 +62,16 @@ export function planDependencyReviews(output, index, file) {
             continue;
         // The anchor's own file is reviewed directly, unless investigated evidence also lives there.
         if (index.relative(d.source.file) === relative &&
-            !(d.dependencies ?? []).some(t => isInvestigatedDependency(t) && index.relative(t.file) === relative))
+            !(d.dependencies ?? []).some(t => isInvestigatedDependency(t) && index.relative(t.file) === relative) && !(d.dataKeys ?? []).length)
             continue;
         const anchor = index.method(d.source.file, d.source.symbol);
-        const currentTargets = index.targets(d.source.file, d.source.symbol).filter(t => t.file === relative);
+        const currentTargets = [...index.dataTargets(d), ...index.targets(d.source.file, d.source.symbol)].filter(t => t.file === relative);
         const baselines = (d.dependencies ?? []).filter(t => index.relative(t.file) === relative);
         const symbols = new Set([...currentTargets.map(t => t.method.symbol), ...baselines.map(t => t.symbol)]);
         for (const symbol of symbols) {
             const key = hash([path.resolve(index.root), d.id, relative, symbol]);
             const baseline = baselines.find(t => t.symbol === symbol);
-            const target = (anchor && baseline && baseline.relationship.startsWith(INVESTIGATED_PREFIX + "reference:")
+            const target = (anchor && baseline && (baseline.relationship.startsWith(INVESTIGATED_PREFIX + "reference:") || baseline.relationship.startsWith(INVESTIGATED_PREFIX + "data:"))
                 ? resolveInvestigated(index, anchor, baseline) : undefined) ??
                 currentTargets.find(t => t.method.symbol === symbol) ??
                 (anchor && baseline && isInvestigatedDependency(baseline) ? resolveInvestigated(index, anchor, baseline) : undefined);
@@ -89,11 +93,15 @@ export function planDependencyReviews(output, index, file) {
             const referencePrefix = INVESTIGATED_PREFIX + "reference:";
             const referenceName = baseline?.relationship.startsWith(referencePrefix)
                 ? baseline.relationship.slice(referencePrefix.length) : undefined;
-            const current = referenceName ? referenceSemanticFacts(target.method, referenceName) : semanticFacts(target.method);
+            const dataPrefix = INVESTIGATED_PREFIX + "data:";
+            const dataKey = (baseline?.relationship ?? target.relationship).startsWith(dataPrefix)
+                ? (baseline?.relationship ?? target.relationship).slice(dataPrefix.length) : undefined;
+            const current = dataKey ? [...new Set([...new Set([dataKey, ...(d.dataKeys ?? [])])].flatMap(key => dataSemanticFacts(target.method, key)))] :
+                referenceName ? referenceSemanticFacts(target.method, referenceName) : semanticFacts(target.method);
             const evidence = current.map((text, i) => ({
                 id: "C" + (i + 1), kind: "current", text: relative + " · " + symbol + " · " + text
             }));
-            evidence.push({ id: "K0", kind: "context", text: (baseline?.relationship.startsWith(INVESTIGATED_PREFIX + "reference:") ? "Candidate lexical relationship (not a resolved call chain): " : "Candidate declared-type call chain: ") + target.relationship });
+            evidence.push({ id: "K0", kind: "context", text: (dataKey ? "Candidate shared data property (not proven alias/storage): " + dataKey + " · " : baseline?.relationship.startsWith(INVESTIGATED_PREFIX + "reference:") ? "Candidate lexical relationship (not a resolved call chain): " : "Candidate declared-type call chain: ") + target.relationship });
             evidence.push(...semanticFacts(anchor.method).slice(0, 16).map((text, i) => ({
                 id: "K" + (i + 1), kind: "context", text: anchor.file + " · " + anchor.method.symbol + " · " + text
             })));
@@ -108,7 +116,7 @@ export function planDependencyReviews(output, index, file) {
             plan.jobs.push({ decision: d, key, snapshotKey, evidence, hasVisibleChange,
                 baselineKind: baseline ? "recorded-method-facts" : "legacy-citations-only",
                 relatedContext: { changedFile: relative, changedSymbol: symbol, anchorFile: anchor.file,
-                    relationship: target.relationship },
+                    relationship: dataKey ? "Candidate shared data property " + dataKey + " (runtime identity unverified)" : target.relationship },
                 contextFiles: target.contextFiles
             });
         }

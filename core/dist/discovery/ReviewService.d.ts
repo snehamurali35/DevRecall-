@@ -3,7 +3,7 @@ import type { AIProvider } from "../ai/AIProvider.js";
 import { type GeneratedQuestion } from "../ai/QuestionGenerator.js";
 import { KnowledgeLoader } from "../knowledge/KnowledgeLoader.js";
 import { type AgenticOptions } from "./agent/AgenticDiscoveryService.js";
-/** Preserve catalog path; reserve a slot for open-ended discovery when enabled. */
+/** Preserve catalog and open discovery. Each method batch has an output budget, not a global file cap. */
 export declare class ReviewService {
     private readonly catalogProvider;
     private readonly knowledge;

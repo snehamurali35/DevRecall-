@@ -6,8 +6,8 @@ Enable **DevRecall: Experimental Agentic Discovery** (requires Experimental Disc
 
 ## What it does
 
-1. Takes the same method anchors discovery already uses (M1..M6).
-2. Runs at most 3 read-only lookups chosen by the local model, each `tool + anchor + symbol`:
+1. Takes the uniquely identified method anchors discovery already uses (M1..Mn, batched).
+2. Runs at most 3 model-selected read-only lookups per batch, in addition to bounded deterministic seeds, each `tool + anchor + symbol`:
    - `callees` / `callers`: facts about linked methods (conservative declared-type call graph).
    - `method_facts`: facts about one linked method.
    - `decisions_for`: remembered developer decisions recorded for a linked method.
@@ -20,7 +20,7 @@ Enable **DevRecall: Experimental Agentic Discovery** (requires Experimental Disc
 - A lookup must name a symbol in that anchor's neighbourhood (itself, direct callers/callees,
   and neighbours discovered by earlier lookups, max 8). The step schema enumerates them.
 - Duplicate or out-of-reach requests, and malformed steps, end the loop after two.
-- At most 6 gathered facts per anchor. Cited ids must exist for that anchor.
+- At most 8 gathered facts per anchor. Cited ids must exist for that anchor.
 - Remembered requirements are labelled as intent and do not count as behavioral evidence;
   a question must still cite a call, annotation or related-method fact.
 - The agent cannot create or change decisions. Any failure falls back to normal discovery.
@@ -57,7 +57,7 @@ Only sources whose facts the question **cited** are kept; retrieved-but-uncited 
 
 ## Cost and limits
 
-Up to 3 extra sequential local model calls per saved file when linked methods or declared-type reference
+Up to 3 extra sequential local model calls per method batch when linked methods or declared-type reference
 candidates exist.
 Each step is logged to the Debug Console as `DevRecall agent step: {...}`.
 Each stale linked file costs one single-file analyzer run (cached per save). Confirming a question that used linked evidence builds one fresh project snapshot.

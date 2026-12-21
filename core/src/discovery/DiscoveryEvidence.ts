@@ -66,6 +66,7 @@ export function isQuestionReviewed(question: GeneratedQuestion, output: Analyzer
         if (decision.status === "accepted" &&
             decision.considerationId === question.question.considerationId) return true;
         return ["accepted", "dismissed", "unresolved"].includes(decision.status) &&
+            decision.considerationId === question.question.considerationId &&
             decision.source.fingerprint === detection.evidence.methodFingerprint;
     });
 }

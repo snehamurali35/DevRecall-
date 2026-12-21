@@ -103,7 +103,7 @@ test("dismissal persists, suppresses same evidence and permits review of changed
     assert.equal(summarizeDiscoveryFeedback(output([method],[d]))[0].dismissed,1);
 });
 
-test("one question per method, prioritizes impact and respects budget", async () => {
+test("duplicate question text is suppressed, prioritizing impact and respecting budget", async () => {
     const qs = await run([{...candidate,impact:"medium",concernKey:"other"},candidate]);
     assert.equal(qs.length,1);
     assert.equal(qs[0].question.considerationId,"discovery:retry-idempotency");

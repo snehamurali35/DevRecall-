@@ -2,6 +2,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvidence.js";
 import { controlContextFacts } from "./ControlContext.js";
+import { businessFacts, dataFacts } from "./BusinessFacts.js";
 import { compareFacts } from "./DeltaFacts.js";
 function hash(value) {
     return "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -13,6 +14,7 @@ export function semanticFacts(method) {
     for (const call of method.calls)
         counts.set(call, (counts.get(call) ?? 0) + 1);
     return [
+        ...businessFacts(method),
         ...method.annotations.slice(0, 5).map(value => "Explicit annotation: " + value),
         ...method.unresolvedAnnotations.slice(0, 3).map(value => "Unresolved annotation: " + value),
         ...calls.map((call, i) => "Lexical call " + (i + 1) + ": " + call),
@@ -23,7 +25,7 @@ export function semanticFacts(method) {
         ...(method.modifiers ?? []).slice(0, 5).map(value => "Modifier: " + value),
         ...((method.semanticShape ?? []).slice(0, 42).map((value, i) => "Syntax " + (i + 1) + ": " + value)),
         "Further syntax or operations may be omitted. Literal values are not inspected."
-    ].map(value => value.slice(0, 160));
+    ].map(value => value.slice(0, 260));
 }
 /**
  * The analyzer's calls list is not subject to the bounded syntax tree limit.
@@ -41,6 +43,9 @@ export function referenceSemanticFacts(method, name) {
             ...semanticFacts(method)
         ])];
 }
+export function dataSemanticFacts(method, key) {
+    return [...new Set([...dataFacts(method, key), ...semanticFacts(method)])];
+}
 export function captureSemanticBaseline(analysis, file, symbol) {
     const facts = analysis.sourceFacts;
     if (!facts || path.resolve(facts.filePath) !== path.resolve(file))
@@ -53,7 +58,7 @@ export function captureSemanticBaseline(analysis, file, symbol) {
 export function semanticDecisionKey(decision) {
     // Include the actual confirmed intent; a revised decision must invalidate cache.
     return hash([decision.id, decision.status, decision.condition, decision.requirement,
-        decision.reason, decision.source, decision.semanticBaseline ?? null, decision.evidence ?? [], decision.dependencies ?? []]);
+        decision.reason, decision.source, decision.semanticBaseline ?? null, decision.evidence ?? [], decision.dependencies ?? [], decision.dataKeys ?? []]);
 }
 export function planSemanticReviews(output, root, sourceFile) {
     const plan = { jobs: [], unchanged: [], unavailable: [] };
@@ -84,7 +89,7 @@ export function planSemanticReviews(output, root, sourceFile) {
             plan.unchanged.push({ key, snapshotKey });
             continue; // No implementation change relative to the recorded intent.
         }
-        const current = semanticFacts(method);
+        const current = [...new Set([...(d.dataKeys ?? []).flatMap(key => dataFacts(method, key)), ...semanticFacts(method)])];
         const evidence = current.map((text, i) => ({ id: "C" + (i + 1), kind: "current", text }));
         const baseline = d.semanticBaseline?.facts;
         let hasVisibleChange = true;

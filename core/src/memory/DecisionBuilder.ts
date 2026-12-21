@@ -6,6 +6,7 @@ import type { ConfirmedAnswer } from "../models/ConfirmedAnswer.js";
 import type { Decision } from "../models/Decision.js";
 import { describeCondition } from "./MonitoringCondition.js";
 import type { AnalysisResult } from "../models/Analysis.js";
+import { validDataKey, dataFacts } from "../semantic/BusinessFacts.js";
 import { captureSemanticBaseline } from "../semantic/SemanticEvidence.js";
 
 export class DecisionBuilder {
@@ -68,6 +69,15 @@ export class DecisionBuilder {
             ? detection.evidence.methodFingerprint
             : "sha256:" + createHash("sha256").update(JSON.stringify(detection.evidence ?? null)).digest("hex");
 
+        const dataKeys = selected.intentConfirmed && !selected.condition && Array.isArray(detection.evidence.dataKeys)
+            ? [...new Set(detection.evidence.dataKeys.filter((key): key is string=>typeof key==="string" && validDataKey(key)))] : [];
+        const baseline = selected.intentConfirmed && !selected.condition && analysis
+            ? captureSemanticBaseline(analysis,detection.filePath,detection.symbol) ?? null : null;
+        const method = analysis?.sourceFacts?.methods.find(m=>m.symbol===detection.symbol);
+        if (baseline && method && dataKeys.length) {
+            baseline.facts=[...new Set([...dataKeys.flatMap(key=>dataFacts(method,key)),...baseline.facts])];
+        }
+
         return {
             id: `DEC-${randomUUID()}`,
 
@@ -84,9 +94,8 @@ export class DecisionBuilder {
             assumption: selected.condition ? describeCondition(selected.condition) : null,
             discoveryOrigin: result.discoveryOrigin ?? "catalog",
             evidence,
-            semanticBaseline: selected.intentConfirmed && !selected.condition && analysis
-                ? captureSemanticBaseline(analysis, detection.filePath, detection.symbol) ?? null
-                : null,
+            semanticBaseline: baseline,
+            ...(dataKeys.length ? {dataKeys} : {}),
 
             source: {
                 file: relativeFile.split(path.sep).join("/"),

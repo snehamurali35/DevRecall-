@@ -4,7 +4,7 @@ import type { GeneratedQuestion } from "../../ai/QuestionGenerator.js";
 import type { SupportedCheck } from "../../memory/MonitoringCondition.js";
 import type { AnalyzerOutput } from "../../models/Analysis.js";
 import type { DependencyIndex } from "../../dependencies/DependencyIndex.js";
-import { DiscoveryService, undecidedAnchors, type DiscoveryAugment } from "../DiscoveryService.js";
+import { DiscoveryService, undecidedAnchors, DISCOVERY_BATCH_SIZE, MAX_BATCH_QUESTIONS, type DiscoveryAugment } from "../DiscoveryService.js";
 import { AGENT_TOOLS, AgentWorkspace, type AgentTool, type Lookup } from "./AgentWorkspace.js";
 
 export interface AgentStep {
@@ -60,33 +60,40 @@ export class AgenticDiscoveryService {
         const relative = path.relative(root, source.filePath);
         if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) return [];
 
-        let facts: Record<string, string[]> = {};
-        let sources: DiscoveryAugment["sources"] = {};
-        try {
-            this.options.index.update(source);
-            const anchors = undecidedAnchors(output, root);
-            const workspace = new AgentWorkspace(this.options.index, output.memory.decisions,
-                anchors.map(a => ({ id: a.id, file: relative.split(path.sep).join("/"), symbol: a.method.symbol })),
-                this.options.isFresh);
-            if (anchors.length && (workspace.hasNeighbors() || workspace.hasReferenceCandidates())) {
-                await this.investigate(anchors, workspace);
-                // A model may choose an empty callee lookup or finish prematurely.
-                // Seed only empty anchors with a bounded exact-name lookup, without another AI call.
-                const fallback = await workspace.seedEmptyReferences();
-                if (fallback) console.log("DevRecall: Seeded " + fallback + " reference fact(s).");
-                facts = workspace.extraFacts();
-                sources = workspace.extraSources();
+        const anchors = undecidedAnchors(output,root);
+        const results: GeneratedQuestion[] = [];
+        for (let i=0;i<anchors.length && results.length<limit;i+=DISCOVERY_BATCH_SIZE) {
+            const batch=anchors.slice(i,i+DISCOVERY_BATCH_SIZE);
+            let facts: Record<string,string[]> = {};
+            let sources: DiscoveryAugment["sources"] = {};
+            try {
+                // Preserve full-file index across batches, including methods outside this batch.
+                this.options.index.update(source);
+                const workspace = new AgentWorkspace(this.options.index, output.memory.decisions,
+                    batch.map(a => ({id:a.id,file:relative.split(path.sep).join("/"),symbol:a.method.symbol})),
+                    this.options.isFresh);
+                const seed = await workspace.seedData();
+                if (seed) console.log("DevRecall: Seeded "+seed+" candidate data/call facts.");
+                if (workspace.hasNeighbors() || workspace.hasReferenceCandidates() || seed) {
+                    await this.investigate(batch, workspace);
+                    const fallback = await workspace.seedCallers() + await workspace.seedEmptyReferences();
+                    if (fallback) console.log("DevRecall: Seeded "+fallback+" additional call facts.");
+                }
+                facts=workspace.extraFacts();
+                sources=workspace.extraSources();
+            } catch (error) {
+                console.warn("DevRecall agentic discovery: investigation unavailable; using local method facts.",String(error));
             }
-        } catch (error) {
-            console.warn("DevRecall agentic discovery: investigation unavailable; using single-shot discovery.", String(error));
-            facts = {};
-            sources = {};
+            console.log("DevRecall investigation evidence:",JSON.stringify({facts,sources},null,2));
+            try {
+                results.push(...await base.generate(output,root,registeredChecks,catalogQuestions,
+                    Math.min(MAX_BATCH_QUESTIONS,limit-results.length),{facts,sources},batch.map(a=>a.id)));
+            } catch (error) {
+                if (anchors.length<=DISCOVERY_BATCH_SIZE) throw error;
+                console.warn("DevRecall: discovery batch failed; continuing",String(error));
+            }
         }
-        console.log(
-            "DevRecall investigation evidence:",
-            JSON.stringify({ facts, sources }, null, 2)
-        );
-        return base.generate(output, root, registeredChecks, catalogQuestions, limit, { facts, sources });
+        return results;
     }
 
     private async investigate(anchors: ReturnType<typeof undecidedAnchors>, workspace: AgentWorkspace): Promise<void> {
@@ -105,7 +112,7 @@ export class AgenticDiscoveryService {
                 raw = await this.provider.generate(this.stepPrompt(anchors, workspace, attempts),
                     stepSchema(anchorIds, anchors.flatMap(a => workspace.allowedSymbols(a.id)).slice(0, 60),
                         anchors.flatMap(a => workspace.allowedSymbols(a.id).flatMap(symbol =>
-                            workspace.suggestedQueries(a.id,symbol))).slice(0, 100)));
+                            [...workspace.suggestedQueries(a.id,symbol),...workspace.dataQueries(a.id,symbol)])).slice(0, 100)));
             } catch (error) {
                 report({ step, outcome: "Investigation stopped: " + String(error).slice(0, 120) });
                 return;
@@ -119,7 +126,7 @@ export class AgenticDiscoveryService {
                 continue;
             }
             const lookup: Lookup = { tool, anchor: row.anchor, symbol: row.symbol,
-                ...(tool === "find_references" && typeof row.query === "string" ? {query:row.query} : {}) };
+                ...((tool === "find_references" || tool.startsWith("data_")) && typeof row.query === "string" ? {query:row.query} : {}) };
             const outcome = await workspace.run(lookup);
             report({ step, lookup, outcome: outcome.note });
             if (!outcome.ok && ++useless >= MAX_INVALID) return; // Repeats and out-of-reach requests end the loop.
@@ -129,11 +136,12 @@ export class AgenticDiscoveryService {
     private stepPrompt(anchors: ReturnType<typeof undecidedAnchors>, workspace: AgentWorkspace, attempts: AgentStep[]): string {
         const methods = anchors.map(a => ({
             anchor: a.id, symbol: a.method.symbol,
-            facts: a.facts.slice(0, 6).map(f => f.text),
+            facts: a.facts.filter(f=>/^(Data access:|Business: Guard:|Business: Assignment:|Call:)/.test(f.text)).slice(0,10).map(f=>f.text),
             mayInspect: workspace.allowedSymbols(a.id),
             referenceQueries: workspace.allowedSymbols(a.id)
                 .map(symbol => ({ symbol, names:workspace.suggestedQueries(a.id,symbol) }))
-                .filter(entry => entry.names.length)
+                .filter(entry => entry.names.length),
+            dataQueries: workspace.allowedSymbols(a.id).map(symbol=>({symbol,keys:workspace.dataQueries(a.id,symbol)})).filter(e=>e.keys.length)
         }));
         return `You are DevRecall's read-only investigator. Decide whether ONE more lookup would help a
 developer discover business rules, guards, ownership checks, ordering or failure-handling assumptions
@@ -150,9 +158,15 @@ Tools (each takes an anchor id and a symbol from that anchor's mayInspect list):
   and never saved as dependencies; declared-type-candidate matches share the receiver's declared type.
   Related names may be unrelated implementations; do not assume shared state or dispatch.
 
+- data_users, data_readers, data_writers: search the project by an exact observed declared-type
+  property key from dataQueries. Find other workflows that depend on a field or change its value.
+  These are candidates, not proven aliases or database identities.
+Prefer investigating fields that drive decisions, workflow state, calculations, validation,
+permissions, identity, or failure handling. Follow relevant readers, writers, callers and
+remembered intent, not just methods whose names are similar.
 For example: after seeing repository.save, find_references with query "save" retrieves other
 methods calling save. Inspect relevant results to understand surrounding guards and workflows.
-For tools other than find_references use query "none".
+For tools other than find_references and data_* use query "none".
 
 Rules: do not repeat a lookup; prefer a lookup that could show a guard, an existing remembered
 requirement, or an ordering/failure-handling relationship; finish when more lookups are unlikely to help.

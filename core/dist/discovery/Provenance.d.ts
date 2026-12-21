@@ -6,7 +6,8 @@ import type { DecisionDependency } from "../models/Decision.js";
  */
 export interface InvestigatedSource {
     kind: "method" | "decision";
-    relationship: "callee" | "caller" | "method" | "decision" | "reference";
+    relationship: "callee" | "caller" | "method" | "decision" | "reference" | "data";
+    dataKey?: string;
     /** Exact function name searched and the strength of the candidate link. */
     referenceName?: string;
     referenceMatch?: "declared-type-candidate" | "same-name-candidate";

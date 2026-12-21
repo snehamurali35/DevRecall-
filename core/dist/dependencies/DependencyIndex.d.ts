@@ -27,6 +27,7 @@ export declare class DependencyIndex {
     private readonly lookup;
     private readonly varargs;
     private readonly referencesByName;
+    private readonly usersByDataKey;
     readonly decisionToFiles: Map<string, Set<string>>;
     readonly fileToDecisions: Map<string, Set<string>>;
     constructor(root: string, sources: SourceFacts[]);
@@ -54,6 +55,10 @@ export declare class DependencyIndex {
      * generic names, which only match on a declared type. `typedOnly` drops all same-name matches.
      */
     references(file: string, symbol: string, name: string, limit?: number, typedOnly?: boolean): FunctionReference[];
+    dataQueries(file: string, symbol: string): string[];
+    dataUsers(key: string, mode?: "all" | "read" | "write"): MethodEntry[];
+    dataTargets(decision: Decision): Target[];
+    captureData(decision: Decision): DecisionDependency[];
     targets(file: string, symbol: string): Target[];
     capture(file: string, symbol: string): DecisionDependency[];
     rebuildDecisions(decisions: Decision[]): void;

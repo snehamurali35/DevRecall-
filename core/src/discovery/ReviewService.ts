@@ -5,7 +5,7 @@ import { KnowledgeLoader } from "../knowledge/KnowledgeLoader.js";
 import { DiscoveryService } from "./DiscoveryService.js";
 import { AgenticDiscoveryService, type AgenticOptions } from "./agent/AgenticDiscoveryService.js";
 
-/** Preserve catalog path; reserve a slot for open-ended discovery when enabled. */
+/** Preserve catalog and open discovery. Each method batch has an output budget, not a global file cap. */
 export class ReviewService {
     constructor(
         private readonly catalogProvider: AIProvider,
@@ -20,7 +20,7 @@ export class ReviewService {
         let catalogError: unknown;
         try {
             catalog = await new QuestionGenerator(this.catalogProvider,this.knowledge)
-                .generate(output,root,this.localDiscoveryProvider ? 2 : 3);
+                .generate(output,root,Number.POSITIVE_INFINITY);
         } catch (error) {
             if (!this.localDiscoveryProvider) throw error;
             catalogError = error;
@@ -31,9 +31,9 @@ export class ReviewService {
             const checks = await this.knowledge.getSupportedChecks();
             const discoveries = this.agentic
                 ? await new AgenticDiscoveryService(this.localDiscoveryProvider,this.agentic)
-                    .generate(output, root, checks, catalog, 3 - catalog.length)
+                    .generate(output, root, checks, catalog, Number.POSITIVE_INFINITY)
                 : await new DiscoveryService(this.localDiscoveryProvider)
-                    .generate(output, root, checks, catalog, 3 - catalog.length);
+                    .generate(output, root, checks, catalog, Number.POSITIVE_INFINITY);
             return [...catalog,...discoveries];
         } catch (error) {
             if (!catalog.length) throw catalogError ?? error;

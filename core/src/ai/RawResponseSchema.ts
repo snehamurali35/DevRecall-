@@ -42,7 +42,7 @@ export const RawQuestionSchema = z.object({
 
 export const RawResponseSchema = z.object({
 
-    questions: z.array(RawQuestionSchema).max(3)
+    questions: z.array(RawQuestionSchema).max(5)
 
 }).strict();
 

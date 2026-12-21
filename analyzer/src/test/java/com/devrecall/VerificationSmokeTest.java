@@ -19,7 +19,7 @@ public class VerificationSmokeTest {
         return new Decision("test", "data-integrity", "Requirement", "Intent",
             new DecisionSource("OrderService.java", symbol, "", pattern),
             condition, "Possible risk", "accepted", "concern",
-            null, null, null, null, null, null);
+            null, null, null, null, null, null, null);
     }
 
     private static void expect(Decision decision, AnalysisResult analysis, VerificationStatus expected) {

@@ -17,11 +17,15 @@ public record MethodFacts(
     String returnType,
     String bodyFingerprint,
     List<String> semanticShape,
-    boolean semanticShapeComplete
+    boolean semanticShapeComplete,
+    List<DataAccess> dataAccesses,
+    List<String> behaviorFacts,
+    boolean dataAccessComplete,
+    boolean businessFactsComplete
 ) {
     public MethodFacts(String symbol, String className, String methodName, int lineNumber,
                        List<String> annotations, List<String> unresolvedAnnotations, List<String> calls) {
         this(symbol, className, methodName, lineNumber, annotations, unresolvedAnnotations, calls,
-            true, List.of(), List.of(), "", "", List.of(), false);
+            true, List.of(), List.of(), "", "", List.of(), false, List.of(), List.of(), false, false);
     }
 }

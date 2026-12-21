@@ -64,16 +64,18 @@ function compactInput(job, reviewId, isolated = false) {
     const stop = new Set(["the", "and", "must", "should", "each", "only", "may", "will", "not", "that", "this", "from",
         "with", "when", "before", "after", "once", "more", "than", "call", "calls", "occur", "operation", "request"]);
     const words = new Set(tokens(intentText).filter(word => !stop.has(word)));
+    const dataKeys = job.decision.dataKeys ?? [];
     const score = (fact) => {
         const text = currentPrefix && fact.text.startsWith(currentPrefix)
             ? fact.text.slice(currentPrefix.length) : fact.text;
+        const keyed = dataKeys.filter(key => text.includes(key)).length * 20;
         if (ops.length)
-            return ops.filter(op => mentionsOperation(text, op)).length * 10;
-        return new Set(tokens(text).filter(word => words.has(word))).size;
+            return keyed + ops.filter(op => mentionsOperation(text, op)).length * 10;
+        return keyed + new Set(tokens(text).filter(word => words.has(word))).size;
     };
     const counted = namedCallCounts(job).slice(0, 3).map(item => item.fact);
     const ranked = job.evidence.filter(fact => fact.kind === "delta" ||
-        (fact.kind === "current" && (fact.text.includes("Call context: ") || fact.text.includes("Call occurrences: "))))
+        (fact.kind === "current" && (fact.text.includes("Call context: ") || fact.text.includes("Call occurrences: ") || fact.text.includes("Data access") || fact.text.includes("Business:"))))
         .map((fact, i) => ({ fact, i, score: score(fact) }))
         .filter(item => item.score > 0)
         .sort((a, b) => b.score - a.score || Number(b.fact.kind === "delta") - Number(a.fact.kind === "delta") || a.i - b.i)
@@ -87,6 +89,7 @@ function compactInput(job, reviewId, isolated = false) {
         decisionId: job.decision.id,
         category: job.decision.category,
         intent: intentText.slice(0, 900),
+        ...(dataKeys.length ? { candidateDataKeys: dataKeys } : {}),
         ...(kinds.length ? { invariantKinds: kinds, checklist: checklistFor(kinds) } : {}),
         baseline: job.baselineKind,
         relationship: job.relatedContext,
@@ -269,6 +272,9 @@ C = current facts; A = added; R = removed; D = locally computed before/after cha
 Use invariantKinds and checklist as optional relevance hints, not new requirements. Start with D facts; compare all relevant C facts and consider exclusive branches, deferred calls and compensating checks before judging.
 A/R describe differences in bounded fact lists; omitted facts do not establish absence in source. A conflict must cite C and, for recorded-method-facts, A, R or D relevant to the same remembered intent from the SAME review. For legacy-citations-only describe a possible current conflict, not a proven new regression.
 Read all relevant facts, including focusEvidenceIds, before choosing status.
+Data keys are lexical declared-type/property candidates, not proof of shared row/object identity.
+Business expressions preserve operators and identifiers; literals are redacted. A newly linked
+method without a recorded baseline can support a possible current conflict, not a proven regression.
 Compare the confirmed behavior with observed call counts, ordering, guards, state changes and added/removed facts, not just one cited call.
 Multiple lexical call sites do not prove multiple runtime executions; consider branches and conditions.
 For no-conflict-observed, cite the count facts for every repeated operation explicitly named in the intent. Do not use one call as evidence of "only once"; if you cannot account for relevant evidence, choose insufficient-evidence.

@@ -48,6 +48,41 @@ public class SourceFactsSmokeTest {
         if (redacted.semanticShape().stream().anyMatch(f -> f.contains("PRIVATE_LITERAL"))) {
             throw new AssertionError("Literal exposed in semantic facts");
         }
+        var workflow = new SourceFactsExtractor().extract(StaticJavaParser.parse("""
+            package demo;
+            class Membership {
+                boolean active;
+                boolean isActive() { return active; }
+                void setActive(boolean active) { this.active = active; }
+            }
+            class Policy {
+                void disable(Membership member) { member.setActive(false); }
+                boolean allowed(Membership member) { return member.isActive(); }
+                double price(double base, double discount, double tax) {
+                    double subtotal = base - discount;
+                    return subtotal * tax;
+                }
+                void redact(Membership member) {
+                    if (member.isActive()) notify("PRIVATE_LITERAL");
+                }
+            }
+            """),path);
+        var disable = workflow.methods().stream().filter(m -> m.methodName().equals("disable")).findFirst().orElseThrow();
+        var allowed = workflow.methods().stream().filter(m -> m.methodName().equals("allowed")).findFirst().orElseThrow();
+        var price = workflow.methods().stream().filter(m -> m.methodName().equals("price")).findFirst().orElseThrow();
+        var privacy = workflow.methods().stream().filter(m -> m.methodName().equals("redact")).findFirst().orElseThrow();
+        if (disable.dataAccesses().stream().noneMatch(a -> a.key().equals("demo.Membership#active") && a.mode().equals("WRITE")) ||
+            allowed.dataAccesses().stream().noneMatch(a -> a.key().equals("demo.Membership#active") && a.mode().equals("READ")))
+            throw new AssertionError("Cross-method property candidates missing");
+        if (price.behaviorFacts().stream().noneMatch(f -> f.contains("base - discount")) ||
+            price.behaviorFacts().stream().noneMatch(f -> f.contains("subtotal * tax")))
+            throw new AssertionError("Calculation facts missing");
+        if (privacy.behaviorFacts().stream().anyMatch(f -> f.contains("PRIVATE_LITERAL")) ||
+            privacy.dataAccesses().stream().anyMatch(a -> a.context().contains("PRIVATE_LITERAL")))
+            throw new AssertionError("Business facts leaked a literal");
+        var setter = workflow.methods().stream().filter(m -> m.methodName().equals("setActive")).findFirst().orElseThrow();
+        if (setter.dataAccesses().stream().noneMatch(a -> a.key().equals("demo.Membership#active") && a.mode().equals("WRITE")))
+            throw new AssertionError("Explicit this-field write missing");
         System.out.println("Source facts smoke tests passed.");
     }
 }

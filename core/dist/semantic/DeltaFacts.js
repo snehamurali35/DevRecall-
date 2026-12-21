@@ -1,3 +1,4 @@
+import { BUSINESS_COMPLETE, dataKeyFromFact } from "./BusinessFacts.js";
 import { CONTEXT_COMPLETE } from "./ControlContext.js";
 /** Intent-relevant operation names: whole dotted identifiers only. */
 export function intentOperations(intent) {
@@ -49,6 +50,23 @@ function firstOrder(facts) {
 export function deltaFacts(baseline, current, intent, limit = 8) {
     const ops = intentOperations(intent);
     const deltas = [];
+    const dataCount = /^Data access counts: (\S+) reads=(\d+) writes=(\d+)$/;
+    const newData = new Map(current.flatMap(f => { const m = dataCount.exec(f); return m ? [[m[1], m]] : []; }));
+    for (const f of baseline) {
+        const old = dataCount.exec(f), now = old && newData.get(old[1]);
+        if (old && now && (old[2] !== now[2] || old[3] !== now[3]))
+            deltas.push("Data access changed: " + old[1] + " reads " + old[2] + " → " + now[2] + ", writes " + old[3] + " → " + now[3]);
+    }
+    if (baseline.includes(BUSINESS_COMPLETE) && current.includes(BUSINESS_COMPLETE)) {
+        const keys = new Set([...baseline, ...current].map(dataKeyFromFact).filter((key) => !!key));
+        for (const key of keys) {
+            const old = baseline.filter(f => dataKeyFromFact(f) === key), now = current.filter(f => dataKeyFromFact(f) === key);
+            if (old.length && !now.length)
+                deltas.push("Observed data access removed: " + key);
+            else if (!old.length && now.length)
+                deltas.push("Observed data access added: " + key);
+        }
+    }
     const before = counts(baseline), after = counts(current);
     // A reference count is emitted explicitly from the complete lexical call list.
     // Never infer a count of zero from an older snapshot with no reference count.
@@ -98,8 +116,17 @@ export function toDeltaEvidence(texts) {
  * never treat newly available context or missing context as a code change. */
 export function compareFacts(baseline, current, intent) {
     const comparableContext = baseline.includes(CONTEXT_COMPLETE) && current.includes(CONTEXT_COMPLETE);
-    const comparable = (text) => !text.startsWith("Call context") ||
-        (comparableContext && text.startsWith("Call context: "));
+    const comparableBusiness = baseline.includes(BUSINESS_COMPLETE) && current.includes(BUSINESS_COMPLETE);
+    const comparable = (text) => {
+        if (text.startsWith("Business fact coverage:"))
+            return false;
+        if (/^(Business:|Data access:)/.test(text))
+            return comparableBusiness;
+        if (text.startsWith("Data access counts:"))
+            return baseline.some(f => f.startsWith(text.split(" reads=")[0] + " reads=")) &&
+                current.some(f => f.startsWith(text.split(" reads=")[0] + " reads="));
+        return !text.startsWith("Call context") || (comparableContext && text.startsWith("Call context: "));
+    };
     const added = current.filter(text => !baseline.includes(text) && comparable(text));
     const removed = baseline.filter(text => !current.includes(text) && comparable(text));
     const delta = toDeltaEvidence(deltaFacts(baseline, current, intent));

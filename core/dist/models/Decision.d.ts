@@ -47,6 +47,8 @@ export interface Decision {
     evidence?: string[] | null;
     semanticBaseline?: SemanticBaseline | null;
     dependencies?: DecisionDependency[] | null;
+    /** Confirmed concern citations identify candidate data keys, not verified storage identities. */
+    dataKeys?: string[] | null;
 }
 export interface DecisionMemory {
     schemaVersion: number;

@@ -16,6 +16,7 @@ type Fact = {
         };
         referenceName?: string;
         referenceMatch?: string;
+        dataKey?: string;
     };
 };
 export type Anchor = {
@@ -23,6 +24,8 @@ export type Anchor = {
     method: MethodFacts;
     facts: Fact[];
 };
+export declare const DISCOVERY_BATCH_SIZE = 3;
+export declare const MAX_BATCH_QUESTIONS = 5;
 export declare const DISCOVERY_SCHEMA: {
     type: string;
     additionalProperties: boolean;
@@ -138,7 +141,7 @@ export declare const DISCOVERY_SCHEMA: {
 };
 export declare function buildAnchors(methods: MethodFacts[]): Anchor[];
 /** Method anchors that have no accepted, dismissed or unresolved decision for their current snapshot. */
-export declare function undecidedAnchors(output: AnalyzerOutput, root: string): Anchor[];
+export declare function undecidedAnchors(output: AnalyzerOutput, _root: string): Anchor[];
 export interface DiscoveryAugment {
     facts?: Record<string, string[]>;
     /** Provenance aligned index-for-index with `facts`. */
@@ -147,6 +150,7 @@ export interface DiscoveryAugment {
 export declare class DiscoveryService {
     private readonly provider;
     constructor(provider: AIProvider);
-    generate(output: AnalyzerOutput, root: string, registeredChecks: SupportedCheck[], catalogQuestions: GeneratedQuestion[], limit: number, augment?: DiscoveryAugment): Promise<GeneratedQuestion[]>;
+    generate(output: AnalyzerOutput, root: string, registeredChecks: SupportedCheck[], catalogQuestions: GeneratedQuestion[], limit: number, augment?: DiscoveryAugment, anchorIds?: string[]): Promise<GeneratedQuestion[]>;
+    private generateBatch;
 }
 export {};

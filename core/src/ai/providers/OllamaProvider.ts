@@ -27,6 +27,11 @@ export class OllamaProvider implements AIProvider {
 
         const start = Date.now();
 
+        const discovery = (responseFormat?.properties as Record<string,unknown> | undefined)?.questions as {maxItems?:number} | undefined;
+        const outputBudget = discovery?.maxItems ? Math.min(4096,Math.max(2048,discovery.maxItems*700)) : 2048;
+        if (prompt.length / 3 + outputBudget > this.numCtx) {
+            console.warn("DevRecall: discovery input plus maximum response may exceed context; consider a larger OLLAMA_NUM_CTX.");
+        }
         const response = await fetch(
             "http://127.0.0.1:11434/api/chat",
             {
@@ -48,7 +53,7 @@ export class OllamaProvider implements AIProvider {
                     options: {
                         temperature: 0.1,
                         num_ctx: this.numCtx,
-                        num_predict: 2048
+                        num_predict: outputBudget
                     }
                 }),
                 signal: AbortSignal.timeout(180000)

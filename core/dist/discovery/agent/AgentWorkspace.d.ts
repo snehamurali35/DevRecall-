@@ -6,7 +6,7 @@ import type { InvestigatedSource } from "../Provenance.js";
  * facts already produced by the analyzer, never source text, files or network,
  * and only for methods in the neighbourhood of an anchor under review.
  */
-export declare const AGENT_TOOLS: readonly ["callees", "callers", "method_facts", "decisions_for", "find_references"];
+export declare const AGENT_TOOLS: readonly ["callees", "callers", "method_facts", "decisions_for", "find_references", "data_users", "data_readers", "data_writers"];
 export type AgentTool = typeof AGENT_TOOLS[number];
 export interface AgentAnchor {
     id: string;
@@ -54,6 +54,11 @@ export declare class AgentWorkspace {
      * Only declared-type candidates are seeded; a name-only match is never added without the model asking.
      */
     seedEmptyReferences(): Promise<number>;
+    dataQueries(anchorId: string, symbol: string): string[];
+    /** Seed one candidate shared field per anchor before model tool selection. */
+    seedData(): Promise<number>;
+    /** Reserve room for model-selected data/call lookups. */
+    seedCallers(): Promise<number>;
     allowedSymbols(anchorId: string): string[];
     extraFacts(): Record<string, string[]>;
     /** Provenance aligned index-for-index with extraFacts(). */
@@ -67,6 +72,8 @@ export declare class AgentWorkspace {
     private fresh;
     run(lookup: Lookup, options?: {
         typedOnly?: boolean;
+        maxAdded?: number;
     }): Promise<LookupOutcome>;
+    private findData;
     private findReferences;
 }

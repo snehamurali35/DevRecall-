@@ -5,7 +5,7 @@ import type { AnalyzerOutput, SemanticReviewResult, DependencyIndex, Decision, D
 
 type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult; policyVersion?: number; model?: string }>;
 const CACHE_KEY = "devrecall.semanticReview.v1";
-const REVIEW_POLICY_VERSION = 4;
+const REVIEW_POLICY_VERSION = 5;
 
 export class SemanticVerificationService implements vscode.Disposable {
     private readonly diagnostics = new HistoricalDiagnostics();
@@ -35,7 +35,7 @@ export class SemanticVerificationService implements vscode.Disposable {
             index.update({...output.analysis.sourceFacts, contentFingerprint:output.analyzedContentFingerprint});
             coverage = scan.sources.length + " files; skipped: " + scan.skipped + " truncated: " + scan.truncated;
         }
-        const snapshots = index.capture(file,decision.source.symbol);
+        const snapshots = [...index.captureData(decision), ...index.capture(file,decision.source.symbol)];
         const linked = (options.verifyFiles ?? []).map(f => vscode.Uri.joinPath(vscode.Uri.file(root),f).fsPath);
         for (const source of new Set([file,...snapshots.map(d => vscode.Uri.joinPath(vscode.Uri.file(root),d.file).fsPath),...linked])) {
             if (await fileFingerprint(source) !== index.contentFingerprint(source)) {

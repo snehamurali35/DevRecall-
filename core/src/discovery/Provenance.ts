@@ -7,7 +7,8 @@ import type { DecisionDependency } from "../models/Decision.js";
  */
 export interface InvestigatedSource {
     kind: "method" | "decision";
-    relationship: "callee" | "caller" | "method" | "decision" | "reference";
+    relationship: "callee" | "caller" | "method" | "decision" | "reference" | "data";
+    dataKey?: string;
     /** Exact function name searched and the strength of the candidate link. */
     referenceName?: string;
     referenceMatch?: "declared-type-candidate" | "same-name-candidate";
@@ -52,7 +53,7 @@ export function dependenciesFromInvestigation(question: GeneratedQuestion): Deci
         .filter(s => s.kind === "method" && !(s.relationship === "reference" && s.referenceMatch !== "declared-type-candidate"))
         .map(s => ({
             file: s.file, symbol: s.symbol, relationship: INVESTIGATED_PREFIX + s.relationship +
-                (s.relationship === "reference" && s.referenceName ? ":" + s.referenceName : ""),
+                (s.relationship === "reference" && s.referenceName ? ":" + s.referenceName : s.relationship === "data" && s.dataKey ? ":" + s.dataKey : ""),
             methodFingerprint: s.methodFingerprint!, facts: s.facts!, ...(s.via ? { via: s.via } : {})
         }));
 }
@@ -66,7 +67,7 @@ export function mergeDependencies(captured: DecisionDependency[], investigated: 
     const key = (d: DecisionDependency) => JSON.stringify([d.file,d.symbol]);
     const weak = (d: DecisionDependency) => d.relationship.startsWith(INVESTIGATED_PREFIX + "reference:") ? 1 : 0;
     const merged = new Map<string,DecisionDependency>();
-    for (const d of [...captured, ...[...investigated].sort((a,b) => weak(a) - weak(b))]) {
+    for (const d of [...captured.filter(d=>d.relationship.startsWith(INVESTIGATED_PREFIX+"data:")), ...investigated.filter(d=>d.relationship.startsWith(INVESTIGATED_PREFIX+"data:")), ...captured, ...[...investigated].sort((a,b) => weak(a) - weak(b))]) {
         if (!merged.has(key(d))) merged.set(key(d),d);
     }
     return [...merged.values()];

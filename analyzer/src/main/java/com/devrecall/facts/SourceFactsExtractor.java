@@ -61,6 +61,8 @@ public final class SourceFactsExtractor {
                 // exposing literal values, comments, or full source text.
                 List<String> shape = new ArrayList<>();
                 boolean shapeComplete = method.getBody().map(body -> appendShape(body, 0, shape)).orElse(false);
+                var business = new BusinessFactsExtractor().extract(type, method, imports,
+                    cu.getPackageDeclaration().map(p -> p.getNameAsString()+".").orElse(""));
                 methods.add(new MethodFacts(
                     className + "#" + method.getSignature().asString(),
                     className,
@@ -78,7 +80,7 @@ public final class SourceFactsExtractor {
                     method.getType().asString(),
                     fingerprint(method.toString()),
                     shape,
-                    shapeComplete
+                    shapeComplete, business.accesses(), business.behavior(), business.accessComplete(), business.complete()
                 ));
             }
         }

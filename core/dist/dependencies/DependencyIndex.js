@@ -1,6 +1,7 @@
 import path from "node:path";
 import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvidence.js";
-import { semanticFacts } from "../semantic/SemanticEvidence.js";
+import { dataKeysOf, validDataKey } from "../semantic/BusinessFacts.js";
+import { semanticFacts, dataSemanticFacts } from "../semantic/SemanticEvidence.js";
 const callName = (call) => call.split(".").pop() ?? "";
 /**
  * Names so common (collections, Object, streams, logging) that matching them by name alone says
@@ -35,6 +36,7 @@ export class DependencyIndex {
     varargs = new Set();
     // Exact AST call names, including calls the declared-type resolver could not link.
     referencesByName = new Map();
+    usersByDataKey = new Map();
     decisionToFiles = new Map();
     fileToDecisions = new Map();
     constructor(root, sources) {
@@ -63,6 +65,7 @@ export class DependencyIndex {
         this.lookup.clear();
         this.varargs.clear();
         this.referencesByName.clear();
+        this.usersByDataKey.clear();
         for (const [file, source] of this.sources) {
             for (const link of source.methodLinks ?? []) {
                 const matches = source.methods.filter(m => m.symbol === link.symbol);
@@ -80,6 +83,11 @@ export class DependencyIndex {
                 this.methods.set(key, entry);
                 if (entry.method.hasBody !== true)
                     continue;
+                for (const dataKey of dataKeysOf(entry.method)) {
+                    const users = this.usersByDataKey.get(dataKey) ?? new Map();
+                    users.set(key, entry);
+                    this.usersByDataKey.set(dataKey, users);
+                }
                 for (const [ordinal, call] of entry.method.calls.entries()) {
                     const name = callName(call);
                     if (!validName(name))
@@ -107,7 +115,7 @@ export class DependencyIndex {
             return undefined;
         const matches = this.lookup.get(name + "/" + call.arity);
         // Same rule as targets(): never guess between overloads or implementations.
-        return matches?.length === 1 && matches[0].method.hasBody === true ? matches[0] : undefined;
+        return matches?.length === 1 ? matches[0] : undefined;
     }
     /** Direct callees under the conservative resolution rule; includes same-file methods. */
     callees(file, symbol) {
@@ -192,6 +200,40 @@ export class DependencyIndex {
             a.entry.method.symbol.localeCompare(b.entry.method.symbol));
         return matches.slice(0, Math.min(limit, 8)).map(({ entry, calls, match }) => ({ entry, calls, match }));
     }
+    dataQueries(file, symbol) {
+        const entry = this.method(file, symbol);
+        return entry ? dataKeysOf(entry.method) : [];
+    }
+    dataUsers(key, mode = "all") {
+        if (!validDataKey(key))
+            return [];
+        return [...(this.usersByDataKey.get(key)?.values() ?? [])].filter(entry => (entry.method.dataAccesses ?? [])
+            .some(a => a.key === key && (mode === "all" || (mode === "read" ? a.mode !== "WRITE" : a.mode !== "READ"))));
+    }
+    dataTargets(decision) {
+        const anchor = this.method(decision.source.file, decision.source.symbol);
+        if (!anchor)
+            return [];
+        const targets = new Map();
+        for (const key of decision.dataKeys ?? []) {
+            for (const entry of this.dataUsers(key)) {
+                if (entry.file === anchor.file && entry.method.symbol === anchor.method.symbol)
+                    continue;
+                const id = methodKey(entry.file, entry.method.symbol);
+                if (!targets.has(id))
+                    targets.set(id, { ...entry, relationship: "investigated:data:" + key,
+                        contextFiles: [...new Set([anchor.file, entry.file])] });
+            }
+        }
+        return [...targets.values()];
+    }
+    captureData(decision) {
+        return this.dataTargets(decision).slice(0, MAX_TARGETS).map(t => ({
+            file: t.file, symbol: t.method.symbol, relationship: t.relationship,
+            methodFingerprint: methodFingerprint(t.method),
+            facts: [...new Set((decision.dataKeys ?? []).flatMap(key => dataSemanticFacts(t.method, key)))]
+        }));
+    }
     targets(file, symbol) {
         const anchor = this.method(file, symbol);
         if (!anchor)
@@ -241,7 +283,7 @@ export class DependencyIndex {
             if (!anchor)
                 continue;
             const files = new Set([anchor]);
-            for (const t of this.targets(anchor, d.source.symbol))
+            for (const t of [...this.targets(anchor, d.source.symbol), ...this.dataTargets(d)])
                 files.add(t.file);
             // Preserve previously associated files even if an edge disappears.
             for (const t of d.dependencies ?? []) {

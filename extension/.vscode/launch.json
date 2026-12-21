@@ -11,10 +11,11 @@
             "outFiles": [
                 "${workspaceFolder}/dist/**/*.js"
             ], 
-        "env": {
-            "AI_PROVIDER": "ollama",
-            "OLLAMA_MODEL": "qwen2.5-coder:14b"
-        }
+"env": {
+    "AI_PROVIDER": "ollama",
+    "OLLAMA_MODEL": "qwen2.5-coder:14b",
+    "OLLAMA_NUM_CTX": "8192"
+}
         }
     ]
 }

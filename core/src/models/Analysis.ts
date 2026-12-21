@@ -16,6 +16,12 @@ export interface DeploymentContext {
     sourceFile: string;
 }
 
+export interface DataAccess {
+    key: string;
+    mode: "READ" | "WRITE" | "READ_WRITE";
+    kind: "accessor-candidate" | "field-candidate" | "declared-field";
+    context: string;
+}
 export interface MethodFacts {
     symbol: string;
     className: string;
@@ -31,6 +37,10 @@ export interface MethodFacts {
     bodyFingerprint?: string;
     semanticShape?: string[];
     semanticShapeComplete?: boolean;
+    dataAccesses?: DataAccess[];
+    behaviorFacts?: string[];
+    dataAccessComplete?: boolean;
+    businessFactsComplete?: boolean;
 }
 
 export interface MethodLinks {

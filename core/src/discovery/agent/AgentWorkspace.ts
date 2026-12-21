@@ -1,6 +1,7 @@
 import type { DependencyIndex, MethodEntry } from "../../dependencies/DependencyIndex.js";
 import type { Decision } from "../../models/Decision.js";
-import { semanticDecisionKey, semanticFacts, referenceSemanticFacts } from "../../semantic/SemanticEvidence.js";
+import { semanticDecisionKey, semanticFacts, referenceSemanticFacts, dataSemanticFacts } from "../../semantic/SemanticEvidence.js";
+import { dataAccessFact } from "../../semantic/BusinessFacts.js";
 import { methodFingerprint } from "../DiscoveryEvidence.js";
 import type { InvestigatedSource } from "../Provenance.js";
 
@@ -9,7 +10,7 @@ import type { InvestigatedSource } from "../Provenance.js";
  * facts already produced by the analyzer, never source text, files or network,
  * and only for methods in the neighbourhood of an anchor under review.
  */
-export const AGENT_TOOLS = ["callees", "callers", "method_facts", "decisions_for", "find_references"] as const;
+export const AGENT_TOOLS = ["callees", "callers", "method_facts", "decisions_for", "find_references", "data_users", "data_readers", "data_writers"] as const;
 export type AgentTool = typeof AGENT_TOOLS[number];
 
 export interface AgentAnchor { id: string; file: string; symbol: string }
@@ -17,7 +18,7 @@ export interface Lookup { tool: AgentTool; anchor: string; symbol: string; query
 export interface LookupOutcome { ok: boolean; note: string; added: number }
 
 const MAX_NEIGHBORS = 8;        // symbols an anchor may inspect
-const MAX_EXTRA_PER_ANCHOR = 6; // facts retained per anchor
+const MAX_EXTRA_PER_ANCHOR = 8; // facts retained per anchor
 const MAX_FACTS_PER_METHOD = 4;
 const MAX_ENTRIES_PER_LOOKUP = 3;
 const MAX_REFERENCE_FACTS_PER_METHOD = 2;
@@ -29,6 +30,8 @@ const shortName = (entry: MethodEntry) =>
 function relatedFacts(entry: MethodEntry, relation: string): string[] {
     const all = semanticFacts(entry.method);
     const picked = [
+        ...all.filter(f => f.startsWith("Data access: ")).slice(0,1),
+        ...all.filter(f => f.startsWith("Business: Guard: ")).slice(0,1),
         ...all.filter(f => f.startsWith("Call context: ")).slice(0, 3),
         ...all.filter(f => f.startsWith("Call context coverage")).slice(0, 1),
         ...all.filter(f => f.startsWith("Explicit annotation: ")).slice(0, 2),
@@ -103,6 +106,39 @@ export class AgentWorkspace {
         return added;
     }
 
+    dataQueries(anchorId: string, symbol: string): string[] {
+        const file = this.allowed.get(anchorId)?.get(symbol);
+        if (!file) return [];
+        const method = this.index.method(file,symbol)?.method;
+        return this.index.dataQueries(file,symbol).map(key=>{
+            const others=this.index.dataUsers(key).filter(e=>e.file!==file || e.method.symbol!==symbol);
+            const accesses=method?.dataAccesses?.filter(a=>a.key===key) ?? [];
+            const score=Number(accesses.some(a=>a.mode!=="READ"))*4+
+                Number(others.some(e=>e.file!==file))*2+Number(accesses.some(a=>a.kind!=="declared-field"));
+            return {key,others,score};
+        }).filter(e=>e.others.length>0).sort((a,b)=>b.score-a.score).map(e=>e.key).slice(0,10);
+    }
+
+    /** Seed one candidate shared field per anchor before model tool selection. */
+    async seedData(): Promise<number> {
+        let added = 0;
+        for (const anchor of this.anchors) {
+            const query = this.dataQueries(anchor.id,anchor.symbol)[0];
+            if (query) added += (await this.run({tool:"data_users",anchor:anchor.id,symbol:anchor.symbol,query})).added;
+        }
+        return added;
+    }
+
+    /** Reserve room for model-selected data/call lookups. */
+    async seedCallers(): Promise<number> {
+        let added=0;
+        for (const anchor of this.anchors) {
+            if (!this.index.callers(anchor.file,anchor.symbol).length || (this.extra.get(anchor.id)?.length ?? 0)>=4) continue;
+            added += (await this.run({tool:"callers",anchor:anchor.id,symbol:anchor.symbol},{maxAdded:2})).added;
+        }
+        return added;
+    }
+
     allowedSymbols(anchorId: string): string[] {
         return [...(this.allowed.get(anchorId)?.keys() ?? [])];
     }
@@ -136,7 +172,7 @@ export class AgentWorkspace {
         return ok;
     }
 
-    async run(lookup: Lookup, options: { typedOnly?: boolean } = {}): Promise<LookupOutcome> {
+    async run(lookup: Lookup, options: { typedOnly?: boolean; maxAdded?: number } = {}): Promise<LookupOutcome> {
         const neighbors = this.allowed.get(lookup.anchor);
         if (!neighbors) return { ok: false, added: 0, note: "Unknown anchor." };
         const file = neighbors.get(lookup.symbol);
@@ -147,10 +183,14 @@ export class AgentWorkspace {
                 return {ok:false, added:0, note:"Search must name an observed function of the selected method."};
             }
         }
-        const key = JSON.stringify([lookup.tool, lookup.anchor, lookup.symbol, lookup.tool === "find_references" ? lookup.query : null]);
+        const dataTool = lookup.tool === "data_users" || lookup.tool === "data_readers" || lookup.tool === "data_writers";
+        if (dataTool && (!lookup.query || !this.dataQueries(lookup.anchor,lookup.symbol).includes(lookup.query)))
+            return {ok:false,added:0,note:"Data search must use an observed candidate property of the selected method."};
+        const key = JSON.stringify([lookup.tool, lookup.anchor, lookup.symbol, lookup.query ?? null]);
         if (this.done.has(key)) return { ok: false, added: 0, note: "Lookup already performed." };
         this.done.add(key);
 
+        if (dataTool) return this.findData(lookup,file);
         if (lookup.tool === "find_references") return this.findReferences(lookup, file, options.typedOnly === true);
         const target = this.anchors.find(a => a.id === lookup.anchor)!;
         const relation = lookup.tool === "callees" ? "callee" : lookup.tool === "callers" ? "caller" : "method";
@@ -203,11 +243,46 @@ export class AgentWorkspace {
         const store = this.extra.get(lookup.anchor)!;
         let added = 0;
         for (const item of found) {
-            if (store.length >= MAX_EXTRA_PER_ANCHOR) break;
+            if (store.length >= MAX_EXTRA_PER_ANCHOR || added >= (options.maxAdded ?? MAX_EXTRA_PER_ANCHOR)) break;
             if (!store.some(existing => existing.text === item.text)) { store.push(item); added++; }
         }
         return { ok: added > 0, added, note: added ? "Added " + added + " fact(s)." : "No new facts." };
     }
+    private async findData(lookup: Lookup, file: string): Promise<LookupOutcome> {
+        const key=lookup.query!;
+        const anchor=this.anchors.find(a=>a.id===lookup.anchor)!;
+        const mode=lookup.tool==="data_readers" ? "read" : lookup.tool==="data_writers" ? "write" : "all";
+        const resolve = () => {
+            const matches=this.index.dataUsers(key,mode).filter(e=>!(e.file===anchor.file && e.method.symbol===anchor.symbol))
+                .sort((a,b)=>Number(b.method.dataAccesses?.some(a=>a.key===key && a.kind==="accessor-candidate"))-
+                    Number(a.method.dataAccesses?.some(a=>a.key===key && a.kind==="accessor-candidate")));
+            // Give both a reader and a writer a chance before filling remaining slots.
+            const reader=matches.find(e=>e.method.dataAccesses?.some(a=>a.key===key && a.mode!=="WRITE"));
+            const writer=matches.find(e=>e.method.dataAccesses?.some(a=>a.key===key && a.mode!=="READ") && e!==reader);
+            return [...new Set([reader,writer,...matches].filter((e): e is MethodEntry=>!!e))].slice(0,3);
+        };
+        const verified = new Set<string>();
+        for (const f of new Set(resolve().map(e=>e.file))) if (await this.fresh(f)) verified.add(f);
+        const store=this.extra.get(lookup.anchor)!;
+        const neighbors=this.allowed.get(lookup.anchor)!;
+        let added=0;
+        for (const entry of resolve().filter(e=>verified.has(e.file))) {
+            const source: InvestigatedSource={kind:"method",relationship:"data",dataKey:key,file:entry.file,
+                symbol:entry.method.symbol,methodFingerprint:methodFingerprint(entry.method),
+                ...(file===anchor.file && lookup.symbol===anchor.symbol ? {} : {via:{file,symbol:lookup.symbol}}),
+                facts:dataSemanticFacts(entry.method,key),cited:[]};
+            const relevant=(entry.method.dataAccesses ?? []).filter(a=>a.key===key);
+            for (const access of relevant.slice(0,2)) {
+                if (added>=4 || store.length>=MAX_EXTRA_PER_ANCHOR) break;
+                const text="Related data "+shortName(entry)+": "+dataAccessFact(access);
+                if (store.some(x=>x.text===text && x.source.file===entry.file && x.source.symbol===entry.method.symbol)) continue;
+                store.push({text,source}); added++;
+            }
+            if (neighbors.size<MAX_NEIGHBORS && !neighbors.has(entry.method.symbol)) neighbors.set(entry.method.symbol,entry.file);
+        }
+        return {ok:added>0,added,note:added?"Added "+added+" data property candidate fact(s).":"No current data candidates."};
+    }
+
     private async findReferences(lookup: Lookup, file: string, typedOnly: boolean): Promise<LookupOutcome> {
         const query = lookup.query!;
         const anchor = this.anchors.find(a => a.id === lookup.anchor)!;

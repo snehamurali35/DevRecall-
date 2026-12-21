@@ -58,6 +58,7 @@ export function isQuestionReviewed(question, output, root) {
             decision.considerationId === question.question.considerationId)
             return true;
         return ["accepted", "dismissed", "unresolved"].includes(decision.status) &&
+            decision.considerationId === question.question.considerationId &&
             decision.source.fingerprint === detection.evidence.methodFingerprint;
     });
 }

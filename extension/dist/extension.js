@@ -166,7 +166,7 @@ You are not a generic code reviewer.
 - Multiple apparent persistence calls are evidence, not proof of database writes,
   execution order or the need for atomicity. Existing annotations may already
   mitigate a risk. Check for available mitigation evidence before questioning.
-- Ask at most three meaningful unanswered questions. Tailor them to this code.
+- Ask at most five meaningful unanswered questions. Tailor them to this code.
 - Use the relevant category and considerationId from the supplied knowledge.
 - Do not invent developer intent, guarantees, or missing implementation details.
 - Current configuration is evidence, not a promise about the future.
@@ -20717,7 +20717,7 @@ var init_RawResponseSchema = __esm({
       options: external_exports.array(RawAnswerSchema).min(2).max(5)
     }).strict();
     RawResponseSchema = external_exports.object({
-      questions: external_exports.array(RawQuestionSchema).max(3)
+      questions: external_exports.array(RawQuestionSchema).max(5)
     }).strict();
   }
 });
@@ -95984,6 +95984,11 @@ var init_OllamaProvider = __esm({
         }
         console.log("Generating response locally...");
         const start = Date.now();
+        const discovery = responseFormat?.properties?.questions;
+        const outputBudget = discovery?.maxItems ? Math.min(4096, Math.max(2048, discovery.maxItems * 700)) : 2048;
+        if (prompt.length / 3 + outputBudget > this.numCtx) {
+          console.warn("DevRecall: discovery input plus maximum response may exceed context; consider a larger OLLAMA_NUM_CTX.");
+        }
         const response = await fetch("http://127.0.0.1:11434/api/chat", {
           method: "POST",
           redirect: "error",
@@ -96003,7 +96008,7 @@ var init_OllamaProvider = __esm({
             options: {
               temperature: 0.1,
               num_ctx: this.numCtx,
-              num_predict: 2048
+              num_predict: outputBudget
             }
           }),
           signal: AbortSignal.timeout(18e4)
@@ -96056,6 +96061,43 @@ var init_AIProviderFactory = __esm({
   }
 });
 
+// ../core/dist/semantic/BusinessFacts.js
+function dataKeyFromFact(text) {
+  const key = /^(?:Related (?:data|caller|callee|method|reference) \S+: )?Data access: (?:READ|WRITE|READ_WRITE) (\S+) \(/.exec(text)?.[1];
+  return key && validDataKey(key) ? key : void 0;
+}
+function businessFacts(method) {
+  if (!method.dataAccesses && !method.behaviorFacts)
+    return [];
+  const accesses = method.dataAccesses ?? [], behavior = method.behaviorFacts ?? [];
+  return [
+    ...accesses.slice(0, 24).map(dataAccessFact),
+    ...behavior.slice(0, 24).map((f3) => "Business: " + f3),
+    method.businessFactsComplete && method.dataAccessComplete && accesses.length <= 24 && behavior.length <= 24 ? BUSINESS_COMPLETE : BUSINESS_PARTIAL
+  ];
+}
+function dataFacts(method, key) {
+  const matches = (method.dataAccesses ?? []).filter((a) => a.key === key);
+  const reads = matches.filter((a) => a.mode !== "WRITE").length;
+  const writes = matches.filter((a) => a.mode !== "READ").length;
+  return [
+    ...method.dataAccessComplete ? ["Data access counts: " + key + " reads=" + reads + " writes=" + writes] : [],
+    ...matches.slice(0, 12).map(dataAccessFact),
+    ...businessFacts(method)
+  ];
+}
+var BUSINESS_COMPLETE, BUSINESS_PARTIAL, validDataKey, dataKeysOf, dataAccessFact;
+var init_BusinessFacts = __esm({
+  "../core/dist/semantic/BusinessFacts.js"() {
+    "use strict";
+    BUSINESS_COMPLETE = "Business fact coverage: complete bounded lexical extraction";
+    BUSINESS_PARTIAL = "Business fact coverage: partial; missing facts are not absence";
+    validDataKey = (key) => /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*#[A-Za-z_$][\w$]*$/.test(key) && key.length <= 121;
+    dataKeysOf = (method) => [...new Set((method.dataAccesses ?? []).map((a) => a.key).filter(validDataKey))];
+    dataAccessFact = (a) => "Data access: " + a.mode + " " + a.key + " (" + a.kind + ") \xB7 " + a.context;
+  }
+});
+
 // ../core/dist/discovery/Provenance.js
 function investigatedSources(question) {
   const raw = question.detection.evidence?.investigated;
@@ -96067,7 +96109,7 @@ function dependenciesFromInvestigation(question) {
   return investigatedSources(question).filter((s2) => s2.kind === "method" && !(s2.relationship === "reference" && s2.referenceMatch !== "declared-type-candidate")).map((s2) => ({
     file: s2.file,
     symbol: s2.symbol,
-    relationship: INVESTIGATED_PREFIX + s2.relationship + (s2.relationship === "reference" && s2.referenceName ? ":" + s2.referenceName : ""),
+    relationship: INVESTIGATED_PREFIX + s2.relationship + (s2.relationship === "reference" && s2.referenceName ? ":" + s2.referenceName : s2.relationship === "data" && s2.dataKey ? ":" + s2.dataKey : ""),
     methodFingerprint: s2.methodFingerprint,
     facts: s2.facts,
     ...s2.via ? { via: s2.via } : {}
@@ -96077,7 +96119,7 @@ function mergeDependencies(captured, investigated) {
   const key = (d) => JSON.stringify([d.file, d.symbol]);
   const weak = (d) => d.relationship.startsWith(INVESTIGATED_PREFIX + "reference:") ? 1 : 0;
   const merged = /* @__PURE__ */ new Map();
-  for (const d of [...captured, ...[...investigated].sort((a, b) => weak(a) - weak(b))]) {
+  for (const d of [...captured.filter((d2) => d2.relationship.startsWith(INVESTIGATED_PREFIX + "data:")), ...investigated.filter((d2) => d2.relationship.startsWith(INVESTIGATED_PREFIX + "data:")), ...captured, ...[...investigated].sort((a, b) => weak(a) - weak(b))]) {
     if (!merged.has(key(d)))
       merged.set(key(d), d);
   }
@@ -96132,7 +96174,7 @@ function isQuestionReviewed(question, output2, root) {
       return false;
     if (decision.status === "accepted" && decision.considerationId === question.question.considerationId)
       return true;
-    return ["accepted", "dismissed", "unresolved"].includes(decision.status) && decision.source.fingerprint === detection.evidence.methodFingerprint;
+    return ["accepted", "dismissed", "unresolved"].includes(decision.status) && decision.considerationId === question.question.considerationId && decision.source.fingerprint === detection.evidence.methodFingerprint;
   });
 }
 function discoveryEligible(output2) {
@@ -96384,6 +96426,26 @@ function firstOrder(facts) {
 function deltaFacts(baseline, current, intent, limit2 = 8) {
   const ops = intentOperations(intent);
   const deltas = [];
+  const dataCount = /^Data access counts: (\S+) reads=(\d+) writes=(\d+)$/;
+  const newData = new Map(current.flatMap((f3) => {
+    const m2 = dataCount.exec(f3);
+    return m2 ? [[m2[1], m2]] : [];
+  }));
+  for (const f3 of baseline) {
+    const old = dataCount.exec(f3), now = old && newData.get(old[1]);
+    if (old && now && (old[2] !== now[2] || old[3] !== now[3]))
+      deltas.push("Data access changed: " + old[1] + " reads " + old[2] + " \u2192 " + now[2] + ", writes " + old[3] + " \u2192 " + now[3]);
+  }
+  if (baseline.includes(BUSINESS_COMPLETE) && current.includes(BUSINESS_COMPLETE)) {
+    const keys = new Set([...baseline, ...current].map(dataKeyFromFact).filter((key) => !!key));
+    for (const key of keys) {
+      const old = baseline.filter((f3) => dataKeyFromFact(f3) === key), now = current.filter((f3) => dataKeyFromFact(f3) === key);
+      if (old.length && !now.length)
+        deltas.push("Observed data access removed: " + key);
+      else if (!old.length && now.length)
+        deltas.push("Observed data access added: " + key);
+    }
+  }
   const before = counts(baseline), after = counts(current);
   const oldReference = baseline.map((f3) => REFERENCE_COUNT.exec(f3)).find(Boolean);
   const newReference = current.map((f3) => REFERENCE_COUNT.exec(f3)).find(Boolean);
@@ -96426,7 +96488,16 @@ function toDeltaEvidence(texts) {
 }
 function compareFacts(baseline, current, intent) {
   const comparableContext = baseline.includes(CONTEXT_COMPLETE) && current.includes(CONTEXT_COMPLETE);
-  const comparable = (text) => !text.startsWith("Call context") || comparableContext && text.startsWith("Call context: ");
+  const comparableBusiness = baseline.includes(BUSINESS_COMPLETE) && current.includes(BUSINESS_COMPLETE);
+  const comparable = (text) => {
+    if (text.startsWith("Business fact coverage:"))
+      return false;
+    if (/^(Business:|Data access:)/.test(text))
+      return comparableBusiness;
+    if (text.startsWith("Data access counts:"))
+      return baseline.some((f3) => f3.startsWith(text.split(" reads=")[0] + " reads=")) && current.some((f3) => f3.startsWith(text.split(" reads=")[0] + " reads="));
+    return !text.startsWith("Call context") || comparableContext && text.startsWith("Call context: ");
+  };
   const added = current.filter((text) => !baseline.includes(text) && comparable(text));
   const removed = baseline.filter((text) => !current.includes(text) && comparable(text));
   const delta = toDeltaEvidence(deltaFacts(baseline, current, intent));
@@ -96436,6 +96507,7 @@ var COUNT, CONTEXT, LEXICAL, REFERENCE_COUNT, TOTAL;
 var init_DeltaFacts = __esm({
   "../core/dist/semantic/DeltaFacts.js"() {
     "use strict";
+    init_BusinessFacts();
     init_ControlContext();
     COUNT = /^Call occurrences: ([\w$]+(?:\.[\w$]+)*) = (\d+)$/;
     CONTEXT = /^Call context: (.+?) · (.+)$/;
@@ -96455,6 +96527,7 @@ function semanticFacts(method) {
   for (const call of method.calls)
     counts2.set(call, (counts2.get(call) ?? 0) + 1);
   return [
+    ...businessFacts(method),
     ...method.annotations.slice(0, 5).map((value) => "Explicit annotation: " + value),
     ...method.unresolvedAnnotations.slice(0, 3).map((value) => "Unresolved annotation: " + value),
     ...calls.map((call, i2) => "Lexical call " + (i2 + 1) + ": " + call),
@@ -96465,7 +96538,7 @@ function semanticFacts(method) {
     ...(method.modifiers ?? []).slice(0, 5).map((value) => "Modifier: " + value),
     ...(method.semanticShape ?? []).slice(0, 42).map((value, i2) => "Syntax " + (i2 + 1) + ": " + value),
     "Further syntax or operations may be omitted. Literal values are not inspected."
-  ].map((value) => value.slice(0, 160));
+  ].map((value) => value.slice(0, 260));
 }
 function referenceSemanticFacts(method, name) {
   const matches = method.calls.filter((call) => call.split(".").pop() === name);
@@ -96477,6 +96550,9 @@ function referenceSemanticFacts(method, name) {
     ...[...counts2].slice(0, 8).map(([call, count]) => "Call occurrences: " + call + " = " + count),
     ...semanticFacts(method)
   ])];
+}
+function dataSemanticFacts(method, key) {
+  return [.../* @__PURE__ */ new Set([...dataFacts(method, key), ...semanticFacts(method)])];
 }
 function captureSemanticBaseline(analysis, file2, symbol2) {
   const facts = analysis.sourceFacts;
@@ -96497,7 +96573,8 @@ function semanticDecisionKey(decision) {
     decision.source,
     decision.semanticBaseline ?? null,
     decision.evidence ?? [],
-    decision.dependencies ?? []
+    decision.dependencies ?? [],
+    decision.dataKeys ?? []
   ]);
 }
 function planSemanticReviews(output2, root, sourceFile) {
@@ -96529,7 +96606,7 @@ function planSemanticReviews(output2, root, sourceFile) {
       plan.unchanged.push({ key, snapshotKey });
       continue;
     }
-    const current = semanticFacts(method);
+    const current = [.../* @__PURE__ */ new Set([...(d.dataKeys ?? []).flatMap((key2) => dataFacts(method, key2)), ...semanticFacts(method)])];
     const evidence = current.map((text, i2) => ({ id: "C" + (i2 + 1), kind: "current", text }));
     const baseline = d.semanticBaseline?.facts;
     let hasVisibleChange = true;
@@ -96554,6 +96631,7 @@ var init_SemanticEvidence = __esm({
     import_node_crypto3 = require("node:crypto");
     init_DiscoveryEvidence();
     init_ControlContext();
+    init_BusinessFacts();
     init_DeltaFacts();
   }
 });
@@ -96566,6 +96644,7 @@ var init_DecisionBuilder = __esm({
     import_node_path7 = __toESM(require("node:path"), 1);
     import_node_crypto4 = require("node:crypto");
     init_MonitoringCondition();
+    init_BusinessFacts();
     init_SemanticEvidence();
     DecisionBuilder = class {
       build(result, selected, projectRoot, analysis) {
@@ -96602,6 +96681,12 @@ var init_DecisionBuilder = __esm({
         }
         const discovered = result.discoveryOrigin === "ai-discovered";
         const fingerprint = discovered && typeof detection.evidence?.methodFingerprint === "string" ? detection.evidence.methodFingerprint : "sha256:" + (0, import_node_crypto4.createHash)("sha256").update(JSON.stringify(detection.evidence ?? null)).digest("hex");
+        const dataKeys = selected.intentConfirmed && !selected.condition && Array.isArray(detection.evidence.dataKeys) ? [...new Set(detection.evidence.dataKeys.filter((key) => typeof key === "string" && validDataKey(key)))] : [];
+        const baseline = selected.intentConfirmed && !selected.condition && analysis ? captureSemanticBaseline(analysis, detection.filePath, detection.symbol) ?? null : null;
+        const method = analysis?.sourceFacts?.methods.find((m2) => m2.symbol === detection.symbol);
+        if (baseline && method && dataKeys.length) {
+          baseline.facts = [.../* @__PURE__ */ new Set([...dataKeys.flatMap((key) => dataFacts(method, key)), ...baseline.facts])];
+        }
         return {
           id: `DEC-${(0, import_node_crypto4.randomUUID)()}`,
           category: detection.category,
@@ -96613,7 +96698,8 @@ var init_DecisionBuilder = __esm({
           assumption: selected.condition ? describeCondition(selected.condition) : null,
           discoveryOrigin: result.discoveryOrigin ?? "catalog",
           evidence,
-          semanticBaseline: selected.intentConfirmed && !selected.condition && analysis ? captureSemanticBaseline(analysis, detection.filePath, detection.symbol) ?? null : null,
+          semanticBaseline: baseline,
+          ...dataKeys.length ? { dataKeys } : {},
           source: {
             file: relativeFile.split(import_node_path7.default.sep).join("/"),
             symbol: detection.symbol,
@@ -96780,11 +96866,14 @@ function buildAnchors(methods) {
   const counts2 = /* @__PURE__ */ new Map();
   for (const method of methods)
     counts2.set(method.symbol, (counts2.get(method.symbol) ?? 0) + 1);
-  return methods.filter((m2) => m2.hasBody === true && counts2.get(m2.symbol) === 1).slice(0, MAX_METHODS).map((method, i2) => {
+  return methods.filter((m2) => m2.hasBody === true && counts2.get(m2.symbol) === 1).map((method, i2) => {
     const id = "M" + (i2 + 1);
     const context = controlContextFacts(method.semanticShape, method.semanticShapeComplete, method.calls);
+    const business = businessFacts(method);
     const values = [
       ...[...new Set(method.calls)].slice(0, 8).map((value) => "Call: " + value),
+      ...business.filter((f3) => f3.startsWith("Data access:")).slice(0, 8),
+      ...business.filter((f3) => f3.startsWith("Business:")).slice(0, 10),
       ...context.slice(0, 4),
       ...context.length > 4 ? ["Additional call context omitted from discovery input."] : [],
       ...method.annotations.slice(0, 5).map((value) => "Explicit annotation: " + value),
@@ -96793,7 +96882,7 @@ function buildAnchors(methods) {
       ...(method.modifiers ?? []).map((value) => "Modifier: " + value),
       "Return type: " + (method.returnType ?? "unknown")
     ];
-    const facts = [...new Set(values)].slice(0, MAX_FACTS2).map((text, index) => ({ id: id + "." + (index + 1), text: text.slice(0, 160) }));
+    const facts = [...new Set(values)].slice(0, MAX_FACTS2).map((text, index) => ({ id: id + "." + (index + 1), text: text.slice(0, 260) }));
     return { id, method, facts };
   });
 }
@@ -96822,11 +96911,11 @@ function option(value, checks) {
   }
   return { label, reason, consequence, currentCodeImpact, proposedCondition };
 }
-function undecidedAnchors(output2, root) {
+function undecidedAnchors(output2, _root) {
   const source = output2.analysis.sourceFacts;
   if (!source)
     return [];
-  return buildAnchors(source.methods).filter((anchor2) => !output2.memory.decisions.some((d) => d.source.patternId === DISCOVERY_PATTERN && d.source.symbol === anchor2.method.symbol && import_node_path9.default.resolve(root, d.source.file) === import_node_path9.default.resolve(source.filePath) && ["accepted", "dismissed", "unresolved"].includes(d.status) && d.source.fingerprint === methodFingerprint(anchor2.method)));
+  return buildAnchors(source.methods);
 }
 function citedProvenance(anchor2, ids, augment) {
   const grouped = /* @__PURE__ */ new Map();
@@ -96836,7 +96925,7 @@ function citedProvenance(anchor2, ids, augment) {
     const text = match2 ? anchor2.facts.find((f3) => f3.id === id)?.text : void 0;
     if (!source || !text)
       continue;
-    const key = JSON.stringify([source.kind, source.relationship, source.file, source.symbol, source.decisionId ?? null, source.referenceName ?? null]);
+    const key = JSON.stringify([source.kind, source.relationship, source.file, source.symbol, source.decisionId ?? null, source.referenceName ?? source.dataKey ?? null]);
     const entry = grouped.get(key) ?? { ...source, cited: [] };
     if (!entry.cited.includes(text))
       entry.cited.push(text);
@@ -96851,7 +96940,7 @@ function citedProvenance(anchor2, ids, augment) {
       const present = [...grouped.values()].some((g) => g.kind === "method" && g.symbol === source.via.symbol && g.file === source.via.file);
       const link = present ? void 0 : all.find((a) => a.kind === "method" && a.symbol === source.via.symbol && a.file === source.via.file);
       if (link) {
-        grouped.set(JSON.stringify([link.kind, link.relationship, link.file, link.symbol, null, link.referenceName ?? null]), { ...link, cited: [] });
+        grouped.set(JSON.stringify([link.kind, link.relationship, link.file, link.symbol, null, link.referenceName ?? link.dataKey ?? null]), { ...link, cited: [] });
         grew = true;
       }
     }
@@ -96879,16 +96968,18 @@ function referencesAreCited(anchor2, evidenceIds, text, augment) {
   }
   return true;
 }
-var import_node_path9, MAX_METHODS, MAX_FACTS2, MAX_TEXT2, PROMPT_WARN_CHARS, textSchema, optionSchema, DISCOVERY_SCHEMA, DiscoveryService;
+var import_node_path9, DISCOVERY_BATCH_SIZE, MAX_BATCH_QUESTIONS, MAX_FACTS2, MAX_TEXT2, PROMPT_WARN_CHARS, textSchema, optionSchema, DISCOVERY_SCHEMA, DiscoveryService;
 var init_DiscoveryService = __esm({
   "../core/dist/discovery/DiscoveryService.js"() {
     "use strict";
     import_node_path9 = __toESM(require("node:path"), 1);
     init_MonitoringCondition();
+    init_BusinessFacts();
     init_ControlContext();
     init_DiscoveryEvidence();
-    MAX_METHODS = 6;
-    MAX_FACTS2 = 16;
+    DISCOVERY_BATCH_SIZE = 3;
+    MAX_BATCH_QUESTIONS = 5;
+    MAX_FACTS2 = 28;
     MAX_TEXT2 = 500;
     PROMPT_WARN_CHARS = 2e4;
     textSchema = { type: "string" };
@@ -96929,7 +97020,7 @@ var init_DiscoveryService = __esm({
       additionalProperties: false,
       required: ["questions"],
       properties: {
-        questions: { type: "array", maxItems: 3, items: {
+        questions: { type: "array", maxItems: MAX_BATCH_QUESTIONS, items: {
           type: "object",
           additionalProperties: false,
           required: ["anchor", "evidenceIds", "category", "concernKey", "impact", "confidence", "question", "explanation", "options"],
@@ -96952,7 +97043,24 @@ var init_DiscoveryService = __esm({
       constructor(provider) {
         this.provider = provider;
       }
-      async generate(output2, root, registeredChecks, catalogQuestions, limit2, augment) {
+      async generate(output2, root, registeredChecks, catalogQuestions, limit2, augment, anchorIds) {
+        if (limit2 <= 0)
+          return [];
+        const eligible = undecidedAnchors(output2, root).filter((a) => !anchorIds || anchorIds.includes(a.id));
+        const results = [];
+        for (let i2 = 0; i2 < eligible.length && results.length < limit2; i2 += DISCOVERY_BATCH_SIZE) {
+          const batch = eligible.slice(i2, i2 + DISCOVERY_BATCH_SIZE).map((a) => a.id);
+          try {
+            results.push(...await this.generateBatch(output2, root, registeredChecks, catalogQuestions, Math.min(limit2 - results.length, MAX_BATCH_QUESTIONS), augment, batch));
+          } catch (error62) {
+            if (eligible.length <= DISCOVERY_BATCH_SIZE)
+              throw error62;
+            console.warn("DevRecall: discovery batch failed; remaining methods will still be reviewed", batch, String(error62));
+          }
+        }
+        return results;
+      }
+      async generateBatch(output2, root, registeredChecks, catalogQuestions, limit2, augment, anchorIds) {
         const source = output2.analysis.sourceFacts;
         if (!source || limit2 <= 0)
           return [];
@@ -96960,20 +97068,21 @@ var init_DiscoveryService = __esm({
         if (relative2 === ".." || relative2.startsWith(".." + import_node_path9.default.sep) || import_node_path9.default.isAbsolute(relative2))
           return [];
         const checks = registeredChecks.filter((check2) => check2.targetKind === "method");
-        const anchors = undecidedAnchors(output2, root);
+        const anchors = undecidedAnchors(output2, root).filter((a) => anchorIds.includes(a.id));
         for (const anchor2 of anchors) {
           (augment?.facts?.[anchor2.id] ?? []).forEach((text, i2) => {
             const source2 = augment?.sources?.[anchor2.id]?.[i2];
             anchor2.facts.push({
               id: anchor2.id + ".T" + (i2 + 1),
-              text: text.slice(0, 160),
+              text: text.slice(0, 260),
               ...source2 ? { origin: {
                 file: source2.file,
                 symbol: source2.symbol,
                 relationship: source2.relationship,
                 via: source2.via,
                 referenceName: source2.referenceName,
-                referenceMatch: source2.referenceMatch
+                referenceMatch: source2.referenceMatch,
+                dataKey: source2.dataKey
               } } : {}
             });
           });
@@ -96994,7 +97103,7 @@ var init_DiscoveryService = __esm({
             symbol: a.method.symbol,
             facts: a.facts,
             // Facts are limited and may omit branches/operations.
-            note: "Lexical observations only, not resolved call targets or complete execution order."
+            note: "Bounded lexical observations, not resolved call targets or complete execution order; omitted facts and literals are unknown."
           })),
           knownConcerns: [
             ...output2.analysis.detections.filter((d) => symbols.has(d.symbol)).map((d) => ({ symbol: d.symbol, category: d.category, pattern: d.patternId })),
@@ -97012,82 +97121,26 @@ var init_DiscoveryService = __esm({
           }))
         };
         console.log("DevRecall final discovery input:", JSON.stringify(input2, null, 2));
-        const prompt = `You are DevRecall, an engineering intent discovery assistant.
+        const prompt = `You are DevRecall's engineering intent discovery assistant.
+Identify application-specific business rules and implementation assumptions implied by the supplied facts
+that later code changes could contradict. Look across all relevant categories: workflows, ownership,
+eligibility, authorization, state transitions, calculations, validation, data integrity, reliability,
+concurrency, resource limits, contracts, ordering, and new concerns supported by evidence.
 
-        Analyze the supplied code evidence and identify
-        business rules, architectural assumptions, or failure scenarios
-        that developers should explicitly confirm.
-        
-        Look for concerns involving:
-        - Business invariants, ownership, eligibility, and state transitions.
-        - Data integrity, transactions, and partial failures.
-        - Reliability, retries, idempotency, and external dependencies.
-        - Authorization, input validation, and data lifecycle.
-        - Concurrency, ordering, scalability, and deployment assumptions.
-        
-        These categories are guidance, not an exhaustive list.
-        Discover new categories when supported by evidence.
-        
-        For each concern:
-        1. Identify a concrete scenario in which the implementation could fail.
-        2. Explain the potential consequence for this application.
-        3. Ask what behavior or guarantee the developer intends.
-        4. Offer two or three meaningful alternative intentions.
-        5. Propose a supported monitoring condition when applicable;
-           otherwise use null.
-        
-        Prioritize evidence when making ANY judgement.
-        Use exact anchor and evidence IDs.Identify implementation-level decisions and business logic
-implied by the supplied code.
+For each distinct concern ask what intended behavior must remain true. Explain a concrete possible
+failure, and offer two or three meaningful alternatives. Prefer substantial consequences over generic
+best practices. Reject invented requirements, database contracts, roles, and unsupported runtime claims.
+A candidate shared property does not prove aliasing or a shared database field. Accessor names suggest
+reads/writes, not guaranteed effects. Missing context is not missing behavior. Literal values are
+redacted; never guess them. Cite the exact IDs of every supplied implementation fact you rely on,
+including related .T facts when relevant. Remembered requirements are intent, not code evidence.
+Use only registered checks; otherwise proposedCondition is null. Do not ask an already reviewed concern.
 
-Discover dependencies, constraints, invariants, and assumptions
-that future code changes could invalidate.
-
-Ground each concern in observable implementation evidence.
-Call context describes redacted syntactic nesting, not runtime guarantees.
-Missing context is not evidence of a missing guard.
-Do not invent requirements or speculate about unsupported
-failure scenarios.
-
-Ask the developer to confirm the intended behavior wherever
-the code implies a meaningful but unconfirmed requirement.
-
-Explain how the current implementation relates to that
-requirement and what could break it in the future.
-        
-        Use kebab-case category and concernKey identifiers without prefixes.
-        Never invent verification checks.
-        
-        Return JSON matching the supplied schema, with at most
-        ${Math.min(limit2, 2)} questions, one per method.
-        Return {"questions":[]} if no meaningful concern exists.
-        OUTPUT REQUIREMENTS:
-
-Return a JSON object with a "questions" array.
-
-Each question contains:
-- anchor: exact method anchor ID.
-- evidenceIds: supporting evidence IDs.
-- category: broad engineering category in kebab-case.
-- concernKey: specific reusable concern identifier in kebab-case.
-- impact: high, medium, or low.
-- confidence: high, medium, or low.
-- question: application-specific developer intent question.
-- explanation: concrete failure scenario and its consequences.
-- options: two or three distinct developer intentions.
-
-Each option contains:
-- label
-- reason
-- consequence
-- currentCodeImpact
-- proposedCondition (supported condition or null)
-
-Do not prefix identifiers with "discovery:".
-New categories and concern identifiers are encouraged.
-
-Return at most ${Math.min(limit2, 2)} questions, one per method.
-Return {"questions":[]} if no meaningful concern exists.
+Return only valid JSON with a questions array, at most ${limit2} distinct high-confidence questions.
+Several questions may concern one method; use distinct kebab-case concernKey and broad category.
+Each has anchor, evidenceIds (1\u20134 from that anchor), category, concernKey, impact, confidence,
+question, explanation, and options (label, reason, consequence, currentCodeImpact, proposedCondition).
+If evidence does not support a meaningful concern, return {"questions":[]}.
 EXAMPLE \u2014 illustrate the reasoning and response format only.
 Do not reuse these example identifiers or facts.
 
@@ -97142,7 +97195,7 @@ ${JSON.stringify(input2)}`;
           throw new Error("Invalid discovery response: questions array required.");
         const candidates = [];
         const reject = (why, anchorId) => console.log("DevRecall: discovery question rejected" + (anchorId ? " (" + anchorId + ")" : "") + ": " + why);
-        for (const value of raw.questions.slice(0, 3)) {
+        for (const value of raw.questions.slice(0, MAX_BATCH_QUESTIONS)) {
           const q = object2(value);
           if (!q) {
             reject("question is not an object");
@@ -97183,7 +97236,7 @@ ${JSON.stringify(input2)}`;
           }
           const distinctEvidence = [...new Set(evidence.map((fact) => fact.text))];
           const behavioral = evidence.filter((fact) => fact.origin?.referenceMatch !== "same-name-candidate").map((fact) => fact.text);
-          if (!behavioral.some((fact) => /^(Call:|Explicit annotation:|Statement kind:|Related (?:callee|caller|method|reference) \S+: (?:Call context:|Lexical call \d+:|Explicit annotation:))/.test(fact))) {
+          if (!behavioral.some((fact) => /^(Call:|Explicit annotation:|Statement kind:|Data access:|Business:|Related (?:callee|caller|method|reference|data) \S+: (?:Data access:|Business:|Call context:|Lexical call \d+:|Explicit annotation:))/.test(fact))) {
             reject("no behavioral evidence (a return type, modifier or same-name candidate alone is not enough)", tag);
             continue;
           }
@@ -97201,7 +97254,7 @@ ${JSON.stringify(input2)}`;
             reject("options are duplicated or non-committal", tag);
             continue;
           }
-          if (catalogQuestions.some((c) => c.detection.symbol === anchor2.method.symbol && (c.question.considerationId === key || c.question.question.toLowerCase() === question.toLowerCase())) || output2.memory.decisions.some((d) => d.source.symbol === anchor2.method.symbol && import_node_path9.default.resolve(root, d.source.file) === import_node_path9.default.resolve(source.filePath) && d.status === "accepted" && d.considerationId === key)) {
+          if (catalogQuestions.some((c) => c.detection.symbol === anchor2.method.symbol && (c.question.considerationId === key || c.question.question.toLowerCase() === question.toLowerCase())) || output2.memory.decisions.some((d) => d.source.symbol === anchor2.method.symbol && import_node_path9.default.resolve(root, d.source.file) === import_node_path9.default.resolve(source.filePath) && d.status === "accepted" && (d.considerationId === key || d.considerationId === "discovery:" + key))) {
             reject("duplicates a known concern or an accepted decision", tag);
             continue;
           }
@@ -97226,6 +97279,7 @@ ${JSON.stringify(input2)}`;
                 citations: distinctEvidence,
                 citationIds,
                 citedFacts: citationIds.map((id) => anchor2.facts.find((f3) => f3.id === id)),
+                dataKeys: [...new Set(evidence.map((f3) => dataKeyFromFact(f3.text)).filter((k) => !!k))],
                 impact: q.impact,
                 confidence: q.confidence,
                 ...investigated.length ? { investigated } : {}
@@ -97244,12 +97298,16 @@ ${JSON.stringify(input2)}`;
           }
         }
         const seen = /* @__PURE__ */ new Set();
+        const seenText = /* @__PURE__ */ new Set();
         return candidates.sort((a, b) => b.score - a.score).filter(({ result }) => {
-          if (seen.has(result.detection.symbol))
+          const key = result.detection.symbol + "|" + result.question.considerationId;
+          const textKey = result.detection.symbol + "|" + result.question.question.trim().toLowerCase();
+          if (seen.has(key) || seenText.has(textKey))
             return false;
-          seen.add(result.detection.symbol);
+          seen.add(key);
+          seenText.add(textKey);
           return true;
-        }).slice(0, Math.min(limit2, 2)).map(({ result }) => result);
+        }).slice(0, limit2).map(({ result }) => result);
       }
     };
   }
@@ -97259,6 +97317,8 @@ ${JSON.stringify(input2)}`;
 function relatedFacts(entry, relation) {
   const all = semanticFacts(entry.method);
   const picked = [
+    ...all.filter((f3) => f3.startsWith("Data access: ")).slice(0, 1),
+    ...all.filter((f3) => f3.startsWith("Business: Guard: ")).slice(0, 1),
     ...all.filter((f3) => f3.startsWith("Call context: ")).slice(0, 3),
     ...all.filter((f3) => f3.startsWith("Call context coverage")).slice(0, 1),
     ...all.filter((f3) => f3.startsWith("Explicit annotation: ")).slice(0, 2),
@@ -97271,10 +97331,11 @@ var init_AgentWorkspace = __esm({
   "../core/dist/discovery/agent/AgentWorkspace.js"() {
     "use strict";
     init_SemanticEvidence();
+    init_BusinessFacts();
     init_DiscoveryEvidence();
-    AGENT_TOOLS = ["callees", "callers", "method_facts", "decisions_for", "find_references"];
+    AGENT_TOOLS = ["callees", "callers", "method_facts", "decisions_for", "find_references", "data_users", "data_readers", "data_writers"];
     MAX_NEIGHBORS = 8;
-    MAX_EXTRA_PER_ANCHOR = 6;
+    MAX_EXTRA_PER_ANCHOR = 8;
     MAX_FACTS_PER_METHOD = 4;
     MAX_ENTRIES_PER_LOOKUP = 3;
     MAX_REFERENCE_FACTS_PER_METHOD = 2;
@@ -97349,6 +97410,38 @@ var init_AgentWorkspace = __esm({
         }
         return added;
       }
+      dataQueries(anchorId, symbol2) {
+        const file2 = this.allowed.get(anchorId)?.get(symbol2);
+        if (!file2)
+          return [];
+        const method = this.index.method(file2, symbol2)?.method;
+        return this.index.dataQueries(file2, symbol2).map((key) => {
+          const others = this.index.dataUsers(key).filter((e2) => e2.file !== file2 || e2.method.symbol !== symbol2);
+          const accesses = method?.dataAccesses?.filter((a) => a.key === key) ?? [];
+          const score = Number(accesses.some((a) => a.mode !== "READ")) * 4 + Number(others.some((e2) => e2.file !== file2)) * 2 + Number(accesses.some((a) => a.kind !== "declared-field"));
+          return { key, others, score };
+        }).filter((e2) => e2.others.length > 0).sort((a, b) => b.score - a.score).map((e2) => e2.key).slice(0, 10);
+      }
+      /** Seed one candidate shared field per anchor before model tool selection. */
+      async seedData() {
+        let added = 0;
+        for (const anchor2 of this.anchors) {
+          const query = this.dataQueries(anchor2.id, anchor2.symbol)[0];
+          if (query)
+            added += (await this.run({ tool: "data_users", anchor: anchor2.id, symbol: anchor2.symbol, query })).added;
+        }
+        return added;
+      }
+      /** Reserve room for model-selected data/call lookups. */
+      async seedCallers() {
+        let added = 0;
+        for (const anchor2 of this.anchors) {
+          if (!this.index.callers(anchor2.file, anchor2.symbol).length || (this.extra.get(anchor2.id)?.length ?? 0) >= 4)
+            continue;
+          added += (await this.run({ tool: "callers", anchor: anchor2.id, symbol: anchor2.symbol }, { maxAdded: 2 })).added;
+        }
+        return added;
+      }
       allowedSymbols(anchorId) {
         return [...this.allowed.get(anchorId)?.keys() ?? []];
       }
@@ -97395,10 +97488,15 @@ var init_AgentWorkspace = __esm({
             return { ok: false, added: 0, note: "Search must name an observed function of the selected method." };
           }
         }
-        const key = JSON.stringify([lookup.tool, lookup.anchor, lookup.symbol, lookup.tool === "find_references" ? lookup.query : null]);
+        const dataTool = lookup.tool === "data_users" || lookup.tool === "data_readers" || lookup.tool === "data_writers";
+        if (dataTool && (!lookup.query || !this.dataQueries(lookup.anchor, lookup.symbol).includes(lookup.query)))
+          return { ok: false, added: 0, note: "Data search must use an observed candidate property of the selected method." };
+        const key = JSON.stringify([lookup.tool, lookup.anchor, lookup.symbol, lookup.query ?? null]);
         if (this.done.has(key))
           return { ok: false, added: 0, note: "Lookup already performed." };
         this.done.add(key);
+        if (dataTool)
+          return this.findData(lookup, file2);
         if (lookup.tool === "find_references")
           return this.findReferences(lookup, file2, options.typedOnly === true);
         const target = this.anchors.find((a) => a.id === lookup.anchor);
@@ -97469,7 +97567,7 @@ var init_AgentWorkspace = __esm({
         const store = this.extra.get(lookup.anchor);
         let added = 0;
         for (const item of found) {
-          if (store.length >= MAX_EXTRA_PER_ANCHOR)
+          if (store.length >= MAX_EXTRA_PER_ANCHOR || added >= (options.maxAdded ?? MAX_EXTRA_PER_ANCHOR))
             break;
           if (!store.some((existing) => existing.text === item.text)) {
             store.push(item);
@@ -97477,6 +97575,50 @@ var init_AgentWorkspace = __esm({
           }
         }
         return { ok: added > 0, added, note: added ? "Added " + added + " fact(s)." : "No new facts." };
+      }
+      async findData(lookup, file2) {
+        const key = lookup.query;
+        const anchor2 = this.anchors.find((a) => a.id === lookup.anchor);
+        const mode = lookup.tool === "data_readers" ? "read" : lookup.tool === "data_writers" ? "write" : "all";
+        const resolve6 = () => {
+          const matches = this.index.dataUsers(key, mode).filter((e2) => !(e2.file === anchor2.file && e2.method.symbol === anchor2.symbol)).sort((a, b) => Number(b.method.dataAccesses?.some((a2) => a2.key === key && a2.kind === "accessor-candidate")) - Number(a.method.dataAccesses?.some((a2) => a2.key === key && a2.kind === "accessor-candidate")));
+          const reader = matches.find((e2) => e2.method.dataAccesses?.some((a) => a.key === key && a.mode !== "WRITE"));
+          const writer = matches.find((e2) => e2.method.dataAccesses?.some((a) => a.key === key && a.mode !== "READ") && e2 !== reader);
+          return [...new Set([reader, writer, ...matches].filter((e2) => !!e2))].slice(0, 3);
+        };
+        const verified = /* @__PURE__ */ new Set();
+        for (const f3 of new Set(resolve6().map((e2) => e2.file)))
+          if (await this.fresh(f3))
+            verified.add(f3);
+        const store = this.extra.get(lookup.anchor);
+        const neighbors = this.allowed.get(lookup.anchor);
+        let added = 0;
+        for (const entry of resolve6().filter((e2) => verified.has(e2.file))) {
+          const source = {
+            kind: "method",
+            relationship: "data",
+            dataKey: key,
+            file: entry.file,
+            symbol: entry.method.symbol,
+            methodFingerprint: methodFingerprint(entry.method),
+            ...file2 === anchor2.file && lookup.symbol === anchor2.symbol ? {} : { via: { file: file2, symbol: lookup.symbol } },
+            facts: dataSemanticFacts(entry.method, key),
+            cited: []
+          };
+          const relevant = (entry.method.dataAccesses ?? []).filter((a) => a.key === key);
+          for (const access of relevant.slice(0, 2)) {
+            if (added >= 4 || store.length >= MAX_EXTRA_PER_ANCHOR)
+              break;
+            const text = "Related data " + shortName(entry) + ": " + dataAccessFact(access);
+            if (store.some((x2) => x2.text === text && x2.source.file === entry.file && x2.source.symbol === entry.method.symbol))
+              continue;
+            store.push({ text, source });
+            added++;
+          }
+          if (neighbors.size < MAX_NEIGHBORS && !neighbors.has(entry.method.symbol))
+            neighbors.set(entry.method.symbol, entry.file);
+        }
+        return { ok: added > 0, added, note: added ? "Added " + added + " data property candidate fact(s)." : "No current data candidates." };
       }
       async findReferences(lookup, file2, typedOnly) {
         const query = lookup.query;
@@ -97573,27 +97715,39 @@ var init_AgenticDiscoveryService = __esm({
         const relative2 = import_node_path10.default.relative(root, source.filePath);
         if (relative2 === ".." || relative2.startsWith(".." + import_node_path10.default.sep) || import_node_path10.default.isAbsolute(relative2))
           return [];
-        let facts = {};
-        let sources = {};
-        try {
-          this.options.index.update(source);
-          const anchors = undecidedAnchors(output2, root);
-          const workspace6 = new AgentWorkspace(this.options.index, output2.memory.decisions, anchors.map((a) => ({ id: a.id, file: relative2.split(import_node_path10.default.sep).join("/"), symbol: a.method.symbol })), this.options.isFresh);
-          if (anchors.length && (workspace6.hasNeighbors() || workspace6.hasReferenceCandidates())) {
-            await this.investigate(anchors, workspace6);
-            const fallback = await workspace6.seedEmptyReferences();
-            if (fallback)
-              console.log("DevRecall: Seeded " + fallback + " reference fact(s).");
+        const anchors = undecidedAnchors(output2, root);
+        const results = [];
+        for (let i2 = 0; i2 < anchors.length && results.length < limit2; i2 += DISCOVERY_BATCH_SIZE) {
+          const batch = anchors.slice(i2, i2 + DISCOVERY_BATCH_SIZE);
+          let facts = {};
+          let sources = {};
+          try {
+            this.options.index.update(source);
+            const workspace6 = new AgentWorkspace(this.options.index, output2.memory.decisions, batch.map((a) => ({ id: a.id, file: relative2.split(import_node_path10.default.sep).join("/"), symbol: a.method.symbol })), this.options.isFresh);
+            const seed = await workspace6.seedData();
+            if (seed)
+              console.log("DevRecall: Seeded " + seed + " candidate data/call facts.");
+            if (workspace6.hasNeighbors() || workspace6.hasReferenceCandidates() || seed) {
+              await this.investigate(batch, workspace6);
+              const fallback = await workspace6.seedCallers() + await workspace6.seedEmptyReferences();
+              if (fallback)
+                console.log("DevRecall: Seeded " + fallback + " additional call facts.");
+            }
             facts = workspace6.extraFacts();
             sources = workspace6.extraSources();
+          } catch (error62) {
+            console.warn("DevRecall agentic discovery: investigation unavailable; using local method facts.", String(error62));
           }
-        } catch (error62) {
-          console.warn("DevRecall agentic discovery: investigation unavailable; using single-shot discovery.", String(error62));
-          facts = {};
-          sources = {};
+          console.log("DevRecall investigation evidence:", JSON.stringify({ facts, sources }, null, 2));
+          try {
+            results.push(...await base.generate(output2, root, registeredChecks, catalogQuestions, Math.min(MAX_BATCH_QUESTIONS, limit2 - results.length), { facts, sources }, batch.map((a) => a.id)));
+          } catch (error62) {
+            if (anchors.length <= DISCOVERY_BATCH_SIZE)
+              throw error62;
+            console.warn("DevRecall: discovery batch failed; continuing", String(error62));
+          }
         }
-        console.log("DevRecall investigation evidence:", JSON.stringify({ facts, sources }, null, 2));
-        return base.generate(output2, root, registeredChecks, catalogQuestions, limit2, { facts, sources });
+        return results;
       }
       async investigate(anchors, workspace6) {
         const maxSteps = Math.max(0, Math.min(this.options.maxSteps ?? DEFAULT_MAX_STEPS, 5));
@@ -97610,7 +97764,7 @@ var init_AgenticDiscoveryService = __esm({
         for (let step = 1; step <= maxSteps; step++) {
           let raw;
           try {
-            raw = await this.provider.generate(this.stepPrompt(anchors, workspace6, attempts), stepSchema(anchorIds, anchors.flatMap((a) => workspace6.allowedSymbols(a.id)).slice(0, 60), anchors.flatMap((a) => workspace6.allowedSymbols(a.id).flatMap((symbol2) => workspace6.suggestedQueries(a.id, symbol2))).slice(0, 100)));
+            raw = await this.provider.generate(this.stepPrompt(anchors, workspace6, attempts), stepSchema(anchorIds, anchors.flatMap((a) => workspace6.allowedSymbols(a.id)).slice(0, 60), anchors.flatMap((a) => workspace6.allowedSymbols(a.id).flatMap((symbol2) => [...workspace6.suggestedQueries(a.id, symbol2), ...workspace6.dataQueries(a.id, symbol2)])).slice(0, 100)));
           } catch (error62) {
             report({ step, outcome: "Investigation stopped: " + String(error62).slice(0, 120) });
             return;
@@ -97631,7 +97785,7 @@ var init_AgenticDiscoveryService = __esm({
             tool,
             anchor: row.anchor,
             symbol: row.symbol,
-            ...tool === "find_references" && typeof row.query === "string" ? { query: row.query } : {}
+            ...(tool === "find_references" || tool.startsWith("data_")) && typeof row.query === "string" ? { query: row.query } : {}
           };
           const outcome = await workspace6.run(lookup);
           report({ step, lookup, outcome: outcome.note });
@@ -97643,9 +97797,10 @@ var init_AgenticDiscoveryService = __esm({
         const methods = anchors.map((a) => ({
           anchor: a.id,
           symbol: a.method.symbol,
-          facts: a.facts.slice(0, 6).map((f3) => f3.text),
+          facts: a.facts.filter((f3) => /^(Data access:|Business: Guard:|Business: Assignment:|Call:)/.test(f3.text)).slice(0, 10).map((f3) => f3.text),
           mayInspect: workspace6.allowedSymbols(a.id),
-          referenceQueries: workspace6.allowedSymbols(a.id).map((symbol2) => ({ symbol: symbol2, names: workspace6.suggestedQueries(a.id, symbol2) })).filter((entry) => entry.names.length)
+          referenceQueries: workspace6.allowedSymbols(a.id).map((symbol2) => ({ symbol: symbol2, names: workspace6.suggestedQueries(a.id, symbol2) })).filter((entry) => entry.names.length),
+          dataQueries: workspace6.allowedSymbols(a.id).map((symbol2) => ({ symbol: symbol2, keys: workspace6.dataQueries(a.id, symbol2) })).filter((e2) => e2.keys.length)
         }));
         return `You are DevRecall's read-only investigator. Decide whether ONE more lookup would help a
 developer discover business rules, guards, ownership checks, ordering or failure-handling assumptions
@@ -97662,9 +97817,15 @@ Tools (each takes an anchor id and a symbol from that anchor's mayInspect list):
   and never saved as dependencies; declared-type-candidate matches share the receiver's declared type.
   Related names may be unrelated implementations; do not assume shared state or dispatch.
 
+- data_users, data_readers, data_writers: search the project by an exact observed declared-type
+  property key from dataQueries. Find other workflows that depend on a field or change its value.
+  These are candidates, not proven aliases or database identities.
+Prefer investigating fields that drive decisions, workflow state, calculations, validation,
+permissions, identity, or failure handling. Follow relevant readers, writers, callers and
+remembered intent, not just methods whose names are similar.
 For example: after seeing repository.save, find_references with query "save" retrieves other
 methods calling save. Inspect relevant results to understand surrounding guards and workflows.
-For tools other than find_references use query "none".
+For tools other than find_references and data_* use query "none".
 
 Rules: do not repeat a lookup; prefer a lookup that could show a guard, an existing remembered
 requirement, or an ordering/failure-handling relationship; finish when more lookups are unlikely to help.
@@ -97703,7 +97864,7 @@ var init_ReviewService = __esm({
         let catalog = [];
         let catalogError;
         try {
-          catalog = await new QuestionGenerator(this.catalogProvider, this.knowledge).generate(output2, root, this.localDiscoveryProvider ? 2 : 3);
+          catalog = await new QuestionGenerator(this.catalogProvider, this.knowledge).generate(output2, root, Number.POSITIVE_INFINITY);
         } catch (error62) {
           if (!this.localDiscoveryProvider)
             throw error62;
@@ -97714,7 +97875,7 @@ var init_ReviewService = __esm({
           return catalog;
         try {
           const checks = await this.knowledge.getSupportedChecks();
-          const discoveries = this.agentic ? await new AgenticDiscoveryService(this.localDiscoveryProvider, this.agentic).generate(output2, root, checks, catalog, 3 - catalog.length) : await new DiscoveryService(this.localDiscoveryProvider).generate(output2, root, checks, catalog, 3 - catalog.length);
+          const discoveries = this.agentic ? await new AgenticDiscoveryService(this.localDiscoveryProvider, this.agentic).generate(output2, root, checks, catalog, Number.POSITIVE_INFINITY) : await new DiscoveryService(this.localDiscoveryProvider).generate(output2, root, checks, catalog, Number.POSITIVE_INFINITY);
           return [...catalog, ...discoveries];
         } catch (error62) {
           if (!catalog.length)
@@ -97835,14 +97996,16 @@ function compactInput(job, reviewId, isolated = false) {
     "request"
   ]);
   const words = new Set(tokens(intentText).filter((word) => !stop.has(word)));
+  const dataKeys = job.decision.dataKeys ?? [];
   const score = (fact) => {
     const text = currentPrefix && fact.text.startsWith(currentPrefix) ? fact.text.slice(currentPrefix.length) : fact.text;
+    const keyed = dataKeys.filter((key) => text.includes(key)).length * 20;
     if (ops.length)
-      return ops.filter((op) => mentionsOperation(text, op)).length * 10;
-    return new Set(tokens(text).filter((word) => words.has(word))).size;
+      return keyed + ops.filter((op) => mentionsOperation(text, op)).length * 10;
+    return keyed + new Set(tokens(text).filter((word) => words.has(word))).size;
   };
   const counted = namedCallCounts(job).slice(0, 3).map((item) => item.fact);
-  const ranked = job.evidence.filter((fact) => fact.kind === "delta" || fact.kind === "current" && (fact.text.includes("Call context: ") || fact.text.includes("Call occurrences: "))).map((fact, i2) => ({ fact, i: i2, score: score(fact) })).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || Number(b.fact.kind === "delta") - Number(a.fact.kind === "delta") || a.i - b.i).map((item) => item.fact);
+  const ranked = job.evidence.filter((fact) => fact.kind === "delta" || fact.kind === "current" && (fact.text.includes("Call context: ") || fact.text.includes("Call occurrences: ") || fact.text.includes("Data access") || fact.text.includes("Business:"))).map((fact, i2) => ({ fact, i: i2, score: score(fact) })).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || Number(b.fact.kind === "delta") - Number(a.fact.kind === "delta") || a.i - b.i).map((item) => item.fact);
   const focused = [...new Map([...counted, ...ranked].map((fact) => [fact.id, fact])).values()].slice(0, 5);
   const kinds = classifyIntent(intentText);
   const focusIds = new Set(focused.map((fact) => fact.id));
@@ -97852,6 +98015,7 @@ function compactInput(job, reviewId, isolated = false) {
     decisionId: job.decision.id,
     category: job.decision.category,
     intent: intentText.slice(0, 900),
+    ...dataKeys.length ? { candidateDataKeys: dataKeys } : {},
     ...kinds.length ? { invariantKinds: kinds, checklist: checklistFor(kinds) } : {},
     baseline: job.baselineKind,
     relationship: job.relatedContext,
@@ -98026,6 +98190,9 @@ C = current facts; A = added; R = removed; D = locally computed before/after cha
 Use invariantKinds and checklist as optional relevance hints, not new requirements. Start with D facts; compare all relevant C facts and consider exclusive branches, deferred calls and compensating checks before judging.
 A/R describe differences in bounded fact lists; omitted facts do not establish absence in source. A conflict must cite C and, for recorded-method-facts, A, R or D relevant to the same remembered intent from the SAME review. For legacy-citations-only describe a possible current conflict, not a proven new regression.
 Read all relevant facts, including focusEvidenceIds, before choosing status.
+Data keys are lexical declared-type/property candidates, not proof of shared row/object identity.
+Business expressions preserve operators and identifiers; literals are redacted. A newly linked
+method without a recorded baseline can support a possible current conflict, not a proven regression.
 Compare the confirmed behavior with observed call counts, ordering, guards, state changes and added/removed facts, not just one cited call.
 Multiple lexical call sites do not prove multiple runtime executions; consider branches and conditions.
 For no-conflict-observed, cite the count facts for every repeated operation explicitly named in the intent. Do not use one call as evidence of "only once"; if you cannot account for relevant evidence, choose insufficient-evidence.
@@ -98070,6 +98237,7 @@ var init_DependencyIndex = __esm({
     "use strict";
     import_node_path11 = __toESM(require("node:path"), 1);
     init_DiscoveryEvidence();
+    init_BusinessFacts();
     init_SemanticEvidence();
     callName = (call) => call.split(".").pop() ?? "";
     GENERIC_NAMES = /* @__PURE__ */ new Set([
@@ -98164,6 +98332,7 @@ var init_DependencyIndex = __esm({
       varargs = /* @__PURE__ */ new Set();
       // Exact AST call names, including calls the declared-type resolver could not link.
       referencesByName = /* @__PURE__ */ new Map();
+      usersByDataKey = /* @__PURE__ */ new Map();
       decisionToFiles = /* @__PURE__ */ new Map();
       fileToDecisions = /* @__PURE__ */ new Map();
       constructor(root, sources) {
@@ -98192,6 +98361,7 @@ var init_DependencyIndex = __esm({
         this.lookup.clear();
         this.varargs.clear();
         this.referencesByName.clear();
+        this.usersByDataKey.clear();
         for (const [file2, source] of this.sources) {
           for (const link of source.methodLinks ?? []) {
             const matches = source.methods.filter((m2) => m2.symbol === link.symbol);
@@ -98209,6 +98379,11 @@ var init_DependencyIndex = __esm({
             this.methods.set(key, entry);
             if (entry.method.hasBody !== true)
               continue;
+            for (const dataKey of dataKeysOf(entry.method)) {
+              const users = this.usersByDataKey.get(dataKey) ?? /* @__PURE__ */ new Map();
+              users.set(key, entry);
+              this.usersByDataKey.set(dataKey, users);
+            }
             for (const [ordinal, call] of entry.method.calls.entries()) {
               const name2 = callName(call);
               if (!validName(name2))
@@ -98235,7 +98410,7 @@ var init_DependencyIndex = __esm({
         if (this.varargs.has(name))
           return void 0;
         const matches = this.lookup.get(name + "/" + call.arity);
-        return matches?.length === 1 && matches[0].method.hasBody === true ? matches[0] : void 0;
+        return matches?.length === 1 ? matches[0] : void 0;
       }
       /** Direct callees under the conservative resolution rule; includes same-file methods. */
       callees(file2, symbol2) {
@@ -98312,6 +98487,44 @@ var init_DependencyIndex = __esm({
         }).filter((hit) => hit.match === "declared-type-candidate" || !typedOnly && !isGenericName(name)).sort((a, b) => b.score - a.score || a.entry.file.localeCompare(b.entry.file) || a.entry.method.symbol.localeCompare(b.entry.method.symbol));
         return matches.slice(0, Math.min(limit2, 8)).map(({ entry, calls, match: match2 }) => ({ entry, calls, match: match2 }));
       }
+      dataQueries(file2, symbol2) {
+        const entry = this.method(file2, symbol2);
+        return entry ? dataKeysOf(entry.method) : [];
+      }
+      dataUsers(key, mode = "all") {
+        if (!validDataKey(key))
+          return [];
+        return [...this.usersByDataKey.get(key)?.values() ?? []].filter((entry) => (entry.method.dataAccesses ?? []).some((a) => a.key === key && (mode === "all" || (mode === "read" ? a.mode !== "WRITE" : a.mode !== "READ"))));
+      }
+      dataTargets(decision) {
+        const anchor2 = this.method(decision.source.file, decision.source.symbol);
+        if (!anchor2)
+          return [];
+        const targets = /* @__PURE__ */ new Map();
+        for (const key of decision.dataKeys ?? []) {
+          for (const entry of this.dataUsers(key)) {
+            if (entry.file === anchor2.file && entry.method.symbol === anchor2.method.symbol)
+              continue;
+            const id = methodKey(entry.file, entry.method.symbol);
+            if (!targets.has(id))
+              targets.set(id, {
+                ...entry,
+                relationship: "investigated:data:" + key,
+                contextFiles: [.../* @__PURE__ */ new Set([anchor2.file, entry.file])]
+              });
+          }
+        }
+        return [...targets.values()];
+      }
+      captureData(decision) {
+        return this.dataTargets(decision).slice(0, MAX_TARGETS).map((t2) => ({
+          file: t2.file,
+          symbol: t2.method.symbol,
+          relationship: t2.relationship,
+          methodFingerprint: methodFingerprint(t2.method),
+          facts: [...new Set((decision.dataKeys ?? []).flatMap((key) => dataSemanticFacts(t2.method, key)))]
+        }));
+      }
       targets(file2, symbol2) {
         const anchor2 = this.method(file2, symbol2);
         if (!anchor2)
@@ -98363,7 +98576,7 @@ var init_DependencyIndex = __esm({
           if (!anchor2)
             continue;
           const files = /* @__PURE__ */ new Set([anchor2]);
-          for (const t2 of this.targets(anchor2, d.source.symbol))
+          for (const t2 of [...this.targets(anchor2, d.source.symbol), ...this.dataTargets(d)])
             files.add(t2.file);
           for (const t2 of d.dependencies ?? []) {
             const file2 = this.relative(t2.file);
@@ -98401,6 +98614,9 @@ function resolveInvestigated(index, anchor2, baseline) {
     relationship = entry.method.symbol + " -> " + hop.method.symbol + (hop === anchor2 ? "" : " -> " + anchor2.method.symbol) + (index.callers(hop.file, hop.method.symbol).some(same) ? "" : unresolved);
   } else if (kind === "callee") {
     relationship = anchor2.method.symbol + (hop === anchor2 ? "" : " -> " + hop.method.symbol) + " -> " + entry.method.symbol + (index.callees(hop.file, hop.method.symbol).some(same) ? "" : unresolved);
+  } else if (kind.startsWith("data:")) {
+    const key = kind.slice("data:".length);
+    relationship = "Candidate shared declared-type property " + key + "; runtime data identity unverified";
   } else if (kind.startsWith("reference:")) {
     const name = kind.slice("reference:".length);
     const stillPresent = entry.method.calls.some((call) => call.split(".").pop() === name);
@@ -98421,16 +98637,16 @@ function planDependencyReviews(output2, index, file2) {
   for (const d of output2.memory.decisions) {
     if (!affected.has(d.id) || !eligibleDecision(d))
       continue;
-    if (index.relative(d.source.file) === relative2 && !(d.dependencies ?? []).some((t2) => isInvestigatedDependency(t2) && index.relative(t2.file) === relative2))
+    if (index.relative(d.source.file) === relative2 && !(d.dependencies ?? []).some((t2) => isInvestigatedDependency(t2) && index.relative(t2.file) === relative2) && !(d.dataKeys ?? []).length)
       continue;
     const anchor2 = index.method(d.source.file, d.source.symbol);
-    const currentTargets = index.targets(d.source.file, d.source.symbol).filter((t2) => t2.file === relative2);
+    const currentTargets = [...index.dataTargets(d), ...index.targets(d.source.file, d.source.symbol)].filter((t2) => t2.file === relative2);
     const baselines = (d.dependencies ?? []).filter((t2) => index.relative(t2.file) === relative2);
     const symbols = /* @__PURE__ */ new Set([...currentTargets.map((t2) => t2.method.symbol), ...baselines.map((t2) => t2.symbol)]);
     for (const symbol2 of symbols) {
       const key = hash3([import_node_path12.default.resolve(index.root), d.id, relative2, symbol2]);
       const baseline = baselines.find((t2) => t2.symbol === symbol2);
-      const target = (anchor2 && baseline && baseline.relationship.startsWith(INVESTIGATED_PREFIX + "reference:") ? resolveInvestigated(index, anchor2, baseline) : void 0) ?? currentTargets.find((t2) => t2.method.symbol === symbol2) ?? (anchor2 && baseline && isInvestigatedDependency(baseline) ? resolveInvestigated(index, anchor2, baseline) : void 0);
+      const target = (anchor2 && baseline && (baseline.relationship.startsWith(INVESTIGATED_PREFIX + "reference:") || baseline.relationship.startsWith(INVESTIGATED_PREFIX + "data:")) ? resolveInvestigated(index, anchor2, baseline) : void 0) ?? currentTargets.find((t2) => t2.method.symbol === symbol2) ?? (anchor2 && baseline && isInvestigatedDependency(baseline) ? resolveInvestigated(index, anchor2, baseline) : void 0);
       const historical = semanticDecisionKey(d);
       const unavailable = (reason) => plan.unavailable.push({
         decision: d,
@@ -98450,13 +98666,15 @@ function planDependencyReviews(output2, index, file2) {
       }
       const referencePrefix = INVESTIGATED_PREFIX + "reference:";
       const referenceName = baseline?.relationship.startsWith(referencePrefix) ? baseline.relationship.slice(referencePrefix.length) : void 0;
-      const current = referenceName ? referenceSemanticFacts(target.method, referenceName) : semanticFacts(target.method);
+      const dataPrefix = INVESTIGATED_PREFIX + "data:";
+      const dataKey = (baseline?.relationship ?? target.relationship).startsWith(dataPrefix) ? (baseline?.relationship ?? target.relationship).slice(dataPrefix.length) : void 0;
+      const current = dataKey ? [...new Set([.../* @__PURE__ */ new Set([dataKey, ...d.dataKeys ?? []])].flatMap((key2) => dataSemanticFacts(target.method, key2)))] : referenceName ? referenceSemanticFacts(target.method, referenceName) : semanticFacts(target.method);
       const evidence = current.map((text, i2) => ({
         id: "C" + (i2 + 1),
         kind: "current",
         text: relative2 + " \xB7 " + symbol2 + " \xB7 " + text
       }));
-      evidence.push({ id: "K0", kind: "context", text: (baseline?.relationship.startsWith(INVESTIGATED_PREFIX + "reference:") ? "Candidate lexical relationship (not a resolved call chain): " : "Candidate declared-type call chain: ") + target.relationship });
+      evidence.push({ id: "K0", kind: "context", text: (dataKey ? "Candidate shared data property (not proven alias/storage): " + dataKey + " \xB7 " : baseline?.relationship.startsWith(INVESTIGATED_PREFIX + "reference:") ? "Candidate lexical relationship (not a resolved call chain): " : "Candidate declared-type call chain: ") + target.relationship });
       evidence.push(...semanticFacts(anchor2.method).slice(0, 16).map((text, i2) => ({
         id: "K" + (i2 + 1),
         kind: "context",
@@ -98481,7 +98699,7 @@ function planDependencyReviews(output2, index, file2) {
           changedFile: relative2,
           changedSymbol: symbol2,
           anchorFile: anchor2.file,
-          relationship: target.relationship
+          relationship: dataKey ? "Candidate shared data property " + dataKey + " (runtime identity unverified)" : target.relationship
         },
         contextFiles: target.contextFiles
       });
@@ -99260,7 +99478,7 @@ var HistoricalDiagnostics = class {
 
 // src/monitoring/SemanticVerificationService.ts
 var CACHE_KEY = "devrecall.semanticReview.v1";
-var REVIEW_POLICY_VERSION = 4;
+var REVIEW_POLICY_VERSION = 5;
 var SemanticVerificationService = class {
   constructor(state2, analyzerPath) {
     this.state = state2;
@@ -99291,7 +99509,7 @@ var SemanticVerificationService = class {
       index.update({ ...output2.analysis.sourceFacts, contentFingerprint: output2.analyzedContentFingerprint });
       coverage = scan.sources.length + " files; skipped: " + scan.skipped + " truncated: " + scan.truncated;
     }
-    const snapshots = index.capture(file2, decision.source.symbol);
+    const snapshots = [...index.captureData(decision), ...index.capture(file2, decision.source.symbol)];
     const linked = (options.verifyFiles ?? []).map((f3) => vscode6.Uri.joinPath(vscode6.Uri.file(root), f3).fsPath);
     for (const source of /* @__PURE__ */ new Set([file2, ...snapshots.map((d) => vscode6.Uri.joinPath(vscode6.Uri.file(root), d.file).fsPath), ...linked])) {
       if (await fileFingerprint2(source) !== index.contentFingerprint(source)) {
@@ -99750,10 +99968,16 @@ function activate(context) {
             return;
           }
           const aiProvider = AIProviderFactory2.create();
+          const agentIndex = discoveryEnabled && vscode7.workspace.getConfiguration("devrecall", document2.uri).get("experimentalAgenticDiscovery", false) ? await semanticVerification.projectIndex(projectRoot) : void 0;
           const questionGenerator = new ReviewService2(
             aiProvider,
             knowledgeLoader,
-            discoveryEnabled ? AIProviderFactory2.createLocalDiscovery() : void 0
+            discoveryEnabled ? AIProviderFactory2.createLocalDiscovery() : void 0,
+            agentIndex ? {
+              index: agentIndex,
+              isFresh: (file2) => semanticVerification.ensureCurrent(projectRoot, agentIndex, file2),
+              onStep: (step) => console.log("DevRecall agent step:", JSON.stringify(step))
+            } : void 0
           );
           questions = await vscode7.window.withProgress(
             {
