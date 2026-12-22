@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-67c9b753-7279-4091-bbfe-5242e78a196f",
+      "category": "state-transitions",
+      "considerationId": "discovery:membership-deactivation-state",
+      "title": "What should be the state of the membership after deactivation? Should it be immediately inactive, or should there be a grace period?",
+      "reason": "Immediate deactivation",
+      "requirement": "What should be the state of the membership after deactivation? Should it be immediately inactive, or should there be a grace period? — Immediate deactivation",
+      "assumption": null,
+      "discoveryOrigin": "ai-discovered",
+      "evidence": [
+        "Source: demo.MembershipLifecycle#deactivate(Membership)",
+        "Pattern: AI_DISCOVERED_CONCERN",
+        "Evidence: Call: member.setActive",
+        "Evidence: Data access: WRITE demo.Membership#active (accessor-candidate) · member.setActive(false)",
+        "Evidence: Business: Invocation: member.setActive(false)",
+        "Evidence: Call context: member.setActive · no enclosing context observed"
+      ],
+      "semanticBaseline": {
+        "methodFingerprint": "sha256:a291136635d603a9fb6c200a2b060fbaeba7a8bf64755c21719ed54061a27a87",
+        "facts": [
+          "Data access counts: demo.Membership#active reads=0 writes=1",
+          "Data access: WRITE demo.Membership#active (accessor-candidate) · member.setActive(false)",
+          "Business: Invocation: member.setActive(false)",
+          "Business fact coverage: complete bounded lexical extraction",
+          "Lexical call 1: member.setActive",
+          "Call occurrences: member.setActive = 1",
+          "Total observed call occurrences: 1",
+          "Call context: member.setActive · no enclosing context observed",
+          "Call context coverage: complete bounded lexical shape",
+          "Statement 1: ExpressionStmt",
+          "Modifier: public",
+          "Syntax 1: BlockStmt",
+          "Syntax 2:   ExpressionStmt",
+          "Syntax 3:     MethodCallExpr",
+          "Syntax 4:       NameExpr",
+          "Syntax 5:         SimpleName: member",
+          "Syntax 6:       SimpleName: setActive",
+          "Syntax 7:       BooleanLiteralExpr: false",
+          "Further syntax or operations may be omitted. Literal values are not inspected."
+        ]
+      },
+      "dataKeys": [
+        "demo.Membership#active"
+      ],
+      "source": {
+        "file": "MembershipLifecycle.java",
+        "symbol": "demo.MembershipLifecycle#deactivate(Membership)",
+        "fingerprint": "sha256:a291136635d603a9fb6c200a2b060fbaeba7a8bf64755c21719ed54061a27a87",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "Users will lose access immediately, which might lead to user dissatisfaction.",
+      "status": "accepted",
+      "dependencies": [
+        {
+          "file": "Membership.java",
+          "symbol": "demo.Membership#isActive()",
+          "relationship": "investigated:data:demo.Membership#active",
+          "methodFingerprint": "sha256:f2fbe987e2f9d391e13e2294ef6d5ed95502b917fc21848bfd82639a1f3ec168",
+          "facts": [
+            "Data access counts: demo.Membership#active reads=1 writes=0",
+            "Data access: READ demo.Membership#active (declared-field) · return active;",
+            "Business: Return: active",
+            "Business fact coverage: complete bounded lexical extraction",
+            "Total observed call occurrences: 0",
+            "Call context coverage: complete bounded lexical shape",
+            "Statement 1: ReturnStmt",
+            "Modifier: public",
+            "Syntax 1: BlockStmt",
+            "Syntax 2:   ReturnStmt",
+            "Syntax 3:     NameExpr",
+            "Syntax 4:       SimpleName: active",
+            "Further syntax or operations may be omitted. Literal values are not inspected."
+          ]
+        },
+        {
+          "file": "Membership.java",
+          "symbol": "demo.Membership#setActive(boolean)",
+          "relationship": "investigated:data:demo.Membership#active",
+          "methodFingerprint": "sha256:3a7e1e9a42c2ab2f4bce66bd27a6e789d0557c7994fd450f3f2bb3d92933d77b",
+          "facts": [
+            "Data access counts: demo.Membership#active reads=0 writes=1",
+            "Data access: WRITE demo.Membership#active (field-candidate) · this.active = active",
+            "Business: Assignment: this.active = active",
+            "Business fact coverage: complete bounded lexical extraction",
+            "Total observed call occurrences: 0",
+            "Call context coverage: complete bounded lexical shape",
+            "Statement 1: ExpressionStmt",
+            "Modifier: public",
+            "Syntax 1: BlockStmt",
+            "Syntax 2:   ExpressionStmt",
+            "Syntax 3:     AssignExpr: =",
+            "Syntax 4:       FieldAccessExpr",
+            "Syntax 5:         ThisExpr",
+            "Syntax 6:         SimpleName: active",
+            "Syntax 7:       NameExpr",
+            "Syntax 8:         SimpleName: active",
+            "Further syntax or operations may be omitted. Literal values are not inspected."
+          ]
+        },
+        {
+          "file": "NotificationEligibility.java",
+          "symbol": "demo.NotificationEligibility#canReceive(Membership, boolean)",
+          "relationship": "investigated:data:demo.Membership#active",
+          "methodFingerprint": "sha256:a381e7bae214ec4b46892486ffe275a5462010d2982843e49a4d7eedda222a58",
+          "facts": [
+            "Data access counts: demo.Membership#active reads=1 writes=0",
+            "Data access: READ demo.Membership#active (accessor-candidate) · optedIn && member.isActive()",
+            "Business: Return: optedIn && member.isActive()",
+            "Business: Invocation: member.isActive()",
+            "Business fact coverage: complete bounded lexical extraction",
+            "Lexical call 1: member.isActive",
+            "Call occurrences: member.isActive = 1",
+            "Total observed call occurrences: 1",
+            "Call context: member.isActive · short-circuit-right(&&; left: optedIn)",
+            "Call context coverage: complete bounded lexical shape",
+            "Statement 1: ReturnStmt",
+            "Modifier: public",
+            "Syntax 1: BlockStmt",
+            "Syntax 2:   ReturnStmt",
+            "Syntax 3:     BinaryExpr: &&",
+            "Syntax 4:       NameExpr",
+            "Syntax 5:         SimpleName: optedIn",
+            "Syntax 6:       MethodCallExpr",
+            "Syntax 7:         NameExpr",
+            "Syntax 8:           SimpleName: member",
+            "Syntax 9:         SimpleName: isActive",
+            "Further syntax or operations may be omitted. Literal values are not inspected."
+          ]
+        },
+        {
+          "file": "ReportAccess.java",
+          "symbol": "demo.ReportAccess#canDownload(Membership, boolean)",
+          "relationship": "investigated:data:demo.Membership#active",
+          "methodFingerprint": "sha256:c0c797c4014cacf9eb941476e7ff33ff5494586b196e7647db91ee200f24c56d",
+          "facts": [
+            "Data access counts: demo.Membership#active reads=1 writes=0",
+            "Data access: READ demo.Membership#active (accessor-candidate) · organizationMember && member.isActive()",
+            "Business: Return: organizationMember && member.isActive()",
+            "Business: Invocation: member.isActive()",
+            "Business fact coverage: complete bounded lexical extraction",
+            "Lexical call 1: member.isActive",
+            "Call occurrences: member.isActive = 1",
+            "Total observed call occurrences: 1",
+            "Call context: member.isActive · short-circuit-right(&&; left: organizationMember)",
+            "Call context coverage: complete bounded lexical shape",
+            "Statement 1: ReturnStmt",
+            "Modifier: public",
+            "Syntax 1: BlockStmt",
+            "Syntax 2:   ReturnStmt",
+            "Syntax 3:     BinaryExpr: &&",
+            "Syntax 4:       NameExpr",
+            "Syntax 5:         SimpleName: organizationMember",
+            "Syntax 6:       MethodCallExpr",
+            "Syntax 7:         NameExpr",
+            "Syntax 8:           SimpleName: member",
+            "Syntax 9:         SimpleName: isActive",
+            "Further syntax or operations may be omitted. Literal values are not inspected."
+          ]
+        }
+      ]
+    }
+  ]
+}
