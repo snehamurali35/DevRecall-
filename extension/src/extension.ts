@@ -6,6 +6,7 @@ import { VerificationPresenter } from "./ui/VerificationPresenter";
 import { WorkspaceMonitor } from "./monitoring/WorkspaceMonitor";
 import { AutomaticQuestionService } from "./monitoring/AutomaticQuestionService";
 import { SemanticVerificationService } from "./monitoring/SemanticVerificationService";
+import { reviewProposedAnalyses } from "./ui/AnalysisReview";
 
 export function activate(context: vscode.ExtensionContext) {
 
@@ -33,6 +34,15 @@ const monitor = new WorkspaceMonitor(
 );
 
     context.subscriptions.push(monitor,semanticVerification);
+    context.subscriptions.push(vscode.commands.registerCommand("devrecall.reviewProposedAnalyses", async () => {
+        const active = vscode.window.activeTextEditor?.document.uri;
+        const folder = (active && vscode.workspace.getWorkspaceFolder(active)) ?? vscode.workspace.workspaceFolders?.[0];
+        if (!folder || !vscode.workspace.isTrusted) {
+            vscode.window.showInformationMessage("DevRecall: Open a trusted workspace folder to review analyses.");
+            return;
+        }
+        await reviewProposedAnalyses(folder.uri.fsPath);
+    }));
 
     
     const disposable = vscode.commands.registerCommand(

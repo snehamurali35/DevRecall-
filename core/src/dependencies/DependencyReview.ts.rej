@@ -1,0 +1,9 @@
+@@ -2,7 +2,7 @@
+ import { createHash } from "node:crypto";
+ import type { AnalyzerOutput } from "../models/Analysis.js";
+ import { methodFingerprint } from "../discovery/DiscoveryEvidence.js";
+-import { semanticDecisionKey, semanticFacts, referenceSemanticFacts, type SemanticEvidence, type SemanticReviewPlan } from "../semantic/SemanticEvidence.js";
++import { methodVersions, semanticDecisionKey, semanticFacts, referenceSemanticFacts, type SemanticEvidence, type SemanticReviewPlan, type SemanticReviewJob } from "../semantic/SemanticEvidence.js";
+ import { compareFacts } from "../semantic/DeltaFacts.js";
+ import { DependencyIndex, eligibleDecision, type MethodEntry } from "./DependencyIndex.js";
+ import { INVESTIGATED_PREFIX, isInvestigatedDependency } from "../discovery/Provenance.js";

@@ -87,9 +87,13 @@ public final class SourceFactsExtractor {
         return new SourceFacts(path.toAbsolutePath().normalize().toString(), methods, new DependencyExtractor().extract(cu), null);
     }
 
+    // Large enough for ordinary service methods: past either limit, guards cannot be compared at all.
+    private static final int MAX_SHAPE_DEPTH = 20;
+    private static final int MAX_SHAPE_NODES = 240;
+
     private boolean appendShape(Node node, int depth, List<String> shape) {
         if (node instanceof Comment) return true;
-        if (depth > 12 || shape.size() >= 90) return false;
+        if (depth > MAX_SHAPE_DEPTH || shape.size() >= MAX_SHAPE_NODES) return false;
         String name = node.getClass().getSimpleName();
         if (node instanceof SimpleName n) name += ": " + n.asString();
         else if (node instanceof BinaryExpr expr) name += ": " + expr.getOperator().asString();
@@ -102,7 +106,7 @@ public final class SourceFactsExtractor {
         boolean complete = true;
         for (Node child : node.getChildNodes()) {
             if (!appendShape(child, depth + 1, shape)) complete = false;
-            if (shape.size() >= 90) return false;
+            if (shape.size() >= MAX_SHAPE_NODES) return false;
         }
         return complete;
     }

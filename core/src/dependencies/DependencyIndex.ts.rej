@@ -1,0 +1,9 @@
+@@ -2,7 +2,7 @@
+ import type { SourceFacts, MethodFacts, MethodLinks } from "../models/Analysis.js";
+ import type { Decision, DecisionDependency } from "../models/Decision.js";
+ import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvidence.js";
+-import { semanticFacts } from "../semantic/SemanticEvidence.js";
++import { semanticFacts, wholeShape } from "../semantic/SemanticEvidence.js";
+ 
+ export type MethodEntry = { file: string; method: MethodFacts; links: MethodLinks };
+ export type FunctionReference = {

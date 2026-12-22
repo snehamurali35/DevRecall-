@@ -96,6 +96,8 @@ annotation regression tests should still work without enabling semantic AI.
   or UNKNOWN. None establishes verified correctness. High confidence is
   self-reported, not calibrated. Citation membership and changed-evidence
   checks reject nonexistent references but cannot prove semantic truth.
+- A result other than POTENTIAL_CONFLICT is followed up with new questions, and generated analyses, before it is accepted.
+  See [follow-up-investigation.md](follow-up-investigation.md).
 - Reviews use the original confirmed requirement and baseline, not the previous
   model's interpretation. Source and requirement fingerprints invalidate cached
   assessments. A saved-file digest and decision identity are rechecked before

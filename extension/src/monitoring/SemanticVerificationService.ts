@@ -1,15 +1,35 @@
 import * as vscode from "vscode";
 import * as path from "node:path";
 import { HistoricalDiagnostics } from "../ui/HistoricalDiagnostics";
-import type { AnalyzerOutput, SemanticReviewResult, DependencyIndex, Decision, DecisionDependency, SemanticReviewJob, HistoricalLocation } from "core" with { "resolution-mode": "import" };
+import { reviewProposedAnalyses } from "../ui/AnalysisReview";
+import type { FollowUpStep, AnalysisToolbox, AnalyzerOutput, SemanticReviewResult, DependencyIndex, Decision, DecisionDependency, SemanticReviewJob, HistoricalLocation } from "core" with { "resolution-mode": "import" };
 
 type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult; policyVersion?: number; model?: string }>;
 const CACHE_KEY = "devrecall.semanticReview.v1";
-const REVIEW_POLICY_VERSION = 5;
+// 6: results are followed up before being accepted, so earlier "no conflict" results are reviewed again.
+const REVIEW_POLICY_VERSION = 7;
+
+/** Shown to the developer: a conflict, or a changed condition that could not be ruled out. */
+const isFinding = (result?: SemanticReviewResult) => result?.status === "POTENTIAL_CONFLICT" || result?.needsReview === true;
+
+/** Readable trace in the Debug Console; generated code is printed as code, not as one JSON line. */
+function logFollowUp(step: FollowUpStep): void {
+    if (step.question === "(status)") {
+        console.log("DevRecall investigation: " + step.outcome);
+        return;
+    }
+    const check = step.check;
+    const kind = check?.kind === "code" ? "CODE WRITTEN BY THE MODEL" : check?.kind === "tool" ? "approved analysis" : check?.kind ?? "no check";
+    console.log("DevRecall investigation [" + kind + "] " + step.question +
+        (check?.kind === "code" || check?.kind === "tool" ? "\n  name: " + check.name + "  params: " + JSON.stringify(check.params) : "") +
+        (check?.kind === "code" ? "\n--- code ---\n" + check.code + "\n--- end ---" : "") +
+        "\n  result: " + step.outcome);
+}
 
 export class SemanticVerificationService implements vscode.Disposable {
     private readonly diagnostics = new HistoricalDiagnostics();
     private disposed = false;
+    private readonly offered = new Set<string>();
 
     dispose(): void {
         this.disposed = true;
@@ -137,7 +157,7 @@ export class SemanticVerificationService implements vscode.Disposable {
         if (!this.enabled(file) || !output.analyzedContentFingerprint) {
             return;
         }
-        const { AIProviderFactory, SemanticReviewService, planSemanticReviews,
+        const { AIProviderFactory, SemanticReviewService, AnalysisToolbox, setAnalysisWorker, planSemanticReviews,
             fileFingerprint, DecisionStore, semanticDecisionKey, AnalyzerClient, DependencyIndex, eligibleDecision, planDependencyReviews, partitionSemanticReviews, locateHistoricalMethod } = await import("core");
         const local = AIProviderFactory.createLocalDiscovery();
         if (!local) {
@@ -201,7 +221,7 @@ export class SemanticVerificationService implements vscode.Disposable {
         let changedCache = false;
         const mark = (key: string, snapshotKey: string, status: string, result?: SemanticReviewResult) => {
             delete cache[key];
-            cache[key] = {snapshotKey,status,policyVersion:REVIEW_POLICY_VERSION,model,...(result?.status === "POTENTIAL_CONFLICT" ? {result} : {})};
+            cache[key] = {snapshotKey,status,policyVersion:REVIEW_POLICY_VERSION,model,...(isFinding(result) ? {result} : {})};
             changedCache = true;
         };
         this.diagnostics.reconcile(file,new Set(plan.jobs.map(job => job.key)));
@@ -243,21 +263,23 @@ export class SemanticVerificationService implements vscode.Disposable {
                 : undefined;
             return this.diagnostics.publish(root,job,result,location,anchor,() => jobCurrent(job));
         };
+        // Set by the "test generated analysis" launch configuration: review every save, and always investigate.
+        const testing = process.env.DEVRECALL_TEST_INVESTIGATION === "1";
         const pending: SemanticReviewJob[] = [];
         let reused = 0;
         for (const job of plan.jobs) {
             if (!await isCurrent()) break;
             const cached = cache[job.key];
-            const cacheMatches = cached?.snapshotKey === job.snapshotKey &&
+            const cacheMatches = !testing && cached?.snapshotKey === job.snapshotKey &&
                 cached.policyVersion === REVIEW_POLICY_VERSION && cached.model === model;
-            if (cached && cacheMatches && cached.status !== "POTENTIAL_CONFLICT") {
+            if (cached && cacheMatches && cached.status !== "POTENTIAL_CONFLICT" && !isFinding(cached.result)) {
                 reused++;
                 this.diagnostics.remove(job.key);
                 continue;
             }
             // Restore the warning at the *current* declaration line without another
             // model call or popup. Old cache entries lack evidence and must be reviewed.
-            if (cached && cacheMatches && cached.result?.status === "POTENTIAL_CONFLICT" &&
+            if (cached && cacheMatches && cached.result && isFinding(cached.result) &&
                 cached.result.decisionId === job.decision.id) {
                 if (await jobCurrent(job)) {
                     const shown = await showDiagnostic(job,cached.result);
@@ -278,7 +300,17 @@ export class SemanticVerificationService implements vscode.Disposable {
         if (pending.length > 0) {
             console.log("DevRecall: Historical semantic review of", pending.length, "remembered requirement(s).");
         }
-        const reviewer = new SemanticReviewService(local);
+        const linkedIndex = index;
+        setAnalysisWorker(path.join(__dirname,"analysisWorker.js"));
+        const toolbox = new AnalysisToolbox(root);
+        const reviewer = new SemanticReviewService(local,{
+            toolbox,
+            ...(linkedIndex ? {index:linkedIndex,isFresh:(linked: string) => this.ensureCurrent(root,linkedIndex,linked),
+                // Project-wide analyses skip stale files; re-analyzing each one would stall the save.
+                isCurrent:(other: string) => this.verifyCurrent(root,linkedIndex,[other])} : {}),
+            requireAnalysis:testing,
+            onStep:logFollowUp
+        });
         const batches = partitionSemanticReviews(pending);
         let completed = 0;
         for (const [i,batch] of batches.entries()) {
@@ -310,7 +342,7 @@ export class SemanticVerificationService implements vscode.Disposable {
                         continue;
                     }
                     console.log("DevRecall: Historical semantic result", JSON.stringify(result,null,2));
-                    if (result.status === "POTENTIAL_CONFLICT") {
+                    if (isFinding(result)) {
                         const shown = await showDiagnostic(job,result);
                         if (!await jobCurrent(job)) {
                             this.diagnostics.remove(job.key);
@@ -332,8 +364,26 @@ export class SemanticVerificationService implements vscode.Disposable {
             console.log("DevRecall: Historical reviews completed:",completed,"of",pending.length,
                 "Unavailable or superseded reviews are not confirmed.");
         }
+        await this.offerProposals(root,toolbox);
         if (changedCache) {
             await this.state.update(CACHE_KEY, Object.fromEntries(Object.entries(cache).slice(-300)));
+        }
+    }
+
+    /** Tell the developer once per session about each capability that keeps being needed. */
+    private async offerProposals(root: string, toolbox: AnalysisToolbox): Promise<void> {
+        try {
+            const ready = (await toolbox.readyForReview()).filter(need => !this.offered.has(need.id));
+            if (!ready.length || this.disposed) { return; }
+            ready.forEach(need => this.offered.add(need.id));
+            void vscode.window.showInformationMessage(
+                "DevRecall wrote an analysis it has needed " + ready[0].count + " times: " + ready[0].need +
+                    (ready.length > 1 ? " (and " + (ready.length - 1) + " more)" : ""), "Review"
+            ).then(action => {
+                if (action === "Review") { void reviewProposedAnalyses(root); }
+            });
+        } catch (error) {
+            console.warn("DevRecall: Proposed analyses could not be read.",error);
         }
     }
 
@@ -342,15 +392,19 @@ export class SemanticVerificationService implements vscode.Disposable {
         const baselineNote = result.baselineKind === "legacy-citations-only"
             ? "The original evidence is partial; this is a possible current conflict, not proof of a newly introduced bug."
             : "AI assessment of bounded changed evidence, not a verified violation.";
+        const conflict = result.status === "POTENTIAL_CONFLICT";
+        const questions = (result.followUp ?? []).map(step => step.question + "\n  " + step.outcome).join("\n");
         const detail = [
             "Remembered requirement: " + requirement,
-            "Potential conflict: " + result.explanation,
-            "Possible consequence: " + result.consequence,
+            (conflict ? "Potential conflict: " : "Needs your review: ") + result.explanation,
+            "Possible consequence: " + (result.consequence ?? job.decision.consequence),
+            ...(questions ? ["Follow-up questions:\n" + questions] : []),
             "Evidence:\n" + result.evidence.map(fact => fact.kind + ": " + fact.text).join("\n"),
             baselineNote
         ].join("\n\n");
         void Promise.resolve(vscode.window.showWarningMessage(
-            "DevRecall: Potential historical requirement conflict (AI assessment): " + result.explanation,
+            (conflict ? "DevRecall: Potential historical requirement conflict (AI assessment): "
+                : "DevRecall: A condition behind a remembered requirement changed: ") + result.explanation,
             "Review Evidence", ...(hasDiagnostic ? ["Go to Code"] : [])
         )).then(async action => {
             if (action === "Go to Code") {

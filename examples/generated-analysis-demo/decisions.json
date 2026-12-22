@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-DEMO-CANCELLED-STATUS",
+      "category": "business-workflow",
+      "considerationId": "discovery:cancelled-order-status",
+      "title": "How does the refund job find cancelled orders?",
+      "reason": "Cancelled orders must stay visible to the refund job, which selects orders by status.",
+      "requirement": "Cancelled orders must stay visible to the refund job, which selects orders by status.",
+      "assumption": null,
+      "discoveryOrigin": "manual",
+      "source": {
+        "file": "OrderService.java",
+        "symbol": "demo.OrderService#cancel(Order, OrderStatus)",
+        "fingerprint": "sha256:4a9b51e113a0badcc89de1ef9fbdeb4d445e535fff3e992ec1f668482e13903d",
+        "patternId": "AI_DISCOVERED_CONCERN"
+      },
+      "condition": null,
+      "consequence": "Cancelled orders are never refunded.",
+      "status": "accepted",
+      "semanticBaseline": {
+        "methodFingerprint": "sha256:4a9b51e113a0badcc89de1ef9fbdeb4d445e535fff3e992ec1f668482e13903d",
+        "facts": [
+          "Lexical call 1: order.setStatus",
+          "Lexical call 2: orders.save",
+          "Call occurrences: order.setStatus = 1",
+          "Call occurrences: orders.save = 1",
+          "Total observed call occurrences: 2",
+          "Call context: order.setStatus · no enclosing context observed",
+          "Call context: orders.save · no enclosing context observed",
+          "Call context coverage: complete bounded lexical shape",
+          "Reach condition: order.setStatus · true",
+          "Reach condition: orders.save · true",
+          "Boolean logic coverage: complete",
+          "Statement 1: ExpressionStmt",
+          "Statement 2: ExpressionStmt",
+          "Modifier: public",
+          "Syntax 1: BlockStmt",
+          "Syntax 2:   ExpressionStmt",
+          "Syntax 3:     MethodCallExpr",
+          "Syntax 4:       NameExpr",
+          "Syntax 5:         SimpleName: order",
+          "Syntax 6:       SimpleName: setStatus",
+          "Syntax 7:       NameExpr",
+          "Syntax 8:         SimpleName: cancelled",
+          "Syntax 9:   ExpressionStmt",
+          "Syntax 10:     MethodCallExpr",
+          "Syntax 11:       NameExpr",
+          "Syntax 12:         SimpleName: orders",
+          "Syntax 13:       SimpleName: save",
+          "Syntax 14:       NameExpr",
+          "Syntax 15:         SimpleName: order",
+          "Further syntax or operations may be omitted. Literal values are not inspected."
+        ],
+        "semanticShape": [
+          "BlockStmt",
+          "  ExpressionStmt",
+          "    MethodCallExpr",
+          "      NameExpr",
+          "        SimpleName: order",
+          "      SimpleName: setStatus",
+          "      NameExpr",
+          "        SimpleName: cancelled",
+          "  ExpressionStmt",
+          "    MethodCallExpr",
+          "      NameExpr",
+          "        SimpleName: orders",
+          "      SimpleName: save",
+          "      NameExpr",
+          "        SimpleName: order"
+        ]
+      }
+    }
+  ]
+}

@@ -36,6 +36,11 @@ suite("DevRecall historical diagnostics",() => {
             assert.equal(diagnostics()[0].code,"DEC-ui");
             assert.equal(await presenter.publish(root,{...job,key:"two"},result,location,undefined,async()=>true),true);
             assert.equal(diagnostics().length,2);
+            // An unresolved condition change is shown; an ordinary UNKNOWN is not.
+            const unknown: SemanticReviewResult = {...result,status:"UNKNOWN",consequence:undefined};
+            assert.equal(await presenter.publish(root,{...job,key:"plain"},unknown,location,undefined,async()=>true),false);
+            assert.equal(await presenter.publish(root,{...job,key:"review"},{...unknown,needsReview:true},location,undefined,async()=>true),true);
+            assert.equal(diagnostics().length,3);
             presenter.reconcile(file,new Set(["one"]));
             assert.equal(diagnostics().length,1);
             assert.equal(await presenter.publish(root,{...job,key:"stale"},result,location,undefined,async()=>false),false);

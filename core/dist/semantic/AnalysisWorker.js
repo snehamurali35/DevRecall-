@@ -1,0 +1,87 @@
+import { parentPort, workerData } from "node:worker_threads";
+import { newQuickJSWASMModuleFromVariant, shouldInterruptAfterDeadline } from "quickjs-emscripten-core";
+import variant from "@jitl/quickjs-singlefile-cjs-release-sync";
+/** Worker half of AnalysisSandbox: one analysis per thread, evaluated only inside the WebAssembly engine. */
+const TIME_LIMIT_MS = 500;
+const MEMORY_LIMIT = 48 * 1024 * 1024;
+const STACK_LIMIT = 512 * 1024;
+/** Helpers documented to the model in ANALYSIS_GUIDE. */
+const PRELUDE = String.raw `
+"use strict";
+const __parse = shape => {
+    if (!shape) return null;
+    const stack = [];
+    let root = null;
+    for (const line of shape) {
+        const depth = (line.length - line.trimStart().length) / 2, text = line.trim(), at = text.indexOf(": ");
+        const node = {type: at < 0 ? text : text.slice(0, at), text: at < 0 ? "" : text.slice(at + 2), children: [], parent: null};
+        if (depth === 0) root = node;
+        else { node.parent = stack[depth - 1]; if (!node.parent) return null; node.parent.children.push(node); }
+        stack[depth] = node;
+        stack.length = depth + 1;
+    }
+    return root;
+};
+const nodes = (tree, type) => {
+    const out = [];
+    const visit = node => { if (!type || node.type === type) out.push(node); node.children.forEach(visit); };
+    if (tree) visit(tree);
+    return out;
+};
+const code = node => {
+    if (!node) return "";
+    const c = node.children;
+    switch (node.type) {
+        case "SimpleName": case "BooleanLiteralExpr": return node.text;
+        case "NameExpr": return code(c[0]);
+        case "ThisExpr": return "this";
+        case "FieldAccessExpr": return c.map(code).join(".");
+        case "UnaryExpr": return node.text + code(c[0]);
+        case "BinaryExpr": case "AssignExpr": return code(c[0]) + " " + node.text + " " + code(c[1]);
+        case "EnclosedExpr": return "(" + code(c[0]) + ")";
+        case "MethodCallExpr": {
+            const i = c.findIndex(x => x.type === "SimpleName");
+            return c.slice(0, i).map(code).concat(code(c[i])).join(".") + "(" + c.slice(i + 1).map(code).join(", ") + ")";
+        }
+        default: return node.type.endsWith("LiteralExpr") ? "<literal>" : node.type + "(" + c.map(code).join(", ") + ")";
+    }
+};
+const calls = (tree, wanted) => nodes(tree, "MethodCallExpr").map(node => {
+    const i = node.children.findIndex(x => x.type === "SimpleName");
+    return {name: node.children[i].text, target: node.children.slice(0, i).map(code).join("."),
+        args: node.children.slice(i + 1).map(code), node};
+}).filter(c => !wanted || c.name === wanted || c.target + "." + c.name === wanted);
+const names = node => [...new Set(nodes(node, "SimpleName").map(n => n.text))];
+delete Math.random;
+delete globalThis.Date;
+`;
+async function main(source, input) {
+    // The variant is CommonJS; bundlers and Node expose its default export differently.
+    const loaded = variant;
+    const module = await newQuickJSWASMModuleFromVariant((loaded.default ?? loaded));
+    const runtime = module.newRuntime();
+    runtime.setMemoryLimit(MEMORY_LIMIT);
+    runtime.setMaxStackSize(STACK_LIMIT);
+    runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + TIME_LIMIT_MS));
+    const vm = runtime.newContext();
+    const handle = vm.newString(input);
+    vm.setProp(vm.global, "__input", handle);
+    const program = PRELUDE + `
+const __in = JSON.parse(__input);
+delete globalThis.__input;
+const __method = m => m && {...m, shape: undefined, tree: __parse(m.shape)};
+const __data = {...__in.data, before: __method(__in.data.before), after: __method(__in.data.after), methods: __in.data.methods.map(__method)};
+const __run = (() => {
+${source}
+;return analyze; })();
+const __out = __run(__data, __in.params);
+JSON.stringify({answer: __out && __out.answer, findings: __out && __out.findings});`;
+    // Nothing is disposed: the thread, and the engine with it, ends after this one result.
+    const evaluated = vm.evalCode(program, "analysis.js");
+    if (!evaluated.error)
+        return { text: vm.dump(evaluated.value) };
+    const thrown = vm.dump(evaluated.error);
+    return { error: typeof thrown === "object" ? `${thrown?.name}: ${thrown?.message}` : String(thrown) };
+}
+const { source, input } = workerData;
+main(source, input).catch((error) => ({ error: String(error) })).then(outcome => parentPort.postMessage(outcome));

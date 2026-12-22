@@ -7,9 +7,10 @@ export declare function deltaFacts(baseline: string[], current: string[], intent
 export declare function toDeltaEvidence(texts: string[]): SemanticEvidence[];
 /** Shared by direct and cross-file reviews. Older and incomplete snapshots
  * never treat newly available context or missing context as a code change. */
-export declare function compareFacts(baseline: string[], current: string[], intent: string): {
+export declare function compareFacts(recorded: string[], current: string[], intent: string): {
     added: string[];
     removed: string[];
     delta: SemanticEvidence[];
+    logic: import("./LogicModel.js").LogicDelta | undefined;
     hasVisibleChange: boolean;
 };

@@ -36,6 +36,7 @@ export declare class DependencyIndex {
     update(source: SourceFacts): void;
     private rebuildMethods;
     method(file: string, symbol: string): MethodEntry | undefined;
+    allMethods(): MethodEntry[];
     contentFingerprint(file: string): string | null | undefined;
     private resolveCall;
     /** Direct callees under the conservative resolution rule; includes same-file methods. */

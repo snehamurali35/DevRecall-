@@ -14,8 +14,25 @@
 "env": {
     "AI_PROVIDER": "ollama",
     "OLLAMA_MODEL": "qwen2.5-coder:14b",
-    "DEVRECALL_DEBUG_SEMANTIC_INPUT": "1"
+    "DEVRECALL_DEBUG_SEMANTIC_INPUT": "1", "DEVRECALL_TEST_INVESTIGATION": "1"
 }
+        },
+        {
+            "name": "Run Extension (test generated analysis)",
+            "type": "extensionHost",
+            "request": "launch",
+            "args": [
+                "--extensionDevelopmentPath=${workspaceFolder}",
+                "${workspaceFolder}/../examples/hidden-dependency-demo"
+            ],
+            "outFiles": [
+                "${workspaceFolder}/dist/**/*.js"
+            ],
+            "env": {
+                "AI_PROVIDER": "ollama",
+                "OLLAMA_MODEL": "qwen2.5-coder:14b",
+                "DEVRECALL_TEST_INVESTIGATION": "1"
+            }
         }
     ]
 }

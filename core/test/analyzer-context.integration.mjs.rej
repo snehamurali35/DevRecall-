@@ -1,0 +1,58 @@
+@@ -95,3 +100,57 @@
+         await rm(root, {recursive: true, force: true});
+     }
+ });
++
++test("changed booleans are compared on real parser output, including in longer methods", {timeout:180000}, async () => {
++    const root = await mkdtemp(path.join(tmpdir(),"devrecall-logic-"));
++    const file = path.join(root,"Demo.java");
++    const client = new AnalyzerClient(fileURLToPath(new URL("../../analyzer/",import.meta.url)));
++    const filler = Array.from({length:12},(_,i) => `audit.step${i}(orderId, "x");`).join(" ");
++    const source = `class Demo {
++        void exits(String orderId, boolean approved) { if (!approved) { audit.denied(orderId); return; } payments.refund(orderId); }
++        void longer(String orderId, boolean approved) { ${filler} if (approved) { payments.refund(orderId); } }
++        void passes(String orderId, boolean approved) { processor.refund(orderId, approved); }
++    }`;
++    try {
++        await writeFile(file,source);
++        const factsOf = async () => {
++            const output = await client.analyze(file,root);
++            return name => semanticFacts(output.analysis.sourceFacts.methods.find(m => m.methodName === name));
++        };
++        const before = await factsOf();
++        assert.ok(before("exits").includes("Reach condition: payments.refund · `approved`"));
++        await writeFile(file,source.replace("if (!approved)","if (approved)").replace("if (approved) { payments","if (!approved) { payments")
++            .replace("refund(orderId, approved)","refund(orderId, true)"));
++        const after = await factsOf();
++        for (const name of ["exits","longer"]) {
++            const { logic } = compareFacts(before(name),after(name),"payments.refund requires approval");
++            const pair = logic.reach.find(item => item.call === "payments.refund");
++            assert.equal(compareExpr(pair.before,pair.after).outcome,"changed",name);
++        }
++        const passed = compareFacts(before("passes"),after("passes"),"processor.refund requires approval");
++        assert.ok(passed.delta.some(f => f.text === "Boolean value introduced: argument 2 of processor.refund: true"));
++    } finally { await rm(root,{recursive:true,force:true}); }
++});
++
++test("generated analysis runs over real project facts and the stored baseline survives Java", {timeout:180000}, async () => {
++    const root = fileURLToPath(new URL("../../examples/generated-analysis-demo/",import.meta.url));
++    const file = path.join(root,"OrderService.java");
++    const client = new AnalyzerClient(fileURLToPath(new URL("../../analyzer/",import.meta.url)));
++    const output = await client.analyze(file,root);
++    const memory = await new DecisionStore(root).load();
++    assert.deepEqual(output.memory.decisions[0].semanticBaseline.semanticShape,memory.decisions[0].semanticBaseline.semanticShape);
++    const index = new DependencyIndex(root,(await client.indexProject(root)).sources);
++    const [job] = planSemanticReviews({...output,memory},root,file).jobs;
++    const data = await analysisData(job,index,async () => true);
++    assert.ok(data.before.shape && data.after.shape);
++    assert.ok(data.methods.some(m => m.name === "findByStatus" && m.shape === null));
++    const run = await runGrounded(`function analyze(data, params) {
++        const written = v => calls(v && v.tree).filter(c => /^set/.test(c.name)).map(c => c.name.slice(3));
++        const dropped = written(data.before).filter(n => !written(data.after).includes(n));
++        const findings = data.methods.flatMap(m => calls(m.tree).filter(c => dropped.some(n => c.name === params.prefix + n))
++            .map(c => m.owner + "#" + m.name + ": " + code(c.node)));
++        return {answer: "No longer written: " + dropped.join(), findings};
++    }`,data,{prefix:"findBy"});
++    assert.deepEqual(run,{kind:"found",result:{answer:"No longer written: Status",
++        findings:["demo.RefundJob#enqueuePending: orders.findByStatus(cancelled)"]}});
++});

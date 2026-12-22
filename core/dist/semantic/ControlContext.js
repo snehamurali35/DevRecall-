@@ -4,7 +4,7 @@ const MAX_FACTS = 12;
 const MAX_TEXT = 160;
 export const CONTEXT_COMPLETE = "Call context coverage: complete bounded lexical shape";
 export const CONTEXT_PARTIAL = "Call context coverage: incomplete; do not infer missing context";
-function parseShape(lines) {
+export function parseShape(lines) {
     const root = { name: "root", children: [], index: 0 };
     const stack = [root];
     for (const line of lines) {
@@ -24,10 +24,10 @@ function parseShape(lines) {
     }
     return root.children.length === 1 && root.children[0].name === "BlockStmt" ? root : undefined;
 }
-function simpleName(node) {
+export function simpleName(node) {
     return node?.children.find(c => c.name === "SimpleName")?.detail;
 }
-function render(node) {
+export function render(node) {
     if (!node)
         return "?";
     switch (node.name) {
@@ -48,7 +48,7 @@ function render(node) {
     }
 }
 /** Mirrors the Java extractor: only name or explicit `this.` scopes are retained. */
-function callLabel(call) {
+export function callLabel(call) {
     const method = call.children.find(c => c.name === "SimpleName")?.detail ?? "?";
     const scope = call.children[0];
     if (scope?.name === "NameExpr")

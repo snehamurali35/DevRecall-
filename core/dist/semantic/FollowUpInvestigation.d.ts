@@ -1,0 +1,86 @@
+import type { AIProvider } from "../ai/AIProvider.js";
+import type { DependencyIndex } from "../dependencies/DependencyIndex.js";
+import type { SemanticEvidence, SemanticReviewJob } from "./SemanticEvidence.js";
+import { type AnalysisToolbox } from "./AnalysisToolbox.js";
+/**
+ * Second look before a review that found no conflict is accepted.
+ *
+ * The model receives the facts and the delta and says whether they are enough to tell if the
+ * change broke the remembered requirement. If not, it asks new questions and supplies what is
+ * needed to answer them: a before/after scenario, a lookup of linked methods, an approved analysis
+ * from the toolbox, or a new analysis function it writes itself. Written functions only ever run in
+ * AnalysisSandbox, over analyzer facts.
+ */
+export interface FollowUpOptions {
+    /** Enables caller/callee checks. Without it only before/after scenarios are available. */
+    index?: DependencyIndex;
+    /** Linked files must be verified current before their facts are used. */
+    isFresh?: (file: string) => Promise<boolean>;
+    /** Cheap check that a file still matches the index, for project-wide analyses. Defaults to isFresh. */
+    isCurrent?: (file: string) => Promise<boolean>;
+    /** Records missing capabilities and supplies approved analyses. */
+    toolbox?: AnalysisToolbox;
+    onStep?: (step: FollowUpStep) => void;
+    /**
+     * Test aid: always run the follow-up, even after a first-pass conflict, and make the first
+     * round write code. It shows what the model does when it has to; it says nothing about how
+     * often it would ask by itself.
+     */
+    requireAnalysis?: boolean;
+}
+export type FollowUpCheck = {
+    kind: "scenario";
+    call: string;
+    assume: Record<string, boolean>;
+} | {
+    kind: "callers" | "callees";
+} | {
+    kind: "tool" | "code";
+    name: string;
+    params: Record<string, string>;
+    code: string;
+};
+export interface FollowUpStep {
+    origin: "built-in" | "model";
+    question: string;
+    check?: FollowUpCheck;
+    outcome: string;
+}
+export interface FollowUpFindings {
+    steps: FollowUpStep[];
+    /** Evidence to add to the review; "probe" facts already describe both versions. */
+    evidence: SemanticEvidence[];
+    /** Probe IDs whose result differs between the recorded and current version. */
+    changedIds: Set<string>;
+    /** What the model said it still lacked after its last round; undefined once it had enough. */
+    missing?: string;
+    /** False when the model could not be asked, so its silence means nothing. */
+    asked: boolean;
+    /** Changes touching the remembered intent. While any exist, "no conflict" cannot be concluded. */
+    unresolved: string[];
+}
+/** True when a condition, guard or boolean value differs from the recorded version. */
+export declare function conditionChanged(job: SemanticReviewJob): boolean;
+/**
+ * A requirement confirmed as "use optimistic locking" often mentions the property being protected,
+ * so shared words make any change to that property look relevant. It is about how writes are
+ * coordinated: a change with no trace of that on either side cannot show it was broken.
+ */
+export declare function outsideLockingConcern(job: SemanticReviewJob): boolean;
+/** True when a computed difference mentions what the requirement is about. */
+export declare function deltaTouchesIntent(job: SemanticReviewJob): boolean;
+export declare class FollowUpInvestigator {
+    private readonly provider;
+    private readonly options;
+    constructor(provider: AIProvider, options?: FollowUpOptions);
+    investigate(job: SemanticReviewJob): Promise<FollowUpFindings>;
+    /** Always asked, whatever the model does: did the change alter when an affected call is reached? */
+    private builtInChecks;
+    private describeComparison;
+    private modelQuestions;
+    /** Progress that is not a question, for the log only. */
+    private trace;
+    private analysis;
+    private remember;
+    private prompt;
+}

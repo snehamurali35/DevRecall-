@@ -1,5 +1,6 @@
 import { BUSINESS_COMPLETE, dataKeyFromFact } from "./BusinessFacts.js";
 import { CONTEXT_COMPLETE } from "./ControlContext.js";
+import { compareLogic, isLogicFact, withLogicFacts } from "./LogicModel.js";
 /** Intent-relevant operation names: whole dotted identifiers only. */
 export function intentOperations(intent) {
     return [...new Set(intent.match(/[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+/g) ?? [])];
@@ -114,10 +115,15 @@ export function toDeltaEvidence(texts) {
 }
 /** Shared by direct and cross-file reviews. Older and incomplete snapshots
  * never treat newly available context or missing context as a code change. */
-export function compareFacts(baseline, current, intent) {
+export function compareFacts(recorded, current, intent) {
+    const baseline = withLogicFacts(recorded);
+    const logic = compareLogic(baseline, current);
     const comparableContext = baseline.includes(CONTEXT_COMPLETE) && current.includes(CONTEXT_COMPLETE);
     const comparableBusiness = baseline.includes(BUSINESS_COMPLETE) && current.includes(BUSINESS_COMPLETE);
     const comparable = (text) => {
+        // Logic facts are compared by meaning below, not as added/removed text.
+        if (isLogicFact(text) || text.startsWith("Boolean logic coverage"))
+            return false;
         if (text.startsWith("Business fact coverage:"))
             return false;
         if (/^(Business:|Data access:)/.test(text))
@@ -129,6 +135,8 @@ export function compareFacts(baseline, current, intent) {
     };
     const added = current.filter(text => !baseline.includes(text) && comparable(text));
     const removed = baseline.filter(text => !current.includes(text) && comparable(text));
-    const delta = toDeltaEvidence(deltaFacts(baseline, current, intent));
-    return { added, removed, delta, hasVisibleChange: added.length > 0 || removed.length > 0 || delta.length > 0 };
+    const delta = toDeltaEvidence([...deltaFacts(baseline, current, intent),
+        ...(logic?.values ?? []).map(change => change.text).filter(text => text.length <= 240).slice(0, 4)]);
+    return { added, removed, delta, logic, hasVisibleChange: added.length > 0 || removed.length > 0 || delta.length > 0 ||
+            Boolean(logic?.reach.some(pair => pair.textChanged)) };
 }

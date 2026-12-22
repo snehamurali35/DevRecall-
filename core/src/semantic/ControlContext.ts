@@ -3,7 +3,7 @@
  * early exits) from the analyzer's redacted `semanticShape`. This is purely
  * lexical: it says WHERE a call sits, not whether it runs.
  */
-interface ShapeNode { name: string; detail?: string; children: ShapeNode[]; parent?: ShapeNode; index: number }
+export interface ShapeNode { name: string; detail?: string; children: ShapeNode[]; parent?: ShapeNode; index: number }
 
 const LOOPS = new Set(["ForStmt", "ForEachStmt", "WhileStmt", "DoStmt"]);
 const MAX_COND = 100;
@@ -12,7 +12,7 @@ const MAX_TEXT = 160;
 export const CONTEXT_COMPLETE = "Call context coverage: complete bounded lexical shape";
 export const CONTEXT_PARTIAL = "Call context coverage: incomplete; do not infer missing context";
 
-function parseShape(lines: string[]): ShapeNode | undefined {
+export function parseShape(lines: string[]): ShapeNode | undefined {
     const root: ShapeNode = { name: "root", children: [], index: 0 };
     const stack: ShapeNode[] = [root];
     for (const line of lines) {
@@ -32,11 +32,11 @@ function parseShape(lines: string[]): ShapeNode | undefined {
     return root.children.length === 1 && root.children[0].name === "BlockStmt" ? root : undefined;
 }
 
-function simpleName(node?: ShapeNode): string | undefined {
+export function simpleName(node?: ShapeNode): string | undefined {
     return node?.children.find(c => c.name === "SimpleName")?.detail;
 }
 
-function render(node: ShapeNode | undefined): string {
+export function render(node: ShapeNode | undefined): string {
     if (!node) return "?";
     switch (node.name) {
         case "NameExpr": return simpleName(node) ?? "?";
@@ -57,7 +57,7 @@ function render(node: ShapeNode | undefined): string {
 }
 
 /** Mirrors the Java extractor: only name or explicit `this.` scopes are retained. */
-function callLabel(call: ShapeNode): string {
+export function callLabel(call: ShapeNode): string {
     const method = call.children.find(c => c.name === "SimpleName")?.detail ?? "?";
     const scope = call.children[0];
     if (scope?.name === "NameExpr") return (simpleName(scope) ?? "?") + "." + method;

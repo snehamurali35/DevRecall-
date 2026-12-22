@@ -274,7 +274,8 @@ test("valid insufficient-evidence response is not retried",async()=>{
         return {results:[row(j,"J1",{status:"insufficient-evidence",confidence:"low",evidenceIds:[]})]};
     }});
     const [result]=await collect(reviewer.reviewWithRecovery([j]));
-    assert.equal(calls,1);
+    // The review itself plus one request for follow-up questions; the review is not repeated.
+    assert.equal(calls,2);
     assert.equal(result.result.status,"UNKNOWN");
 });
 test("stale job is not retried",async()=>{

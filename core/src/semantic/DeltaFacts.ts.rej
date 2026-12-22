@@ -1,0 +1,23 @@
+@@ -95,12 +96,17 @@
+ 
+ /** Shared by direct and cross-file reviews. Older and incomplete snapshots
+  * never treat newly available context or missing context as a code change. */
+-export function compareFacts(baseline: string[], current: string[], intent: string) {
++export function compareFacts(recorded: string[], current: string[], intent: string) {
++    const baseline = withLogicFacts(recorded);
++    const logic = compareLogic(baseline,current);
+     const comparableContext = baseline.includes(CONTEXT_COMPLETE) && current.includes(CONTEXT_COMPLETE);
+-    const comparable = (text: string) => !text.startsWith("Call context") ||
+-        (comparableContext && text.startsWith("Call context: "));
++    // Logic facts are compared by meaning below, not as added/removed text.
++    const comparable = (text: string) => !isLogicFact(text) && !text.startsWith("Boolean logic coverage") &&
++        (!text.startsWith("Call context") || (comparableContext && text.startsWith("Call context: ")));
+     const added = current.filter(text => !baseline.includes(text) && comparable(text));
+     const removed = baseline.filter(text => !current.includes(text) && comparable(text));
+-    const delta = toDeltaEvidence(deltaFacts(baseline,current,intent));
+-    return {added,removed,delta,hasVisibleChange: added.length > 0 || removed.length > 0 || delta.length > 0};
++    const delta = toDeltaEvidence([...deltaFacts(baseline,current,intent),
++        ...(logic?.values ?? []).map(change => change.text).filter(text => text.length <= 240).slice(0,4)]);
++    return {added,removed,delta,logic,hasVisibleChange: added.length > 0 || removed.length > 0 || delta.length > 0 ||
++        Boolean(logic?.reach.some(pair => pair.textChanged))};
+ }

@@ -4,6 +4,7 @@ import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvid
 import { controlContextFacts } from "./ControlContext.js";
 import { businessFacts, dataFacts } from "./BusinessFacts.js";
 import { compareFacts } from "./DeltaFacts.js";
+import { logicFacts, storedShape } from "./LogicModel.js";
 function hash(value) {
     return "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -21,6 +22,7 @@ export function semanticFacts(method) {
         ...[...counts].slice(0, 12).map(([call, count]) => "Call occurrences: " + call + " = " + count),
         "Total observed call occurrences: " + method.calls.length,
         ...controlContextFacts(method.semanticShape, method.semanticShapeComplete, method.calls),
+        ...logicFacts(method.semanticShape, method.semanticShapeComplete),
         ...(method.statementKinds ?? []).slice(0, 12).map((kind, i) => "Statement " + (i + 1) + ": " + kind),
         ...(method.modifiers ?? []).slice(0, 5).map(value => "Modifier: " + value),
         ...((method.semanticShape ?? []).slice(0, 42).map((value, i) => "Syntax " + (i + 1) + ": " + value)),
@@ -53,7 +55,14 @@ export function captureSemanticBaseline(analysis, file, symbol) {
     const methods = facts.methods.filter(method => method.symbol === symbol && method.hasBody === true);
     if (methods.length !== 1)
         return undefined;
-    return { methodFingerprint: methodFingerprint(methods[0]), facts: semanticFacts(methods[0]) };
+    return { methodFingerprint: methodFingerprint(methods[0]), facts: semanticFacts(methods[0]), ...wholeShape(methods[0]) };
+}
+export const wholeShape = (method) => method.semanticShapeComplete && method.semanticShape?.length ? { semanticShape: method.semanticShape } : {};
+export function methodVersions(baseline, method, current) {
+    return {
+        ...(Array.isArray(baseline?.facts) ? { before: { facts: baseline.facts, shape: baseline.semanticShape ?? storedShape(baseline.facts) } } : {}),
+        after: { facts: current, calls: method.calls, shape: wholeShape(method).semanticShape }
+    };
 }
 export function semanticDecisionKey(decision) {
     // Include the actual confirmed intent; a revised decision must invalidate cache.
@@ -93,12 +102,14 @@ export function planSemanticReviews(output, root, sourceFile) {
         const evidence = current.map((text, i) => ({ id: "C" + (i + 1), kind: "current", text }));
         const baseline = d.semanticBaseline?.facts;
         let hasVisibleChange = true;
+        let logic;
         if (Array.isArray(baseline)) {
             const changes = compareFacts(baseline, current, d.requirement ?? d.reason);
             evidence.push(...changes.added.slice(0, 18).map((text, i) => ({ id: "A" + (i + 1), kind: "added", text })));
             evidence.push(...changes.removed.slice(0, 18).map((text, i) => ({ id: "R" + (i + 1), kind: "removed", text })));
             evidence.push(...changes.delta);
             hasVisibleChange = changes.hasVisibleChange;
+            logic = changes.logic;
         }
         else {
             // An old discovery stored citations, not a complete before snapshot.
@@ -107,7 +118,8 @@ export function planSemanticReviews(output, root, sourceFile) {
                 .slice(0, 10).map((text, i) => ({ id: "B" + (i + 1), kind: "original-citation", text })));
         }
         plan.jobs.push({ decision: d, key, snapshotKey, baselineKind: Array.isArray(baseline)
-                ? "recorded-method-facts" : "legacy-citations-only", evidence, hasVisibleChange });
+                ? "recorded-method-facts" : "legacy-citations-only", evidence, hasVisibleChange,
+            versions: methodVersions(d.semanticBaseline, method, current), ...(logic ? { logic } : {}) });
     }
     return plan;
 }

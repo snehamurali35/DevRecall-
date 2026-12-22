@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "needs": [
+    {
+      "id": "NEED-0323641d-fcbd-4e9f-82c7-92cd308529d7",
+      "need": "whether a value written by one method is used by another",
+      "questions": [
+        "Is there any new method that might handle the 'active' status check?"
+      ],
+      "decisionIds": [
+        "DEC-dee728db-8502-465c-a4b5-24fd40a1a447"
+      ],
+      "count": 1,
+      "snapshots": [
+        "sha256:306630b9914f69e43c407f9bff75b7001b3fe172ad75c0fcf05a888fdface8e2"
+      ],
+      "lastOutcome": "Analysis failed: ReferenceError: 'name' is not defined"
+    },
+    {
+      "id": "NEED-cd6a9f92-cb74-4fc6-955c-863821510f68",
+      "need": "Whether the change in the method's logic affects the handling of concurrent modifications to the 'active' status of the member, specifically regarding optimistic locking.",
+      "questions": [
+        "Does the change in the method's logic affect the handling of concurrent modifications to the 'active' status of the member?",
+        "Is there any new method that might handle the 'active' status check?"
+      ],
+      "decisionIds": [
+        "DEC-dee728db-8502-465c-a4b5-24fd40a1a447"
+      ],
+      "count": 1,
+      "snapshots": [
+        "sha256:306630b9914f69e43c407f9bff75b7001b3fe172ad75c0fcf05a888fdface8e2"
+      ],
+      "lastOutcome": "Analysis failed: ReferenceError: 'name' is not defined"
+    }
+  ]
+}

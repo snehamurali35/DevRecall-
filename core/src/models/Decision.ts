@@ -25,6 +25,8 @@ export type DecisionStatus =
 export interface SemanticBaseline {
     methodFingerprint: string;
     facts: string[];
+    /** Whole redacted syntax of the method, when the analyzer could represent it. */
+    semanticShape?: string[] | null;
 }
 
 export interface DecisionDependency extends SemanticBaseline {

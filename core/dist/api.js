@@ -10,6 +10,8 @@ export { DiscoveryService } from "./discovery/DiscoveryService.js";
 export { ReviewService } from "./discovery/ReviewService.js";
 export { discoveryEligible, isQuestionCurrent, isQuestionReviewed, reviewSignature, summarizeDiscoveryFeedback } from "./discovery/DiscoveryEvidence.js";
 export { SemanticReviewService, partitionSemanticReviews } from "./semantic/SemanticReviewService.js";
+export { setAnalysisWorker } from "./semantic/AnalysisSandbox.js";
+export { AnalysisToolbox, TOOLBOX_FILE, codeHash } from "./semantic/AnalysisToolbox.js";
 export { planSemanticReviews, semanticDecisionKey } from "./semantic/SemanticEvidence.js";
 export { fileFingerprint } from "./analyzer/AnalyzerClient.js";
 export { DependencyIndex, eligibleDecision } from "./dependencies/DependencyIndex.js";

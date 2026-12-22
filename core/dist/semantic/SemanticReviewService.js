@@ -1,18 +1,22 @@
 import { intentOperations, mentionsOperation } from "./DeltaFacts.js";
 import { checklistFor, classifyIntent } from "./InvariantHints.js";
+import { FollowUpInvestigator, conditionChanged, deltaTouchesIntent, outsideLockingConcern } from "./FollowUpInvestigation.js";
 const MAX_RESULT_TEXT = 300;
 const MAX_BATCH_ITEMS = 2;
 const SOFT_INPUT_CHARACTERS = 9000;
-function responseSchema(reviewIds, decisionIds, evidenceIds) {
+function responseSchema(reviewIds, decisionIds, evidenceIds, secondLook = false) {
     return {
         type: "object", additionalProperties: false, required: ["results"],
         properties: { results: {
                 type: "array", minItems: reviewIds.length, maxItems: reviewIds.length,
                 items: {
                     type: "object", additionalProperties: false,
-                    required: ["reviewId", "decisionId", "status", "confidence", "evidenceIds", "explanation", "consequence"],
+                    required: ["reviewId", "decisionId", ...(secondLook ? ["requirementTopic", "changeAffectsTopic"] : []), "status", "confidence", "evidenceIds", "explanation", "consequence"],
                     properties: {
                         reviewId: { enum: reviewIds }, decisionId: { enum: [...new Set(decisionIds)] },
+                        // Answered before the verdict, so a real change is not mistaken for a relevant one.
+                        ...(secondLook ? { requirementTopic: { type: "string", minLength: 1, maxLength: 120 },
+                            changeAffectsTopic: { enum: ["yes", "no", "unclear"] } } : {}),
                         status: { enum: ["potential-conflict", "no-conflict-observed", "insufficient-evidence"] },
                         confidence: { enum: ["high", "medium", "low"] },
                         evidenceIds: { type: "array", maxItems: 3, items: evidenceIds.length ? { enum: evidenceIds } : { type: "string" } },
@@ -80,10 +84,13 @@ function compactInput(job, reviewId, isolated = false) {
         .filter(item => item.score > 0)
         .sort((a, b) => b.score - a.score || Number(b.fact.kind === "delta") - Number(a.fact.kind === "delta") || a.i - b.i)
         .map(item => item.fact);
-    const focused = [...new Map([...counted, ...ranked].map(fact => [fact.id, fact])).values()].slice(0, 5);
+    const probes = job.evidence.filter(fact => fact.kind === "probe" || fact.kind === "analysis");
+    const focused = [...new Map([...probes, ...counted, ...ranked].map(fact => [fact.id, fact])).values()].slice(0, 5 + probes.length);
     const kinds = classifyIntent(intentText);
     const focusIds = new Set(focused.map(fact => fact.id));
-    const orderedFacts = [...focused, ...job.evidence.filter(fact => !focusIds.has(fact.id))];
+    // Unconditional calls matter for local comparison but only cost the model context.
+    const orderedFacts = [...focused, ...job.evidence.filter(fact => !focusIds.has(fact.id) &&
+            !/(?:^| · )Reach condition: .+ · true$/.test(fact.text))];
     return {
         reviewId,
         decisionId: job.decision.id,
@@ -128,7 +135,7 @@ function unknown(job, explanation) {
     return { decisionId: job.decision.id, category: job.decision.category, baselineKind: job.baselineKind,
         status: "UNKNOWN", explanation, evidence: [] };
 }
-function validateRow(job, reviewId, row, isolated = false) {
+function validateRow(job, reviewId, row, isolated = false, findings) {
     const failure = (message) => ({ job, failure: message });
     if (row.decisionId !== job.decision.id)
         return failure("Model returned the wrong decision ID.");
@@ -173,12 +180,17 @@ function validateRow(job, reviewId, row, isolated = false) {
     }
     if (row.status !== "potential-conflict")
         return failure("Unknown review status.");
+    if (findings && row.changeAffectsTopic === "no") {
+        return { job, result: unknown(job, "Behavior changed, but the review found the change does not concern this requirement.") };
+    }
     if (row.confidence !== "high") {
         return { job, result: unknown(job, "No high-confidence historical conflict was established.") };
     }
-    if (!evidence.some(fact => fact.kind === "current") ||
+    // An executed scenario that differs already states both the recorded and the current behavior.
+    const citesChangedProbe = evidence.some(fact => findings?.changedIds.has(fact.id));
+    if (!citesChangedProbe && (!evidence.some(fact => fact.kind === "current") ||
         (job.baselineKind === "recorded-method-facts" &&
-            !evidence.some(fact => fact.kind === "added" || fact.kind === "removed" || fact.kind === "delta"))) {
+            !evidence.some(fact => fact.kind === "added" || fact.kind === "removed" || fact.kind === "delta")))) {
         return failure("Conflict did not cite the required current and changed evidence.");
     }
     // When an explicitly named operation appears in the selected evidence,
@@ -194,8 +206,10 @@ function validateRow(job, reviewId, row, isolated = false) {
 /** Advisory review only. This service cannot execute checks or change memory. */
 export class SemanticReviewService {
     provider;
-    constructor(provider) {
+    followUp;
+    constructor(provider, followUp = {}) {
         this.provider = provider;
+        this.followUp = followUp;
     }
     // Single-review callers use the same results-array protocol.
     async review(job) {
@@ -225,7 +239,7 @@ export class SemanticReviewService {
         }
         for (const outcome of first) {
             if (outcome.result)
-                yield outcome;
+                yield await this.settle(outcome, canReview);
         }
         for (const outcome of first) {
             if (outcome.result)
@@ -236,25 +250,105 @@ export class SemanticReviewService {
                 continue;
             }
             onRetry(job, outcome.failure ?? "Invalid batch response.");
+            let settled;
             try {
                 const [retry] = await this.runReviews([job], true);
-                yield retry;
+                settled = retry;
             }
             catch (error) {
                 yield { job, failure: "Isolated retry failed: " + (error instanceof Error ? error.message : String(error)) };
+                continue;
             }
+            yield await this.settle(settled, canReview);
         }
     }
-    async runReviews(jobs, isolated) {
+    /**
+     * Anything short of a reported conflict is provisional. The model says whether the facts and
+     * delta were enough; if not, its questions are answered and the review runs once more. "No
+     * conflict" survives only if no changed condition tied to the requirement is left unexplained
+     * and no information the model asked for is still missing.
+     */
+    async settle(outcome, canReview) {
+        const { job, result } = outcome;
+        if (!result || !job.hasVisibleChange || job.outsideScope)
+            return outcome;
+        this.trace(`First review of ${job.decision.id}: ${result.status}.` + (result.status !== "POTENTIAL_CONFLICT" ? ""
+            : this.followUp.requireAnalysis ? " Test mode: investigating anyway." : " Reported directly; no follow-up is needed."));
+        if (result.status === "POTENTIAL_CONFLICT" && !this.followUp.requireAnalysis)
+            return outcome;
+        const outside = result.status !== "POTENTIAL_CONFLICT" && outsideLockingConcern(job);
+        if (outside)
+            this.trace("The requirement is about locking or concurrency and this change touches neither; the first review stands.");
+        if (outside && !this.followUp.requireAnalysis)
+            return outcome;
+        if (!await canReview(job))
+            return { job, failure: "Review superseded before follow-up questions." };
+        const findings = await new FollowUpInvestigator(this.provider, this.followUp).investigate(job);
+        const followUp = findings.steps;
+        if (outside)
+            return { job, result: { ...result, followUp } };
+        // Only test mode gets here with a conflict. It must never hide the finding, but may explain it better.
+        if (result.status === "POTENTIAL_CONFLICT" && !findings.evidence.length)
+            return { job, result: { ...result, followUp } };
+        // Nothing boolean changed and there is nothing new to weigh: the first review stands,
+        // unless the model asked for information it never received.
+        if (!conditionChanged(job) && !findings.evidence.length) {
+            return result.status === "NO_CONFLICT_OBSERVED" && findings.missing
+                ? this.missingInformation(job, findings) : { job, result: { ...result, ...(followUp.length ? { followUp } : {}) } };
+        }
+        const enriched = { ...job, evidence: [...job.evidence, ...findings.evidence] };
+        let verdict;
+        try {
+            [verdict] = await this.runReviews([enriched], true, findings);
+        }
+        catch (error) {
+            verdict = { job: enriched, failure: error instanceof Error ? error.message : String(error) };
+        }
+        const second = verdict.result;
+        this.trace("Second review, with the answers: " + (second ? second.status + ". " + second.explanation : "failed. " + verdict.failure));
+        if (second?.status === "POTENTIAL_CONFLICT")
+            return { job, result: { ...second, followUp } };
+        if (findings.unresolved.length) {
+            const evidence = enriched.evidence.filter(fact => fact.kind === "probe" || fact.kind === "delta").slice(0, 6);
+            return { job, result: { ...unknown(job, findings.unresolved.slice(0, 2).join(". ") +
+                        ". DevRecall could not rule out a conflict with the remembered requirement."),
+                    evidence, followUp, needsReview: true } };
+        }
+        if (!second) {
+            return result.status === "UNKNOWN" ? { job, result: { ...result, followUp } }
+                : { job, failure: "Follow-up review failed: " + (verdict.failure ?? "no result") };
+        }
+        if (second.status === "NO_CONFLICT_OBSERVED" && findings.changedIds.size &&
+            !second.evidence.some(fact => findings.changedIds.has(fact.id))) {
+            return { job, result: { ...unknown(job, "The follow-up review did not account for a changed condition."), followUp } };
+        }
+        // The model asked for more and no check produced anything.
+        if (second.status === "NO_CONFLICT_OBSERVED" && findings.missing && !findings.evidence.length) {
+            return this.missingInformation(job, findings);
+        }
+        return { job, result: { ...second, followUp } };
+    }
+    trace(outcome) {
+        try {
+            this.followUp.onStep?.({ origin: "built-in", question: "(status)", outcome });
+        }
+        catch { /* logging only */ }
+    }
+    missingInformation(job, findings) {
+        return { job, result: { ...unknown(job, "The change could not be fully checked. Missing information: " + findings.missing),
+                evidence: job.evidence.filter(fact => fact.kind === "delta").slice(0, 6), followUp: findings.steps,
+                ...(deltaTouchesIntent(job) ? { needsReview: true } : {}) } };
+    }
+    async runReviews(jobs, isolated, findings) {
         if (isolated && jobs.length !== 1)
             throw new Error("An isolated retry requires one review.");
         if (jobs.length > MAX_BATCH_ITEMS)
             throw new Error("Partition historical reviews into small batches first.");
         const requests = jobs.map((job, i) => ({ job, reviewId: "J" + (i + 1) }))
-            .filter(item => item.job.hasVisibleChange);
+            .filter(item => item.job.hasVisibleChange && !item.job.outsideScope);
         const outcomes = new Map();
-        for (const job of jobs.filter(item => !item.hasVisibleChange)) {
-            outcomes.set(job, { job, result: unknown(job, "The fingerprint changed, but the bounded evidence shows no concrete difference.") });
+        for (const job of jobs.filter(item => !item.hasVisibleChange || item.outsideScope)) {
+            outcomes.set(job, { job, result: unknown(job, job.outsideScope ?? "The fingerprint changed, but the bounded evidence shows no concrete difference.") });
         }
         if (requests.length === 0)
             return jobs.map(job => outcomes.get(job));
@@ -262,6 +356,11 @@ export class SemanticReviewService {
         const citationRule = isolated
             ? "This isolated retry contains exactly one review. Cite the exact short fact IDs as supplied (for example C1 or R2 if present); never add a review prefix."
             : "Each fact ID starts with its reviewId. Cite the exact full ID, including its prefix.";
+        const followUpRule = findings ? `
+This is a second look: these follow-up questions were asked and their checks were executed. P = executed check comparing the recorded and current versions; Q = facts about linked methods; G = result of an analysis function run over the project's code facts. An unreviewed G function may contain mistakes: weigh it with the other facts, and cite C and D facts as well.
+First fill requirementTopic: what the developer decided, in a few words (in "question — answer" the answer is the decision). Then changeAffectsTopic: does the changed behavior bear on THAT decision? A shared property or method name alone is not enough; for example, a changed access condition does not affect a decision about locking. If no, do not choose potential-conflict.
+A P fact marked "(behavior changed)" is a real difference in when a call is reached. If that difference lets the requirement be broken, choose potential-conflict and cite that P fact. Choose no-conflict-observed only if the requirement still holds in that case, and cite the P fact that shows it.
+FOLLOW-UP: ${JSON.stringify(findings.steps.map(({ question, outcome }) => ({ question, answer: outcome.slice(0, 500) })))}` : "";
         const prompt = `Review ALL supplied developer-confirmed engineering and business requirements against their changed Java facts.
 Find concrete contradictions in any relevant category: state, concurrency, data integrity, reliability, security, API contracts, resources, workflows, ownership, calculations, or other supplied intents.
 Keep categories open-ended. Do not invent requirements or discover unrelated new issues.
@@ -283,14 +382,14 @@ Return ONE compact JSON object: exactly one row per supplied review, even when d
 Use exact reviewId, decisionId and fact IDs. At most 3 evidence IDs and one short sentence per text field (max 300 characters).
 Allowed statuses: potential-conflict | no-conflict-observed | insufficient-evidence. Confidence: high | medium | low.
 No Markdown, repeated results or extra fields. No-conflict-observed does not establish correctness.
-The JSON object has a results array. Each result contains reviewId, decisionId, status, confidence, evidenceIds, explanation, consequence. Populate these from the supplied review only.
+The JSON object has a results array. Each result contains reviewId, decisionId, status, confidence, evidenceIds, explanation, consequence. Populate these from the supplied review only.${followUpRule}
 
 INPUT:
 ${JSON.stringify(input)}`;
         if (process.env.DEVRECALL_DEBUG_SEMANTIC_INPUT === "1") {
             console.log("DevRecall: Historical semantic input", JSON.stringify(input, null, 2));
         }
-        const raw = await this.provider.generate(prompt, responseSchema(requests.map(item => item.reviewId), requests.map(item => item.job.decision.id), requests.flatMap(({ job, reviewId }) => job.evidence.map(fact => isolated ? fact.id : reviewId + "." + fact.id))));
+        const raw = await this.provider.generate(prompt, responseSchema(requests.map(item => item.reviewId), requests.map(item => item.job.decision.id), requests.flatMap(({ job, reviewId }) => job.evidence.map(fact => isolated ? fact.id : reviewId + "." + fact.id)), Boolean(findings)));
         const rows = raw && typeof raw === "object" && !Array.isArray(raw)
             ? raw.results : undefined;
         if (!Array.isArray(rows)) {
@@ -306,7 +405,7 @@ ${JSON.stringify(input)}`;
                 const matches = rows.filter(row => row && typeof row === "object" && row.reviewId === reviewId);
                 outcomes.set(job, malformed
                     ? { job, failure: "Unexpected or malformed review ID in batch." }
-                    : matches.length === 1 ? validateRow(job, reviewId, matches[0], isolated)
+                    : matches.length === 1 ? validateRow(job, reviewId, matches[0], isolated, findings)
                         : { job, failure: matches.length ? "Duplicate review result." : "Missing review result." });
             }
         }

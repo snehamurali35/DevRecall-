@@ -75,7 +75,7 @@ export class HistoricalDiagnostics implements vscode.Disposable {
         location: HistoricalLocation, anchor: HistoricalLocation | undefined,
         stillCurrent: () => Promise<boolean>
     ): Promise<boolean> {
-        if (this.disposed || result.status !== "POTENTIAL_CONFLICT") return false;
+        if (this.disposed || (result.status !== "POTENTIAL_CONFLICT" && !result.needsReview)) return false;
         const uri = vscode.Uri.file(location.file);
         let document: vscode.TextDocument;
         try {
@@ -94,10 +94,12 @@ export class HistoricalDiagnostics implements vscode.Disposable {
         const range = new vscode.Range(lineIndex,line.firstNonWhitespaceCharacterIndex,lineIndex,line.text.length);
         const requirement = job.decision.requirement ?? job.decision.reason;
         const detail = [
-            "Potential historical conflict — AI assessment (not a verified violation).",
+            result.status === "POTENTIAL_CONFLICT"
+                ? "Potential historical conflict — AI assessment (not a verified violation)."
+                : "A condition behind a remembered requirement changed. A conflict could not be ruled out.",
             result.explanation,
             "Remembered requirement: " + requirement,
-            "Possible consequence: " + (result.consequence ?? "Unknown")
+            "Possible consequence: " + (result.consequence ?? job.decision.consequence)
         ].join("\n");
         const diagnostic = new vscode.Diagnostic(range,detail,vscode.DiagnosticSeverity.Warning);
         diagnostic.source = "DevRecall (AI)";

@@ -3,7 +3,7 @@ import type { SourceFacts, MethodFacts, MethodLinks } from "../models/Analysis.j
 import type { Decision, DecisionDependency } from "../models/Decision.js";
 import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvidence.js";
 import { dataKeysOf, validDataKey } from "../semantic/BusinessFacts.js";
-import { semanticFacts, dataSemanticFacts } from "../semantic/SemanticEvidence.js";
+import { semanticFacts, dataSemanticFacts, wholeShape } from "../semantic/SemanticEvidence.js";
 
 export type MethodEntry = { file: string; method: MethodFacts; links: MethodLinks };
 export type FunctionReference = {
@@ -113,6 +113,10 @@ export class DependencyIndex {
     method(file: string, symbol: string): MethodEntry | undefined {
         const relative = this.relative(file);
         return relative ? this.methods.get(methodKey(relative,symbol)) : undefined;
+    }
+
+    allMethods(): MethodEntry[] {
+        return [...this.methods.values()];
     }
 
     contentFingerprint(file: string): string | null | undefined {
@@ -236,7 +240,7 @@ export class DependencyIndex {
         return this.dataTargets(decision).slice(0,MAX_TARGETS).map(t=>({
             file:t.file,symbol:t.method.symbol,relationship:t.relationship,
             methodFingerprint:methodFingerprint(t.method),
-            facts:[...new Set((decision.dataKeys ?? []).flatMap(key=>dataSemanticFacts(t.method,key)))]
+            facts:[...new Set((decision.dataKeys ?? []).flatMap(key=>dataSemanticFacts(t.method,key)))],...wholeShape(t.method)
         }));
     }
 
@@ -272,7 +276,7 @@ export class DependencyIndex {
     capture(file: string, symbol: string): DecisionDependency[] {
         return this.targets(file,symbol).map(t => ({
             file:t.file,symbol:t.method.symbol,relationship:t.relationship,
-            methodFingerprint:methodFingerprint(t.method),facts:semanticFacts(t.method)
+            methodFingerprint:methodFingerprint(t.method),facts:semanticFacts(t.method),...wholeShape(t.method)
         }));
     }
 

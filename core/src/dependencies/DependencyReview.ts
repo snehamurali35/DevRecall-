@@ -2,11 +2,12 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import type { AnalyzerOutput } from "../models/Analysis.js";
 import { methodFingerprint } from "../discovery/DiscoveryEvidence.js";
-import { semanticDecisionKey, semanticFacts, referenceSemanticFacts, dataSemanticFacts, type SemanticEvidence, type SemanticReviewPlan } from "../semantic/SemanticEvidence.js";
+import { methodVersions, semanticDecisionKey, semanticFacts, referenceSemanticFacts, dataSemanticFacts, type SemanticEvidence, type SemanticReviewPlan, type SemanticReviewJob } from "../semantic/SemanticEvidence.js";
 import { compareFacts } from "../semantic/DeltaFacts.js";
+import { BUSINESS_COMPLETE } from "../semantic/BusinessFacts.js";
 import { DependencyIndex, eligibleDecision, type MethodEntry } from "./DependencyIndex.js";
 import { INVESTIGATED_PREFIX, isInvestigatedDependency } from "../discovery/Provenance.js";
-import type { DecisionDependency } from "../models/Decision.js";
+import type { Decision, DecisionDependency } from "../models/Decision.js";
 
 const hash = (value: unknown) => "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -48,6 +49,30 @@ function resolveInvestigated(index: DependencyIndex, anchor: MethodEntry, baseli
         relationship = "Investigated related method: " + entry.method.symbol;
     }
     return {...entry, relationship, contextFiles: [...new Set([anchor.file, ...(via ? [via.file] : []), entry.file])]};
+}
+
+/**
+ * "Should the method ..." is a decision about the method it was asked on. Another method that only
+ * reads the same property cannot change what that method does. Rules worded for the whole
+ * application, writers, the property's own class and anything on a call path are still reviewed.
+ */
+function outsideScope(decision: Decision, index: DependencyIndex, anchor: MethodEntry, target: MethodEntry,
+    baseline: DecisionDependency | undefined, current: string[]): string | undefined {
+    const text = decision.requirement ?? decision.reason, name = anchor.method.methodName;
+    const keys = decision.dataKeys ?? [];
+    const mentions = (word: string) => new RegExp("(^|[^\\w$])" + word.replace(/\$/g,"\\$&") + "(?![\\w$])").test(text);
+    if (!keys.length || !(/\b(?:the|this) method\b/i.test(text) || mentions(name))) return undefined;
+    if (/\b(all|any|every|each|never|always|everywhere|anywhere|across|no)\b/i.test(text) || mentions(target.method.methodName)) return undefined;
+    if (baseline && !baseline.relationship.startsWith(INVESTIGATED_PREFIX + "data:")) return undefined;
+    // Both versions must be fully extracted and must not write the property.
+    const readsOnly = (facts: string[]) => facts.includes(BUSINESS_COMPLETE) && keys.every(key =>
+        !facts.some(fact => fact.startsWith(`Data access counts: ${key} reads=`) && !fact.endsWith(" writes=0")));
+    if (!readsOnly(current) || (baseline && !readsOnly(baseline.facts))) return undefined;
+    if (keys.some(key => key.split("#")[0] === target.method.className)) return undefined;
+    const reaches = (from: MethodEntry, to: MethodEntry) => index.targets(from.file,from.method.symbol)
+        .some(t => t.file === to.file && t.method.symbol === to.method.symbol);
+    if (target.file === anchor.file || reaches(anchor,target) || reaches(target,anchor)) return undefined;
+    return `The requirement is about ${anchor.method.symbol}, which this change does not touch; ${target.method.symbol} only reads the same property.`;
 }
 
 /** Only compare methods in the changed file that the candidate graph links to a decision. */
@@ -104,15 +129,18 @@ export function planDependencyReviews(output: AnalyzerOutput, index: DependencyI
             evidence.push(...semanticFacts(anchor.method).slice(0,16).map((text,i) => ({
                 id:"K"+(i+1),kind:"context" as const,text:anchor.file+" · "+anchor.method.symbol+" · "+text
             })));
+            const outside = outsideScope(d,index,anchor,target,baseline,current);
             let hasVisibleChange = true;
+            let logic: SemanticReviewJob["logic"];
             if (baseline) {
                 const changes = compareFacts(baseline.facts,current,d.requirement ?? d.reason);
                 evidence.push(...changes.added.slice(0,18).map((text,i) => ({id:"A"+(i+1),kind:"added" as const,text})));
                 evidence.push(...changes.removed.slice(0,18).map((text,i) => ({id:"R"+(i+1),kind:"removed" as const,text})));
                 evidence.push(...changes.delta);
                 hasVisibleChange = changes.hasVisibleChange;
+                logic = changes.logic;
             }
-            plan.jobs.push({decision:d,key,snapshotKey,evidence,hasVisibleChange,
+            plan.jobs.push({decision:d,key,snapshotKey,evidence,hasVisibleChange,...(outside ? {outsideScope:outside} : {}),versions:methodVersions(baseline,target.method,current),...(logic ? {logic} : {}),
                 baselineKind:baseline ? "recorded-method-facts" : "legacy-citations-only",
                 relatedContext:{changedFile:relative,changedSymbol:symbol,anchorFile:anchor.file,
                     relationship:dataKey ? "Candidate shared data property "+dataKey+" (runtime identity unverified)" : target.relationship},

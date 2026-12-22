@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "needs": [
+    {
+      "id": "NEED-8c2b24f8-532c-468b-a811-5fdad8873f49",
+      "need": "Whether the nightly archive job depends on the value of demo.Order#phase",
+      "questions": [
+        "What does the nightly archive job expect for the phase of an order?"
+      ],
+      "decisionIds": [
+        "DEC-DEMO-ARCHIVE"
+      ],
+      "count": 1,
+      "snapshots": [
+        "sha256:4dd044a03cfe4b1be58131bb20a0b473be979f21fab9cb8d3efc61aede2dbaee"
+      ],
+      "lastOutcome": "The analysis found nothing. That does not show the behavior is absent."
+    }
+  ]
+}

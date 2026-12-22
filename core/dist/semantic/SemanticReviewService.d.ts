@@ -1,5 +1,6 @@
 import type { AIProvider } from "../ai/AIProvider.js";
 import type { SemanticEvidence, SemanticReviewJob } from "./SemanticEvidence.js";
+import { type FollowUpOptions, type FollowUpStep } from "./FollowUpInvestigation.js";
 export type SemanticReviewStatus = "POTENTIAL_CONFLICT" | "NO_CONFLICT_OBSERVED" | "UNKNOWN";
 export interface SemanticReviewResult {
     decisionId: string;
@@ -9,6 +10,10 @@ export interface SemanticReviewResult {
     consequence?: string;
     evidence: SemanticEvidence[];
     baselineKind: SemanticReviewJob["baselineKind"];
+    /** Questions asked, and checks run, before this result was accepted. */
+    followUp?: FollowUpStep[];
+    /** UNKNOWN only: a condition tied to the requirement changed and no conflict could not be ruled out. */
+    needsReview?: boolean;
 }
 /** Invalid/missing model rows are retryable failures, not completed UNKNOWN reviews. */
 export interface SemanticBatchOutcome {
@@ -22,11 +27,21 @@ export declare function partitionSemanticReviews(jobs: SemanticReviewJob[]): Sem
 /** Advisory review only. This service cannot execute checks or change memory. */
 export declare class SemanticReviewService {
     private readonly provider;
-    constructor(provider: AIProvider);
+    private readonly followUp;
+    constructor(provider: AIProvider, followUp?: FollowUpOptions);
     review(job: SemanticReviewJob): Promise<SemanticReviewResult>;
     reviewBatch(jobs: SemanticReviewJob[]): Promise<SemanticBatchOutcome[]>;
     /** Yield valid batch results immediately, then retry invalid rows individually once.
      * Never reinterpret cross-review citation IDs or retry valid insufficient-evidence results. */
     reviewWithRecovery(jobs: SemanticReviewJob[], canReview?: (job: SemanticReviewJob) => Promise<boolean>, onRetry?: (job: SemanticReviewJob, reason: string) => void): AsyncGenerator<SemanticBatchOutcome>;
+    /**
+     * Anything short of a reported conflict is provisional. The model says whether the facts and
+     * delta were enough; if not, its questions are answered and the review runs once more. "No
+     * conflict" survives only if no changed condition tied to the requirement is left unexplained
+     * and no information the model asked for is still missing.
+     */
+    private settle;
+    private trace;
+    private missingInformation;
     private runReviews;
 }

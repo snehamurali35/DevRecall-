@@ -1,0 +1,591 @@
+/**
+ * A small symbolic model of WHEN each call in a method is reached, derived from the analyzer's
+ * redacted syntax shape. It lets a before/after scenario ("approved is false") be evaluated on
+ * both versions locally, without running any project code. It is lexical: exceptions thrown by
+ * called methods, dispatch and field changes made elsewhere are not modelled, and anything it
+ * cannot represent faithfully is `unknown`, never a guess.
+ */
+import { CONTEXT_COMPLETE, callLabel, parseShape, render, simpleName } from "./ControlContext.js";
+export const LOGIC_COMPLETE = "Boolean logic coverage: complete";
+const LOGIC_PREFIX = "Boolean logic coverage: ";
+const VALUES_OMITTED = "Boolean values omitted: too many to list";
+const REACH = /^Reach condition: (.+?) · (.+)$/;
+const VALUE = /^Boolean value: (.+?) · (.+)$/;
+const MAX_REACH = 40;
+const MAX_VALUES = 16;
+const MAX_FACT = 160; // semanticFacts() truncates here; a cut expression must never be emitted
+const STORED_SYNTAX = 42; // semanticFacts() keeps at most this many syntax lines
+const MAX_ATOMS = 6;
+const TRUE = { kind: "const", value: true };
+const FALSE = { kind: "const", value: false };
+const UNKNOWN = { kind: "unknown" };
+const not = (e) => e.kind === "const" ? (e.value ? FALSE : TRUE)
+    : e.kind === "unknown" ? e : e.kind === "not" ? e.of : { kind: "not", of: e };
+function and(left, right) {
+    if (left.kind === "const")
+        return left.value ? right : FALSE;
+    if (right.kind === "const")
+        return right.value ? left : FALSE;
+    return { kind: "and", left, right };
+}
+const or = (left, right) => {
+    if (left.kind === "const")
+        return left.value ? TRUE : right;
+    if (right.kind === "const")
+        return right.value ? TRUE : left;
+    return { kind: "or", left, right };
+};
+export function formatExpr(e) {
+    switch (e.kind) {
+        case "const": return String(e.value);
+        case "unknown": return "unknown";
+        case "atom": return "`" + e.name + "`";
+        case "not": return "!" + (e.of.kind === "and" || e.of.kind === "or" ? "(" + formatExpr(e.of) + ")" : formatExpr(e.of));
+        default: {
+            const side = (s) => (s.kind === "and" || s.kind === "or") && s.kind !== e.kind
+                ? "(" + formatExpr(s) + ")" : formatExpr(s);
+            return side(e.left) + (e.kind === "and" ? " && " : " || ") + side(e.right);
+        }
+    }
+}
+/** Inverse of formatExpr. Anything malformed is unknown. */
+export function parseExpr(text) {
+    const tokens = text.match(/`[^`]+`|&&|\|\||[!()]|true|false|unknown|\S/g) ?? [];
+    let at = 0;
+    const primary = () => {
+        const token = tokens[at++];
+        if (token === "!")
+            return not(primary());
+        if (token === "(") {
+            const inner = disjunction();
+            if (tokens[at++] !== ")")
+                throw new Error("Unbalanced expression.");
+            return inner;
+        }
+        if (token === "true")
+            return TRUE;
+        if (token === "false")
+            return FALSE;
+        if (token === "unknown")
+            return UNKNOWN;
+        if (token?.startsWith("`") && token.length > 2)
+            return { kind: "atom", name: token.slice(1, -1) };
+        throw new Error("Unexpected token.");
+    };
+    const conjunction = () => {
+        let left = primary();
+        while (tokens[at] === "&&") {
+            at++;
+            left = and(left, primary());
+        }
+        return left;
+    };
+    const disjunction = () => {
+        let left = conjunction();
+        while (tokens[at] === "||") {
+            at++;
+            left = or(left, conjunction());
+        }
+        return left;
+    };
+    try {
+        const result = disjunction();
+        return at === tokens.length ? result : UNKNOWN;
+    }
+    catch {
+        return UNKNOWN;
+    }
+}
+export function atomsOf(e, into = new Set()) {
+    if (e.kind === "atom")
+        into.add(e.name);
+    else if (e.kind === "not")
+        atomsOf(e.of, into);
+    else if (e.kind === "and" || e.kind === "or") {
+        atomsOf(e.left, into);
+        atomsOf(e.right, into);
+    }
+    return into;
+}
+/** Three-valued evaluation: undefined means the assumptions do not settle the outcome. */
+export function evaluate(e, assume) {
+    switch (e.kind) {
+        case "const": return e.value;
+        case "unknown": return undefined;
+        case "atom": return assume.get(e.name);
+        case "not": {
+            const v = evaluate(e.of, assume);
+            return v === undefined ? undefined : !v;
+        }
+        default: {
+            const a = evaluate(e.left, assume), b = evaluate(e.right, assume);
+            const decisive = e.kind === "or";
+            if (a === decisive || b === decisive)
+                return decisive;
+            return a === undefined || b === undefined ? undefined : !decisive;
+        }
+    }
+}
+/** Exhaustive over the conditions involved, up to a small bound. */
+export function compareExpr(before, after) {
+    const atoms = [...atomsOf(after, atomsOf(before))];
+    if (atoms.length > MAX_ATOMS)
+        return { outcome: "undetermined" };
+    const total = 3 ** atoms.length;
+    const partials = [];
+    for (let n = 0; n < total; n++) {
+        const assume = new Map();
+        let rest = n;
+        for (const atom of atoms) {
+            const digit = rest % 3;
+            rest = Math.floor(rest / 3);
+            if (digit)
+                assume.set(atom, digit === 1);
+        }
+        partials.push(assume);
+    }
+    partials.sort((a, b) => a.size - b.size);
+    let settled = true;
+    for (const assume of partials) {
+        const x = evaluate(before, assume), y = evaluate(after, assume);
+        if (x !== undefined && y !== undefined && x !== y) {
+            return { outcome: "changed", witness: assume, before: x, after: y };
+        }
+        if (assume.size === atoms.length && (x === undefined || y === undefined))
+            settled = false;
+    }
+    return { outcome: settled ? "same" : "undetermined" };
+}
+/** Complete assignments under which the versions differ; empty when there are too many to be readable. */
+export function differingCases(before, after, limit = 3) {
+    const atoms = [...atomsOf(after, atomsOf(before))];
+    if (!atoms.length || atoms.length > 3)
+        return [];
+    const cases = Array.from({ length: 2 ** atoms.length }, (_, n) => {
+        const assume = new Map(atoms.map((atom, i) => [atom, Boolean(n & (1 << i))]));
+        return { assume, before: evaluate(before, assume), after: evaluate(after, assume) };
+    });
+    return cases.flatMap(c => c.before !== undefined && c.after !== undefined && c.before !== c.after
+        ? [{ assume: c.assume, before: c.before, after: c.after }] : []).slice(0, limit);
+}
+/** Names bound to a value inside the method; `rebound` ones no longer mean their initial value. */
+class Scope {
+    values;
+    rebound;
+    constructor(values = new Map(), rebound = new Set()) {
+        this.values = values;
+        this.rebound = rebound;
+    }
+    copy() { return new Scope(new Map(this.values), new Set(this.rebound)); }
+    get(name) { return this.values.get(name); }
+    declare(name, value) { this.values.set(name, value); }
+    assign(name, value) { this.values.set(name, value); this.rebound.add(name); }
+    isRebound(text) {
+        return (text.match(/[A-Za-z_$][\w$]*/g) ?? []).some(word => this.rebound.has(word));
+    }
+}
+const LOGICAL = new Set(["&&", "||", "==", "!=", "<", "<=", ">", ">="]);
+function isLogical(node) {
+    if (!node)
+        return false;
+    if (node.name === "EnclosedExpr")
+        return isLogical(node.children[0]);
+    return node.name === "BooleanLiteralExpr" || (node.name === "UnaryExpr" && node.detail === "!") ||
+        (node.name === "BinaryExpr" && LOGICAL.has(node.detail ?? ""));
+}
+/** render() abbreviates some syntax; two different expressions must not become one condition. */
+function faithful(node) {
+    switch (node.name) {
+        case "NameExpr":
+        case "ThisExpr":
+        case "SimpleName": return true;
+        case "MethodCallExpr": {
+            const nameIndex = node.children.findIndex(c => c.name === "SimpleName");
+            const scope = nameIndex > 0 ? node.children[0] : undefined;
+            const plain = !scope || scope.name === "NameExpr" ||
+                (scope.name === "FieldAccessExpr" && scope.children[0]?.name === "ThisExpr");
+            return nameIndex >= 0 && nameIndex <= 1 && plain && node.children.every(faithful);
+        }
+        case "FieldAccessExpr":
+        case "EnclosedExpr":
+        case "BinaryExpr": return node.children.every(faithful);
+        case "UnaryExpr": return node.detail !== "++" && node.detail !== "--" && node.children.every(faithful);
+        default: return node.name.endsWith("LiteralExpr");
+    }
+}
+function toExpr(node, scope) {
+    if (!node)
+        return UNKNOWN;
+    if (node.name === "EnclosedExpr")
+        return toExpr(node.children[0], scope);
+    if (node.name === "BooleanLiteralExpr")
+        return node.detail === "true" ? TRUE : node.detail === "false" ? FALSE : UNKNOWN;
+    if (node.name === "UnaryExpr" && node.detail === "!")
+        return not(toExpr(node.children[0], scope));
+    if (node.name === "ConditionalExpr") {
+        const c = toExpr(node.children[0], scope);
+        return or(and(c, toExpr(node.children[1], scope)), and(not(c), toExpr(node.children[2], scope)));
+    }
+    const atom = (text) => text.length > 80 || /[?`]/.test(text) || scope.isRebound(text)
+        ? UNKNOWN : { kind: "atom", name: text };
+    if (node.name === "BinaryExpr") {
+        const [a, b] = node.children;
+        if (node.detail === "&&")
+            return and(toExpr(a, scope), toExpr(b, scope));
+        if (node.detail === "||")
+            return or(toExpr(a, scope), toExpr(b, scope));
+        if (!faithful(node))
+            return UNKNOWN;
+        const op = node.detail ?? "";
+        if (op === "==" || op === "!=") {
+            // `approved == false` is the same condition as `!approved`.
+            const literal = [a, b].find(n => n?.name === "BooleanLiteralExpr");
+            const equal = literal
+                ? (literal.detail === "true" ? toExpr(literal === a ? b : a, scope) : not(toExpr(literal === a ? b : a, scope)))
+                : atom(render(a) + " == " + render(b));
+            return op === "==" ? equal : not(equal);
+        }
+        // Order comparisons share one atom so `>=` is seen as the opposite of `<`.
+        if (op === "<")
+            return atom(render(a) + " < " + render(b));
+        if (op === ">=")
+            return not(atom(render(a) + " < " + render(b)));
+        if (op === ">")
+            return atom(render(a) + " > " + render(b));
+        if (op === "<=")
+            return not(atom(render(a) + " > " + render(b)));
+        return UNKNOWN;
+    }
+    if (!faithful(node))
+        return UNKNOWN;
+    if (node.name === "NameExpr") {
+        const name = simpleName(node);
+        const bound = name ? scope.get(name) : undefined;
+        return bound ?? (name ? atom(name) : UNKNOWN);
+    }
+    if (node.name === "FieldAccessExpr" && node.children[0]?.name === "ThisExpr") {
+        return scope.get("this." + simpleName(node)) ?? atom(render(node));
+    }
+    return node.name === "MethodCallExpr" || node.name === "FieldAccessExpr" ? atom(render(node)) : UNKNOWN;
+}
+/** Local or field name written by this node, if any. */
+function writtenName(node) {
+    if (node.name !== "AssignExpr" && !(node.name === "UnaryExpr" && /^(\+\+|--)$/.test(node.detail ?? "")))
+        return undefined;
+    const target = node.children[0];
+    if (target?.name === "NameExpr")
+        return simpleName(target);
+    return target?.name === "FieldAccessExpr" && target.children[0]?.name === "ThisExpr" ? "this." + simpleName(target) : undefined;
+}
+function writes(node, into = new Set()) {
+    const name = writtenName(node);
+    if (name)
+        into.add(name);
+    node.children.forEach(child => writes(child, into));
+    return into;
+}
+function setName(scope, name, value) {
+    scope.assign(name, value);
+    // A field may be written as `this.x` and read as `x`, or the reverse; a same-named parameter
+    // cannot be told apart here, so the other spelling becomes unknown.
+    scope.assign(name.startsWith("this.") ? name.slice(5) : "this." + name, UNKNOWN);
+}
+function forget(scope, names) {
+    for (const name of names)
+        setName(scope, name, UNKNOWN);
+}
+function contains(node, names) {
+    // A return inside a lambda or anonymous class does not leave this method.
+    if (node.name === "LambdaExpr" || node.name === "MethodDeclaration")
+        return false;
+    return names.has(node.name) || node.children.some(child => contains(child, names));
+}
+const LEAVES = new Set(["ReturnStmt", "ThrowStmt"]);
+class Walker {
+    reach = new Map();
+    calls(node, pc, scope) {
+        if (node.name === "LambdaExpr" || node.name === "MethodDeclaration") {
+            node.children.forEach(child => this.calls(child, UNKNOWN, scope));
+            return;
+        }
+        if (node.name === "BinaryExpr" && (node.detail === "&&" || node.detail === "||")) {
+            const left = toExpr(node.children[0], scope);
+            if (node.children[0])
+                this.calls(node.children[0], pc, scope);
+            if (node.children[1])
+                this.calls(node.children[1], and(pc, node.detail === "&&" ? left : not(left)), scope);
+            return;
+        }
+        if (node.name === "ConditionalExpr") {
+            const c = toExpr(node.children[0], scope);
+            if (node.children[0])
+                this.calls(node.children[0], pc, scope);
+            if (node.children[1])
+                this.calls(node.children[1], and(pc, c), scope);
+            if (node.children[2])
+                this.calls(node.children[2], and(pc, not(c)), scope);
+            return;
+        }
+        if (node.name === "MethodCallExpr") {
+            const label = callLabel(node);
+            this.reach.set(label, or(this.reach.get(label) ?? FALSE, pc));
+        }
+        node.children.forEach(child => this.calls(child, pc, scope));
+    }
+    /** Returns the condition under which control continues after this statement. */
+    statement(node, pc, scope) {
+        switch (node.name) {
+            case "BlockStmt": {
+                let current = pc;
+                for (const child of node.children)
+                    current = this.statement(child, current, scope);
+                return current;
+            }
+            case "IfStmt": {
+                const [condition, thenPart, elsePart] = node.children;
+                if (!condition || !thenPart)
+                    return UNKNOWN;
+                this.calls(condition, pc, scope);
+                forget(scope, writes(condition));
+                const c = toExpr(condition, scope);
+                const onTrue = and(pc, c), onFalse = and(pc, not(c));
+                const afterThen = this.statement(thenPart, onTrue, scope.copy());
+                const afterElse = elsePart ? this.statement(elsePart, onFalse, scope.copy()) : onFalse;
+                forget(scope, [...writes(thenPart), ...(elsePart ? writes(elsePart) : [])]);
+                // Neither branch exits: continuing does not depend on this condition.
+                return afterThen === onTrue && afterElse === onFalse ? pc : or(afterThen, afterElse);
+            }
+            case "ReturnStmt":
+            case "ThrowStmt":
+            case "BreakStmt":
+            case "ContinueStmt":
+            case "YieldStmt":
+                this.calls(node, pc, scope);
+                return FALSE;
+            case "ForStmt":
+            case "ForEachStmt":
+            case "WhileStmt":
+            case "DoStmt": {
+                forget(scope, writes(node));
+                const condition = node.name === "WhileStmt" ? node.children[0]
+                    : node.name === "DoStmt" ? node.children[1] : undefined;
+                const inside = node.name === "WhileStmt" ? and(pc, toExpr(condition, scope))
+                    : node.name === "DoStmt" ? pc : and(pc, UNKNOWN);
+                for (const child of node.children) {
+                    if (child === condition)
+                        this.calls(child, pc, scope);
+                    else if (/Stmt$/.test(child.name))
+                        this.statement(child, inside, scope.copy());
+                    else
+                        this.calls(child, node.name === "ForStmt" ? and(pc, UNKNOWN) : pc, scope);
+                }
+                return contains(node, LEAVES) ? and(pc, UNKNOWN) : pc;
+            }
+            case "TryStmt": {
+                const written = writes(node);
+                const blocks = node.children.filter(c => c.name === "BlockStmt");
+                let after = pc;
+                for (const child of node.children) {
+                    if (child.name === "CatchClause") {
+                        const handler = scope.copy();
+                        forget(handler, written);
+                        const body = child.children.find(c => c.name === "BlockStmt");
+                        const entered = and(pc, UNKNOWN);
+                        // A handler that falls through means execution may resume below the try.
+                        if (body && this.statement(body, entered, handler) !== FALSE)
+                            after = or(after, entered);
+                    }
+                    else if (child === blocks[0]) {
+                        after = this.statement(child, pc, scope.copy());
+                    }
+                    else if (child.name === "BlockStmt") {
+                        const cleanup = scope.copy();
+                        forget(cleanup, written);
+                        if (this.statement(child, pc, cleanup) === FALSE)
+                            after = FALSE;
+                    }
+                    else {
+                        this.calls(child, pc, scope);
+                    }
+                }
+                forget(scope, written);
+                return after;
+            }
+            case "SynchronizedStmt":
+            case "LabeledStmt": {
+                let current = pc;
+                for (const child of node.children) {
+                    if (/Stmt$/.test(child.name))
+                        current = this.statement(child, current, scope);
+                    else
+                        this.calls(child, pc, scope);
+                }
+                // A labelled break can resume here from anywhere inside.
+                return node.name === "LabeledStmt" && contains(node, new Set(["BreakStmt"])) ? and(pc, UNKNOWN) : current;
+            }
+            case "SwitchStmt": {
+                forget(scope, writes(node));
+                const [selector, ...entries] = node.children;
+                if (selector)
+                    this.calls(selector, pc, scope);
+                for (const entry of entries) {
+                    let current = and(pc, UNKNOWN);
+                    for (const child of entry.children) {
+                        if (/Stmt$/.test(child.name))
+                            current = this.statement(child, current, scope.copy());
+                        else
+                            this.calls(child, and(pc, UNKNOWN), scope);
+                    }
+                }
+                return contains(node, LEAVES) ? and(pc, UNKNOWN) : pc;
+            }
+            case "ExpressionStmt": {
+                const expression = node.children[0];
+                if (!expression)
+                    return pc;
+                this.calls(expression, pc, scope);
+                if (expression.name === "VariableDeclarationExpr") {
+                    for (const d of expression.children.filter(c => c.name === "VariableDeclarator")) {
+                        const nameIndex = d.children.findIndex(c => c.name === "SimpleName");
+                        const name = d.children[nameIndex]?.detail, value = d.children[nameIndex + 1];
+                        if (!name || !value)
+                            continue;
+                        // Follow boolean-looking and primitive locals to what they were computed from.
+                        if (isLogical(value) || (d.children[0]?.name === "PrimitiveType" &&
+                            ["NameExpr", "MethodCallExpr", "FieldAccessExpr", "ConditionalExpr"].includes(value.name))) {
+                            scope.declare(name, toExpr(value, scope));
+                        }
+                    }
+                    return pc;
+                }
+                const written = writes(expression);
+                const target = writtenName(expression);
+                if (target && written.size === 1 && expression.name === "AssignExpr" && expression.detail === "=") {
+                    setName(scope, target, toExpr(expression.children[1], scope));
+                }
+                else {
+                    forget(scope, written);
+                }
+                return pc;
+            }
+            default:
+                this.calls(node, pc, scope);
+                forget(scope, writes(node));
+                return pc;
+        }
+    }
+}
+/** Boolean-valued slots worth comparing even when no call's reachability changes. */
+function booleanValues(root) {
+    const found = [];
+    const scope = new Scope();
+    const record = (slot, node, always = false) => {
+        if (node && (always || isLogical(node)))
+            found.push({ slot, value: formatExpr(toExpr(node, scope)) });
+    };
+    const visit = (node) => {
+        if (node.name === "IfStmt")
+            record("if condition", node.children[0], true);
+        else if (node.name === "WhileStmt")
+            record("loop condition", node.children[0], true);
+        else if (node.name === "DoStmt")
+            record("loop condition", node.children[1], true);
+        else if (node.name === "ReturnStmt")
+            record("returned value", node.children[0]);
+        else if (node.name === "VariableDeclarator") {
+            const nameIndex = node.children.findIndex(c => c.name === "SimpleName");
+            record("variable " + node.children[nameIndex]?.detail, node.children[nameIndex + 1]);
+        }
+        else if (node.name === "AssignExpr") {
+            record("variable " + (writtenName(node) ?? "unknown target"), node.children[1]);
+        }
+        else if (node.name === "MethodCallExpr") {
+            const nameIndex = node.children.findIndex(c => c.name === "SimpleName");
+            node.children.slice(nameIndex + 1).forEach((arg, i) => record("argument " + (i + 1) + " of " + callLabel(node), arg));
+        }
+        node.children.forEach(visit);
+    };
+    visit(root);
+    return found;
+}
+/** Bounded facts stored with a decision's baseline, so later versions can be compared to it. */
+export function logicFacts(shape, complete) {
+    if (!shape?.length)
+        return [];
+    const root = complete === true ? parseShape(shape) : undefined;
+    if (!root)
+        return [LOGIC_PREFIX + "incomplete"];
+    const walker = new Walker();
+    walker.statement(root.children[0], TRUE, new Scope());
+    // A silently dropped call would hide its guard, so exceeding the bound means no coverage.
+    if (walker.reach.size > MAX_REACH)
+        return [LOGIC_PREFIX + "incomplete"];
+    const fact = (label, name, value) => {
+        const text = label + name + " · " + value;
+        return text.length <= MAX_FACT ? text : label + name + " · unknown";
+    };
+    const values = booleanValues(root).map(v => fact("Boolean value: ", v.slot, v.value));
+    return [
+        ...[...walker.reach].map(([call, e]) => fact("Reach condition: ", call, formatExpr(e))),
+        ...(values.length <= MAX_VALUES ? values : [VALUES_OMITTED]),
+        LOGIC_COMPLETE
+    ].filter(text => text.length <= MAX_FACT);
+}
+export const isLogicFact = (text) => text.startsWith("Reach condition: ") || text.startsWith("Boolean value");
+/**
+ * Baselines saved before these facts existed still hold the syntax they are derived from.
+ * Rebuild them only when that syntax is provably whole.
+ */
+export function withLogicFacts(facts) {
+    if (facts.some(text => text.startsWith(LOGIC_PREFIX)))
+        return facts;
+    const shape = storedShape(facts);
+    return shape ? [...facts, ...logicFacts(shape, true)] : facts;
+}
+/** The syntax shape held in bounded facts, or undefined when it may have been cut. */
+export function storedShape(facts) {
+    if (!facts.includes(CONTEXT_COMPLETE))
+        return undefined;
+    const shape = facts.flatMap(text => { const m = /^Syntax \d+: (.+)$/.exec(text); return m ? [m[1]] : []; });
+    return !shape.length || shape.length >= STORED_SYNTAX || shape.some(line => line.length >= 140) ? undefined : shape;
+}
+function collect(facts, pattern) {
+    const out = new Map();
+    for (const text of facts) {
+        const m = pattern.exec(text);
+        if (m)
+            out.set(m[1], [...(out.get(m[1]) ?? []), m[2]]);
+    }
+    return out;
+}
+/** Undefined when either version lacks complete logic facts: that is missing coverage, not a change. */
+export function compareLogic(baseline, current) {
+    if (!baseline.includes(LOGIC_COMPLETE) || !current.includes(LOGIC_COMPLETE))
+        return undefined;
+    const rb = collect(baseline, REACH), ra = collect(current, REACH);
+    const reach = [...ra].filter(([call]) => rb.has(call)).map(([call, [after]]) => ({
+        call, before: parseExpr(rb.get(call)[0]), after: parseExpr(after), textChanged: rb.get(call)[0] !== after
+    }));
+    const values = [];
+    if (!baseline.includes(VALUES_OMITTED) && !current.includes(VALUES_OMITTED)) {
+        const vb = collect(baseline, VALUE), va = collect(current, VALUE);
+        for (const slot of new Set([...vb.keys(), ...va.keys()])) {
+            // Cancel out values present in both versions; position in the method is irrelevant.
+            const before = [...(vb.get(slot) ?? [])], after = [];
+            for (const value of va.get(slot) ?? []) {
+                const i = before.findIndex(old => old === value ||
+                    compareExpr(parseExpr(old), parseExpr(value)).outcome === "same");
+                if (i >= 0)
+                    before.splice(i, 1);
+                else
+                    after.push(value);
+            }
+            if (!before.length && !after.length)
+                continue;
+            const x = before.join(" | ") || undefined, y = after.join(" | ") || undefined;
+            values.push({ slot, before: x, after: y, text: x && y ? `Boolean value changed: ${slot}: ${x} → ${y}`
+                    : y ? `Boolean value introduced: ${slot}: ${y}` : `Boolean value no longer present: ${slot}: ${x}` });
+        }
+    }
+    return { reach, values };
+}

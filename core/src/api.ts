@@ -34,6 +34,10 @@ export { discoveryEligible, isQuestionCurrent, isQuestionReviewed, reviewSignatu
 
 export { SemanticReviewService, partitionSemanticReviews } from "./semantic/SemanticReviewService.js";
 export type { SemanticReviewResult, SemanticBatchOutcome } from "./semantic/SemanticReviewService.js";
+export { setAnalysisWorker } from "./semantic/AnalysisSandbox.js";
+export { AnalysisToolbox, TOOLBOX_FILE, codeHash } from "./semantic/AnalysisToolbox.js";
+export type { AnalysisNeed, AnalysisProposal, AnalysisTest } from "./semantic/AnalysisToolbox.js";
+export type { FollowUpCheck, FollowUpOptions, FollowUpStep } from "./semantic/FollowUpInvestigation.js";
 export { planSemanticReviews, semanticDecisionKey } from "./semantic/SemanticEvidence.js";
 export { fileFingerprint } from "./analyzer/AnalyzerClient.js";
 

@@ -6,8 +6,11 @@ import type { Decision, SemanticBaseline } from "../models/Decision.js";
 import { controlContextFacts } from "./ControlContext.js";
 import { businessFacts, dataFacts } from "./BusinessFacts.js";
 import { compareFacts } from "./DeltaFacts.js";
+import { logicFacts, storedShape, type LogicDelta } from "./LogicModel.js";
 
-export type SemanticEvidence = { id: string; kind: "current" | "added" | "removed" | "original-citation" | "context" | "delta"; text: string };
+export type SemanticEvidence = { id: string; kind: "current" | "added" | "removed" | "original-citation" | "context" | "delta" | "probe" | "analysis"; text: string };
+
+export interface MethodVersion { facts: string[]; calls?: string[]; shape?: string[] | null }
 
 export interface SemanticReviewJob {
     decision: Decision;
@@ -16,8 +19,14 @@ export interface SemanticReviewJob {
     baselineKind: "recorded-method-facts" | "legacy-citations-only";
     evidence: SemanticEvidence[];
     hasVisibleChange: boolean;
+    /** Before/after conditions, when both versions were completely modelled. */
+    logic?: LogicDelta;
+    /** Both versions as the analyzer described them, for follow-up analyses. */
+    versions?: { before?: MethodVersion; after: MethodVersion };
     relatedContext?: { changedFile: string; changedSymbol: string; anchorFile: string; relationship: string };
     contextFiles?: string[];
+    /** Why this linked change cannot affect a requirement that is only about another method. */
+    outsideScope?: string;
 }
 
 export interface SemanticReviewPlan {
@@ -43,6 +52,7 @@ export function semanticFacts(method: MethodFacts): string[] {
         ...[...counts].slice(0, 12).map(([call,count]) => "Call occurrences: " + call + " = " + count),
         "Total observed call occurrences: " + method.calls.length,
         ...controlContextFacts(method.semanticShape, method.semanticShapeComplete, method.calls),
+        ...logicFacts(method.semanticShape, method.semanticShapeComplete),
         ...(method.statementKinds ?? []).slice(0, 12).map((kind, i) => "Statement " + (i + 1) + ": " + kind),
         ...(method.modifiers ?? []).slice(0, 5).map(value => "Modifier: " + value),
         ...((method.semanticShape ?? []).slice(0, 42).map((value, i) => "Syntax " + (i + 1) + ": " + value)),
@@ -75,7 +85,17 @@ export function captureSemanticBaseline(analysis: AnalysisResult, file: string, 
     if (!facts || path.resolve(facts.filePath) !== path.resolve(file)) return undefined;
     const methods = facts.methods.filter(method => method.symbol === symbol && method.hasBody === true);
     if (methods.length !== 1) return undefined;
-    return { methodFingerprint: methodFingerprint(methods[0]), facts: semanticFacts(methods[0]) };
+    return { methodFingerprint: methodFingerprint(methods[0]), facts: semanticFacts(methods[0]), ...wholeShape(methods[0]) };
+}
+
+export const wholeShape = (method: MethodFacts) =>
+    method.semanticShapeComplete && method.semanticShape?.length ? { semanticShape: method.semanticShape } : {};
+
+export function methodVersions(baseline: SemanticBaseline | null | undefined, method: MethodFacts, current: string[]) {
+    return {
+        ...(Array.isArray(baseline?.facts) ? { before: { facts: baseline.facts, shape: baseline.semanticShape ?? storedShape(baseline.facts) } } : {}),
+        after: { facts: current, calls: method.calls, shape: wholeShape(method).semanticShape }
+    };
 }
 
 export function semanticDecisionKey(decision: Decision): string {
@@ -117,12 +137,14 @@ export function planSemanticReviews(output: AnalyzerOutput, root: string, source
         const evidence: SemanticEvidence[] = current.map((text,i) => ({id:"C"+(i+1),kind:"current",text}));
         const baseline = d.semanticBaseline?.facts;
         let hasVisibleChange = true;
+        let logic: LogicDelta | undefined;
         if (Array.isArray(baseline)) {
             const changes = compareFacts(baseline,current,d.requirement ?? d.reason);
             evidence.push(...changes.added.slice(0,18).map((text,i) => ({id:"A"+(i+1),kind:"added" as const,text})));
             evidence.push(...changes.removed.slice(0,18).map((text,i) => ({id:"R"+(i+1),kind:"removed" as const,text})));
             evidence.push(...changes.delta);
             hasVisibleChange = changes.hasVisibleChange;
+            logic = changes.logic;
         } else {
             // An old discovery stored citations, not a complete before snapshot.
             // Do not manufacture a historical diff from a partial citation list.
@@ -131,7 +153,8 @@ export function planSemanticReviews(output: AnalyzerOutput, root: string, source
         }
 
         plan.jobs.push({decision:d,key,snapshotKey,baselineKind:Array.isArray(baseline)
-            ? "recorded-method-facts" : "legacy-citations-only", evidence,hasVisibleChange});
+            ? "recorded-method-facts" : "legacy-citations-only", evidence,hasVisibleChange,
+            versions:methodVersions(d.semanticBaseline,method,current),...(logic ? {logic} : {})});
     }
     return plan;
 }
