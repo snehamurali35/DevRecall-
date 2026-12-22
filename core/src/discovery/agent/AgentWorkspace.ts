@@ -6,7 +6,7 @@ import { methodFingerprint } from "../DiscoveryEvidence.js";
 import type { InvestigatedSource } from "../Provenance.js";
 
 /**
- * Read-only investigation tools. They expose only bounded, literal-redacted
+ * Read-only investigation tools. They expose only bounded
  * facts already produced by the analyzer, never source text, files or network,
  * and only for methods in the neighbourhood of an anchor under review.
  */

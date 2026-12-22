@@ -17,8 +17,10 @@ export interface DeploymentContext {
 export interface DataAccess {
     key: string;
     mode: "READ" | "WRITE" | "READ_WRITE";
-    kind: "accessor-candidate" | "field-candidate" | "declared-field";
+    kind: "accessor-candidate" | "field-candidate" | "declared-field" | "scoped-accessor-candidate" | "scoped-field-candidate";
     context: string;
+    /** The same context with number and text values. */
+    contextWithValues?: string;
 }
 export interface MethodFacts {
     symbol: string;
@@ -39,6 +41,22 @@ export interface MethodFacts {
     behaviorFacts?: string[];
     dataAccessComplete?: boolean;
     businessFactsComplete?: boolean;
+    parameterNames?: string[];
+    /** behaviorFacts, in the same order, with number and text values; secrets stay hidden. */
+    behaviorWithValues?: string[];
+    /** Constants the method reads. The value is null unless it is declared in the same file. */
+    constants?: {
+        name: string;
+        key: string;
+        value: string | null;
+    }[];
+    /** Settings such as Query("select ..."), on the method or a parameter. */
+    annotationValues?: string[];
+}
+export interface ValueConstant {
+    key: string;
+    value: string;
+    lineNumber: number;
 }
 export interface MethodLinks {
     symbol: string;
@@ -57,6 +75,7 @@ export interface SourceFacts {
     methods: MethodFacts[];
     methodLinks?: MethodLinks[];
     contentFingerprint?: string | null;
+    constants?: ValueConstant[];
 }
 export interface AnalysisResult {
     detections: Detection[];

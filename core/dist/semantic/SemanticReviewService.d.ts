@@ -10,6 +10,8 @@ export interface SemanticReviewResult {
     consequence?: string;
     evidence: SemanticEvidence[];
     baselineKind: SemanticReviewJob["baselineKind"];
+    /** The change as DevRecall computed it. The explanation is the model's own wording and may describe it wrongly. */
+    change?: string;
     /** Questions asked, and checks run, before this result was accepted. */
     followUp?: FollowUpStep[];
     /** UNKNOWN only: a condition tied to the requirement changed and no conflict could not be ruled out. */
@@ -20,6 +22,8 @@ export interface SemanticBatchOutcome {
     job: SemanticReviewJob;
     result?: SemanticReviewResult;
     failure?: string;
+    /** The model said its conflict depends on code it was not shown. */
+    needsOtherCode?: boolean;
 }
 /** No count cap per save: process every job in small request-sized batches.
  * A large individual review is sent alone, retaining its existing bounded evidence. */
@@ -41,6 +45,8 @@ export declare class SemanticReviewService {
      * and no information the model asked for is still missing.
      */
     private settle;
+    /** A concrete case makes a reported conflict checkable, and costs no model call. */
+    private withExample;
     private trace;
     private missingInformation;
     private runReviews;

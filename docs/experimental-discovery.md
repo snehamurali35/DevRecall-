@@ -61,9 +61,9 @@ historical warnings still work even when discovery is disabled.
 ## How it works and current limits
 
 - `SourceFactsExtractor` adds generic statement kinds, modifiers, return type,
-  body availability and a SHA-256 fingerprint. No raw method body, literal
-  values, or comments are sent by the new discovery path. Identifiers may still
-  be sensitive. Existing catalogued AI prompts are unchanged.
+  body availability and a SHA-256 fingerprint. No raw method body or
+  comments are sent by the new discovery path. Number and text values are,
+  except ones that look like secrets. Identifiers and values may be sensitive. Existing catalogued AI prompts are unchanged.
 - `DiscoveryService` creates method-local fact IDs. The model cites those IDs;
   unknown/cross-method citations and low-confidence or low-impact findings are
   dropped. This validates citation existence, not semantic truth; confidence is

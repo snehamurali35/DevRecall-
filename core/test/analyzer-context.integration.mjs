@@ -16,6 +16,9 @@ import { analysisData } from "../dist/semantic/AnalysisData.js";
 import { runGrounded } from "../dist/semantic/AnalysisSandbox.js";
 import { planDependencyReviews } from "../dist/dependencies/DependencyReview.js";
 import { SemanticReviewService } from "../dist/semantic/SemanticReviewService.js";
+import { FollowUpInvestigator } from "../dist/semantic/FollowUpInvestigation.js";
+import { CASES } from "../eval/cases.mjs";
+import { plan as planCase, prepare, runCase, summarize } from "../eval/evaluate.mjs";
 import { DependencyIndex } from "../dist/dependencies/DependencyIndex.js";
 import { CONTEXT_COMPLETE } from "../dist/semantic/ControlContext.js";
 
@@ -47,7 +50,7 @@ test("actual JavaParser method shapes support guard, loop and handler context", 
             const f=facts(name);
             assert.ok(f.includes(CONTEXT_COMPLETE),JSON.stringify({name,f}));
             assert.ok(f.includes(expected),JSON.stringify({name,f,expected}));
-            assert.ok(!JSON.stringify(f).includes("PRIVATE_VALUE"));
+            if (name !== "cleanup") assert.ok(f.includes('Business: Invocation: payments.refund("PRIVATE_VALUE")') || f.some(text => text.startsWith('Business: Invocation: payments.refund("PRIVATE_VALUE") [inside')),JSON.stringify(f));
         }
         await writeFile(file,source.replace('if (approved) payments.refund','payments.refund'));
         const current=await client.analyze(file,root);
@@ -182,7 +185,7 @@ test("generated analysis runs over real project facts and the stored baseline su
             .map(c => m.owner + "#" + m.name + ": " + code(c.node)));
         return {answer: "No longer written: " + dropped.join(), findings};
     }`,data,{prefix:"findBy"});
-    assert.deepEqual(run,{kind:"found",result:{answer:"No longer written: Status",
+    assert.deepEqual(run,{kind:"found",tests:{inputs:0,different:0},result:{answer:"No longer written: Status",
         findings:["demo.RefundJob#enqueuePending: orders.findByStatus(cancelled)"]}});
 });
 
@@ -243,4 +246,195 @@ test("business-intent-demo: && to || reaches the download rule, not rules about 
         const property = find((await plan("Membership.java")).linked,"DEC-dee728db");
         assert.ok(property && !property.outsideScope);
     } finally { await rm(root,{recursive:true,force:true}); }
+});
+
+test("hidden-dependency-demo: a guessed conflict is checked against what ArchiveJob really selects", {timeout:180000}, async () => {
+    const root = await mkdtemp(path.join(tmpdir(),"devrecall-hidden-"));
+    const client = new AnalyzerClient(fileURLToPath(new URL("../../analyzer/",import.meta.url)));
+    const edit = async (name,from,to) => {
+        const file = path.join(root,name);
+        await writeFile(file,(await readFile(file,"utf8")).replace(from,to));
+    };
+    // The model never writes working code here; the second review follows the facts it is given.
+    const run = async () => {
+        const file = path.join(root,"OrderCloser.java");
+        const output = {...await client.analyze(file,root),memory:await new DecisionStore(root).load()};
+        const index = new DependencyIndex(root,(await client.indexProject(root)).sources);
+        const [job] = planSemanticReviews(output,root,file).jobs;
+        let reviews = 0;
+        const provider = {generate:async (prompt,schema) => {
+            if (schema.properties.enough) return {enough:true,missing:"",questions:[]};
+            const facts = JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0].facts, ids = Object.keys(facts);
+            const first = ++reviews === 1;
+            const reader = ids.find(id => /ArchiveJob.*Guard: order\.getPhase\(\)/.test(facts[id]));
+            const agrees = reader && facts[reader].includes("SETTLED");
+            const pick = letter => ids.find(id => id.replace(/^J1\./,"").startsWith(letter));
+            return {results:[{reviewId:"J1",decisionId:job.decision.id,confidence:"high",needsOtherCode:"no",changeAffectsTopic:"yes",requirementTopic:"t",
+                status:first || (reader && !agrees) ? "potential-conflict" : reader ? "no-conflict-observed" : "insufficient-evidence",
+                evidenceIds:first ? [pick("C"),pick("D")] : [pick("C"),pick("D"),reader],explanation:"x",consequence:"y"}]};
+        }};
+        const [outcome] = await Array.fromAsync(new SemanticReviewService(provider,{index,isCurrent:async () => true}).reviewWithRecovery([job]));
+        return {job,result:outcome.result};
+    };
+    try {
+        await cp(fileURLToPath(new URL("../../examples/hidden-dependency-demo/",import.meta.url)),root,{recursive:true});
+        await edit("OrderCloser.java",/OrderPhase\.\w+/,"OrderPhase.SETTLED");
+        await edit("ArchiveJob.java",/OrderPhase\.\w+/,"OrderPhase.CLOSED");
+        const broken = await run();
+        assert.ok(broken.job.evidence.some(f => f.kind === "delta" && f.text ===
+            "Statement changed: was order.setPhase(OrderPhase.CLOSED) in the recorded version, now order.setPhase(OrderPhase.SETTLED) in the current version"),
+            JSON.stringify(broken.job.evidence.filter(f => f.kind === "delta")));
+        assert.equal(broken.result.status,"POTENTIAL_CONFLICT");
+        assert.ok(broken.result.evidence.some(f => /ArchiveJob.*OrderPhase\.CLOSED/.test(f.text)));
+        await edit("ArchiveJob.java","OrderPhase.CLOSED","OrderPhase.SETTLED");
+        assert.equal((await run()).result.status,"NO_CONFLICT_OBSERVED","The job now selects the new phase");
+    } finally { await rm(root,{recursive:true,force:true}); }
+});
+
+test("hidden-dependency-demo: the model's real function finds nothing, and the correction names ArchiveJob", {timeout:180000}, async () => {
+    const root = fileURLToPath(new URL("../../examples/hidden-dependency-demo/",import.meta.url));
+    const client = new AnalyzerClient(fileURLToPath(new URL("../../analyzer/",import.meta.url)));
+    const index = new DependencyIndex(root,(await client.indexProject(root)).sources);
+    const key = "demo.Order#phase";
+    assert.ok(index.dataUsers(key,"read").some(entry => entry.method.symbol === "demo.ArchiveJob#archiveFinishedOrders()"),
+        "A property read through a loop variable is known");
+    const code = `function analyze(data, params) {
+        const archiveJobMethods = data.methods.filter(m => m.name.includes('archive') && m.calls.some(c => c.name === 'save'));
+        const findings = archiveJobMethods.map(m => {
+          const phaseReads = nodes(m.tree, 'BinaryExpr').filter(node => names(node.children[0]).includes(params.property));
+          return m.owner + '#' + m.name + ': ' + phaseReads.map(node => code(node)).join('; ');
+        });
+        return {answer: 'Methods in the archive job that read the phase', findings: findings};
+      }`;
+    // What the correction asks for: select by reads, report the condition.
+    const corrected = `function analyze(data, params) {
+        const readers = data.methods.filter(m => m.reads.includes(params.property) && m.tree);
+        return {answer: 'Conditions on ' + params.property, findings: readers.flatMap(m => nodes(m.tree, 'IfStmt').map(n => m.owner + '#' + m.name + ': ' + code(n.children[0])))};
+      }`;
+    const ask = body => ({enough:false,missing:"what the archive job expects",questions:[{question:"What does the archive job expect?",check:"code",
+        call:"none",assume:[],name:"archive-phase",params:[{name:"property",value:key}],code:body}]});
+    const memory = await new DecisionStore(root).load();
+    const evidence = [{id:"C1",kind:"current",text:"Data access: WRITE demo.Order#phase (accessor-candidate) · order.setPhase(OrderPhase.SETTLED)"},
+        {id:"R1",kind:"removed",text:"Data access: WRITE demo.Order#phase (accessor-candidate) · order.setPhase(OrderPhase.CLOSED)"}];
+    const job = {decision:memory.decisions[0],key:"k",snapshotKey:"s",baselineKind:"recorded-method-facts",evidence,hasVisibleChange:true};
+    // Round two of the same run: correct code, but only the getter was known to read the property.
+    const getterOnly = `function analyze(data, params) {
+        const own = data.methods.filter(m => m.owner === 'demo.Order' && m.reads.includes(params.property));
+        return {answer: 'Readers', findings: own.map(m => m.owner + '#' + m.name + ': phase')};
+      }`;
+    const phrase = `function analyze(data, params) {
+        const m1 = data.methods.filter(m => m.name.includes(params.property));
+        return {answer: 'x', findings: m1.flatMap(m => nodes(m.tree, 'IfStmt').filter(n => n.children.condition.text)).map(n => code(n))};
+      }`;
+    const first = ask(code);
+    first.questions.push(ask(getterOnly).questions[0],{...ask(phrase).questions[0],params:[{name:"property",value:"nightly archive job"}]});
+    const prompts = [], replies = [first,ask(corrected)];
+    const provider = {generate:async (prompt,schema) => {
+        if (schema.properties.enough) { prompts.push(prompt); return replies.shift(); }
+        return {results:[{reviewId:"J1",decisionId:job.decision.id,confidence:"high",status:"potential-conflict",evidenceIds:["C1","R1"].map(id =>
+            prompts.length ? id : "J1." + id),needsOtherCode:"no",requirementTopic:"t",changeAffectsTopic:"yes",explanation:"x",consequence:"y"}]};
+    }};
+    const [outcome] = await Array.fromAsync(new SemanticReviewService(provider,{index,isCurrent:async () => true}).reviewWithRecovery([job]));
+    assert.match(prompts[1],/m\.calls holds strings/);
+    assert.match(prompts[1],/names\(\) returns single identifiers/);
+    assert.match(prompts[1],/that read demo\.Order#phase: demo\.ArchiveJob#archiveFinishedOrders/);
+    assert.match(prompts[1],/only found the property's own getter/);
+    assert.match(prompts[1],/No identifier contains a phrase such as/);
+    assert.match(prompts[0],/"namedInRequirement":\["demo\.ArchiveJob#archiveFinishedOrders"\]/);
+    const steps = outcome.result.followUp.filter(step => step.check?.kind === "code");
+    assert.match(steps.at(-1).outcome,/ArchiveJob#archiveFinishedOrders: order\.getPhase\(\) == OrderPhase\.(CLOSED|SETTLED)/);
+});
+
+test("hidden-dependency-demo: the archive conflict is settled whatever form the second reply takes", {timeout:180000}, async () => {
+    const root = await mkdtemp(path.join(tmpdir(),"devrecall-settle-"));
+    const client = new AnalyzerClient(fileURLToPath(new URL("../../analyzer/",import.meta.url)));
+    const set = async (name,phase) => {
+        const file = path.join(root,name);
+        await writeFile(file,(await readFile(file,"utf8")).replace(/OrderPhase\.\w+/,"OrderPhase." + phase));
+    };
+    try {
+        await cp(fileURLToPath(new URL("../../examples/hidden-dependency-demo/",import.meta.url)),root,{recursive:true});
+        await set("OrderCloser.java","SETTLED");
+        for (const [phase,mark] of [["CLOSED","stops running"],["SETTLED","starts running"]]) {
+            await set("ArchiveJob.java",phase);
+            const file = path.join(root,"OrderCloser.java");
+            const output = {...await client.analyze(file,root),memory:await new DecisionStore(root).load()};
+            const index = new DependencyIndex(root,(await client.indexProject(root)).sources);
+            const [job] = planSemanticReviews(output,root,file).jobs;
+            const settle = async (second,first = "potential-conflict") => {
+                let reviews = 0; const log = [];
+                const provider = {generate:async (prompt,schema) => {
+                    if (schema.properties.enough) return {enough:true,missing:"",questions:[]};
+                    const row = {reviewId:"J1",decisionId:job.decision.id,confidence:"high",needsOtherCode:"yes",requirementTopic:"t",changeAffectsTopic:"yes",explanation:"x",consequence:"y"};
+                    if (++reviews === 1) return {results:[{...row,status:first,evidenceIds:["J1.C1","J1.R1"]}]};
+                    if (second instanceof Error) throw second;
+                    assert.ok(prompt.includes(`(${mark})`));
+                    return {results:[{...row,...second}]};
+                }};
+                const [outcome] = await Array.fromAsync(new SemanticReviewService(provider,{index,isCurrent:async () => true,onStep:step => log.push(step.outcome)})
+                    .reviewWithRecovery([job]));
+                assert.ok(log.some(line => line.includes("DevRecall looked it up itself")));
+                return outcome.result;
+            };
+            const conflict = ids => ({status:"potential-conflict",evidenceIds:ids}), clear = ids => ({status:"no-conflict-observed",evidenceIds:ids});
+            const undecided = {status:"insufficient-evidence",evidenceIds:[]};
+            if (phase === "CLOSED") {
+                for (const reply of [conflict(["Q1","D1"]),conflict(["Q1","A1","R1"]),conflict(["Q1"]),{...conflict(["Q1","C1","D1"]),confidence:"medium"},undecided,clear(["Q1"]),new Error("timeout")]) {
+                    const result = await settle(reply);
+                    assert.equal(result.status,"POTENTIAL_CONFLICT",JSON.stringify(reply));
+                }
+                assert.equal((await settle(clear(["Q1"]),"no-conflict-observed")).needsReview,true,"Never a quiet no conflict");
+            } else {
+                for (const reply of [clear(["Q1"]),clear(["P1"]),clear(["D1"])]) assert.equal((await settle(reply)).status,"NO_CONFLICT_OBSERVED",JSON.stringify(reply));
+                const open = await settle(undecided);
+                assert.equal(open.needsReview,true);
+                assert.match(open.explanation,/second review of demo\.ArchiveJob was not conclusive/);
+            }
+        }
+    } finally { await rm(root,{recursive:true,force:true}); }
+});
+
+// Held-out cases are left out on purpose: they only count if nothing is adjusted to them.
+test("evaluation cases: rewrites behave the same, broken and hidden changes are never called the same", {timeout:180000}, async () => {
+    const entries = await prepare(CASES.filter(item => item.set !== "held-out"));
+    const checks = new Map();
+    for (const entry of entries) {
+        const {jobs,index} = planCase(entry);
+        if (jobs.length) checks.set(entry.item.id,await new FollowUpInvestigator({},{index}).compare(jobs[0]));
+    }
+    const same = ["discount-named-steps","loan-early-return","ship-guard-extracted","withdrawal-limit-moved","paging-mapping-extracted","export-message-reworded"];
+    for (const [id,check] of checks) assert.equal(check.equivalent,same.includes(id),id + ": " + check.text);
+    assert.match(checks.get("discount-before-tax").text,/returns 400, the current version returns 480/);
+    // Only a value changed: in the method, in a constant beside it, in a constant elsewhere, in a text.
+    assert.match(checks.get("maximum-discount-raised").text,/with percent = \d+.*the recorded version throws IllegalArgumentException, the current version returns/);
+    assert.match(checks.get("page-size-raised").text,/request\.getLimit\(\) = \d+.*the recorded version returns Response\.badRequest\(\)/);
+    assert.match(checks.get("retry-limit-elsewhere").text,/the recorded version returns false, the current version returns true/);
+    assert.match(checks.get("export-role-replaced").text,/user\.getRole\(\) = "(ADMIN|VIEWER)"/);
+    const query = planCase(entries.find(entry => entry.item.id === "query-loses-owner")).jobs[0];
+    assert.ok(query.evidence.some(fact => fact.kind === "delta" && /^Annotation changed: Query was .*where n\.owner = :owner.* now /.test(fact.text)));
+    assert.match(checks.get("withdrawal-limit-skipped").text,/throws LimitExceededException/);
+
+    // The command itself, with scripted replies: generated code tests the rule by running both versions.
+    const code = `function analyze(data, params) {
+        const input = {price: 100, discount: 20, taxRate: 2}, old = run(data.before, input), now = run(data.after, input);
+        return {answer: "Discount before tax", findings: old.returned === now.returned ? [] : ["total: was " + old.returned + ", now " + now.returned]};
+    }`;
+    const reply = async (prompt,schema) => {
+        if (schema.properties.enough) return {enough:false,missing:"the totals",questions:[{question:"Is the discount still first?",check:"code",call:"none",assume:[],name:"totals",params:[],code}]};
+        const second = "changeAffectsTopic" in schema.properties.results.items.properties, input = JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0];
+        const ids = Object.keys(input.facts), pick = letter => ids.find(id => id.replace(/^J1\./,"").startsWith(letter));
+        const conflict = second && Boolean(pick("G"));
+        return {results:[{reviewId:"J1",decisionId:input.decisionId,confidence:"high",needsOtherCode:"no",requirementTopic:"t",changeAffectsTopic:"yes",explanation:"x",consequence:"y",
+            status:conflict ? "potential-conflict" : "no-conflict-observed",evidenceIds:conflict ? [pick("G"),pick("P")] : []}]};
+    };
+    const byId = id => entries.find(entry => entry.item.id === id);
+    const broken = await runCase(byId("discount-before-tax"),{generate:reply}), fine = await runCase(byId("discount-named-steps"),{generate:reply});
+    assert.equal(broken.verdict,"correct");
+    assert.equal(broken.generatedCode,"used");
+    assert.ok(broken.results[0].followUp.some(step => step.outcome.includes("total: was 160, now 180")));
+    assert.equal(fine.verdict,"correct");
+    assert.equal(fine.calls,1,"A rewrite needs no follow-up");
+    const report = summarize([broken,fine]).join("\n");
+    assert.match(report,/1 of 1 reported as conflicts, 0 flagged, 0 missed/);
+    assert.match(report,/1 of 1 without a warning, 0 false warnings/);
 });

@@ -5,6 +5,7 @@ import type { AnalyzerOutput, MethodFacts, AnalysisResult } from "../models/Anal
 import type { Decision, SemanticBaseline } from "../models/Decision.js";
 import { controlContextFacts } from "./ControlContext.js";
 import { businessFacts, dataFacts } from "./BusinessFacts.js";
+import { VALUES_HIDDEN, VALUES_SHOWN, comparableWith, constantChanges, constantFact, shorten, showsValues } from "./ShownValues.js";
 import { compareFacts } from "./DeltaFacts.js";
 import { logicFacts, storedShape, type LogicDelta } from "./LogicModel.js";
 
@@ -25,9 +26,15 @@ export interface SemanticReviewJob {
     versions?: { before?: MethodVersion; after: MethodVersion };
     relatedContext?: { changedFile: string; changedSymbol: string; anchorFile: string; relationship: string };
     contextFiles?: string[];
+    /** Key of a constant in another file whose value changed. The reviewed method is then the decision's own. */
+    constant?: string;
     /** Why this linked change cannot affect a requirement that is only about another method. */
     outsideScope?: string;
 }
+
+/** The method under review: the changed one, or the one that uses a changed constant. */
+export const reviewedMethod = (job: SemanticReviewJob) => job.relatedContext && !job.constant
+    ? { file: job.relatedContext.changedFile, symbol: job.relatedContext.changedSymbol } : { file: job.decision.source.file, symbol: job.decision.source.symbol };
 
 export interface SemanticReviewPlan {
     jobs: SemanticReviewJob[];
@@ -39,7 +46,7 @@ function hash(value: unknown): string {
     return "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-/** Bounded, literal-free lexical facts. Order is syntactic, not a runtime trace. */
+/** Bounded lexical facts, with values when the analyzer supplied them. Order is syntactic, not a runtime trace. */
 export function semanticFacts(method: MethodFacts): string[] {
     const calls = method.calls.slice(0, 16);
     const counts = new Map<string, number>();
@@ -48,6 +55,8 @@ export function semanticFacts(method: MethodFacts): string[] {
         ...businessFacts(method),
         ...method.annotations.slice(0, 5).map(value => "Explicit annotation: " + value),
         ...method.unresolvedAnnotations.slice(0, 3).map(value => "Unresolved annotation: " + value),
+        ...(method.annotationValues ?? []).map(value => "Annotation value: " + value),
+        ...(method.constants ?? []).flatMap(use => use.value === null ? [] : [constantFact(use.name, use.value)]),
         ...calls.map((call, i) => "Lexical call " + (i + 1) + ": " + call),
         ...[...counts].slice(0, 12).map(([call,count]) => "Call occurrences: " + call + " = " + count),
         "Total observed call occurrences: " + method.calls.length,
@@ -56,8 +65,8 @@ export function semanticFacts(method: MethodFacts): string[] {
         ...(method.statementKinds ?? []).slice(0, 12).map((kind, i) => "Statement " + (i + 1) + ": " + kind),
         ...(method.modifiers ?? []).slice(0, 5).map(value => "Modifier: " + value),
         ...((method.semanticShape ?? []).slice(0, 42).map((value, i) => "Syntax " + (i + 1) + ": " + value)),
-        "Further syntax or operations may be omitted. Literal values are not inspected."
-    ].map(value => value.slice(0, 260));
+        showsValues(method) ? VALUES_SHOWN : VALUES_HIDDEN
+    ].map(value => showsValues(method) ? shorten(value, 260) : value.slice(0, 260));
 }
 
 /**
@@ -125,21 +134,23 @@ export function planSemanticReviews(output: AnalyzerOutput, root: string, source
                 reason:"The original method cannot be uniquely identified in the saved file." });
             continue;
         }
-        const method = methods[0], fingerprint = methodFingerprint(method);
-        const snapshotKey = hash([decisionKey,fingerprint]);
+        const fingerprint = methodFingerprint(methods[0]);
+        const baseline = d.semanticBaseline?.facts;
+        const method = comparableWith(baseline,methods[0]);
+        const current = [...new Set([...(d.dataKeys ?? []).flatMap(key => dataFacts(method,key)), ...semanticFacts(method)])];
         const historicalFingerprint = d.semanticBaseline?.methodFingerprint ?? d.source.fingerprint;
-        if (historicalFingerprint === fingerprint) {
+        const constants = constantChanges(baseline,current,historicalFingerprint === fingerprint);
+        const snapshotKey = hash([decisionKey,fingerprint,...constants]);
+        if (historicalFingerprint === fingerprint && !constants.length) {
             plan.unchanged.push({key,snapshotKey});
             continue; // No implementation change relative to the recorded intent.
         }
 
-        const current = [...new Set([...(d.dataKeys ?? []).flatMap(key => dataFacts(method,key)), ...semanticFacts(method)])];
         const evidence: SemanticEvidence[] = current.map((text,i) => ({id:"C"+(i+1),kind:"current",text}));
-        const baseline = d.semanticBaseline?.facts;
         let hasVisibleChange = true;
         let logic: LogicDelta | undefined;
         if (Array.isArray(baseline)) {
-            const changes = compareFacts(baseline,current,d.requirement ?? d.reason);
+            const changes = compareFacts(baseline,current,d.requirement ?? d.reason,constants);
             evidence.push(...changes.added.slice(0,18).map((text,i) => ({id:"A"+(i+1),kind:"added" as const,text})));
             evidence.push(...changes.removed.slice(0,18).map((text,i) => ({id:"R"+(i+1),kind:"removed" as const,text})));
             evidence.push(...changes.delta);

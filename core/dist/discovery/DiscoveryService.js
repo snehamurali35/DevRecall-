@@ -238,7 +238,7 @@ export class DiscoveryService {
             methods: anchors.map(a => ({
                 anchor: a.id, symbol: a.method.symbol, facts: a.facts,
                 // Facts are limited and may omit branches/operations.
-                note: "Bounded lexical observations, not resolved call targets or complete execution order; omitted facts and literals are unknown."
+                note: "Bounded lexical observations, not resolved call targets or complete execution order; omitted facts and hidden values are unknown."
             })),
             knownConcerns: [
                 ...output.analysis.detections.filter(d => symbols.has(d.symbol))
@@ -269,8 +269,8 @@ For each distinct concern ask what intended behavior must remain true. Explain a
 failure, and offer two or three meaningful alternatives. Prefer substantial consequences over generic
 best practices. Reject invented requirements, database contracts, roles, and unsupported runtime claims.
 A candidate shared property does not prove aliasing or a shared database field. Accessor names suggest
-reads/writes, not guaranteed effects. Missing context is not missing behavior. Literal values are
-redacted; never guess them. Cite the exact IDs of every supplied implementation fact you rely on,
+reads/writes, not guaranteed effects. Missing context is not missing behavior. REDACTED_LITERAL is a
+hidden value; never guess it. Cite the exact IDs of every supplied implementation fact you rely on,
 including related .T facts when relevant. Remembered requirements are intent, not code evidence.
 Use only registered checks; otherwise proposedCondition is null. Do not ask an already reviewed concern.
 

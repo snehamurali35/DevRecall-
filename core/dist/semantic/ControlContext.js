@@ -1,3 +1,4 @@
+import { shorten } from "./ShownValues.js";
 const LOOPS = new Set(["ForStmt", "ForEachStmt", "WhileStmt", "DoStmt"]);
 const MAX_COND = 100;
 const MAX_FACTS = 12;
@@ -27,25 +28,31 @@ export function parseShape(lines) {
 export function simpleName(node) {
     return node?.children.find(c => c.name === "SimpleName")?.detail;
 }
-export function render(node) {
+export function render(node, values = true) {
     if (!node)
         return "?";
+    const inner = (child) => render(child, values);
     switch (node.name) {
         case "NameExpr": return simpleName(node) ?? "?";
         case "ThisExpr": return "this";
-        case "FieldAccessExpr": return render(node.children[0]) + "." + (simpleName(node) ?? "?");
-        case "UnaryExpr": return (node.detail ?? "") + render(node.children[0]);
-        case "BinaryExpr": return render(node.children[0]) + " " + (node.detail ?? "?") + " " + render(node.children[1]);
-        case "EnclosedExpr": return "(" + render(node.children[0]) + ")";
+        case "FieldAccessExpr": return inner(node.children[0]) + "." + (simpleName(node) ?? "?");
+        case "UnaryExpr": return (node.detail ?? "") + inner(node.children[0]);
+        case "BinaryExpr": return inner(node.children[0]) + " " + (node.detail ?? "?") + " " + inner(node.children[1]);
+        case "EnclosedExpr": return "(" + inner(node.children[0]) + ")";
         case "BooleanLiteralExpr": return node.detail ?? "boolean";
         case "MethodCallExpr": {
             const nameIndex = node.children.findIndex(c => c.name === "SimpleName");
-            const args = nameIndex < 0 ? ["?"] : node.children.slice(nameIndex + 1).map(render);
+            const args = nameIndex < 0 ? ["?"] : node.children.slice(nameIndex + 1).map(inner);
             return callLabel(node) + "(" + args.join(", ") + ")";
         }
         default:
-            return node.name.endsWith("LiteralExpr") ? "<literal>" : node.name.replace(/Expr$/, "");
+            return node.name.endsWith("LiteralExpr") ? (values && node.detail) || "<literal>" : node.name.replace(/Expr$/, "");
     }
+}
+/** Within a limit. When values make it too long they are left out, with a mark that still changes with them. */
+export function renderWithin(node, limit) {
+    const text = render(node), plain = render(node, false);
+    return text.length <= limit || plain === text || plain.length > limit - 8 ? text : plain + shorten(text, 8);
 }
 /** Mirrors the Java extractor: only name or explicit `this.` scopes are retained. */
 export function callLabel(call) {
@@ -59,7 +66,7 @@ export function callLabel(call) {
     return method;
 }
 const cond = (node) => {
-    const text = render(node);
+    const text = renderWithin(node, MAX_COND);
     return text.length <= MAX_COND ? text : "<condition omitted>";
 };
 function exits(node) {

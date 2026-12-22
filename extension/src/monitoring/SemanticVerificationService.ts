@@ -7,7 +7,7 @@ import type { FollowUpStep, AnalysisToolbox, AnalyzerOutput, SemanticReviewResul
 type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult; policyVersion?: number; model?: string }>;
 const CACHE_KEY = "devrecall.semanticReview.v1";
 // 6: results are followed up before being accepted, so earlier "no conflict" results are reviewed again.
-const REVIEW_POLICY_VERSION = 7;
+const REVIEW_POLICY_VERSION = 12;
 
 /** Shown to the developer: a conflict, or a changed condition that could not be ruled out. */
 const isFinding = (result?: SemanticReviewResult) => result?.status === "POTENTIAL_CONFLICT" || result?.needsReview === true;
@@ -23,7 +23,7 @@ function logFollowUp(step: FollowUpStep): void {
     console.log("DevRecall investigation [" + kind + "] " + step.question +
         (check?.kind === "code" || check?.kind === "tool" ? "\n  name: " + check.name + "  params: " + JSON.stringify(check.params) : "") +
         (check?.kind === "code" ? "\n--- code ---\n" + check.code + "\n--- end ---" : "") +
-        "\n  result: " + step.outcome);
+        "\n  result: " + step.outcome + (step.hint ? "\n  told the model: " + step.hint : ""));
 }
 
 export class SemanticVerificationService implements vscode.Disposable {
@@ -55,7 +55,7 @@ export class SemanticVerificationService implements vscode.Disposable {
             index.update({...output.analysis.sourceFacts, contentFingerprint:output.analyzedContentFingerprint});
             coverage = scan.sources.length + " files; skipped: " + scan.skipped + " truncated: " + scan.truncated;
         }
-        const snapshots = [...index.captureData(decision), ...index.capture(file,decision.source.symbol)];
+        const snapshots = [...index.captureData(decision), ...index.capture(file,decision.source.symbol), ...index.captureConstants(file,decision.source.symbol)];
         const linked = (options.verifyFiles ?? []).map(f => vscode.Uri.joinPath(vscode.Uri.file(root),f).fsPath);
         for (const source of new Set([file,...snapshots.map(d => vscode.Uri.joinPath(vscode.Uri.file(root),d.file).fsPath),...linked])) {
             if (await fileFingerprint(source) !== index.contentFingerprint(source)) {
@@ -397,6 +397,7 @@ export class SemanticVerificationService implements vscode.Disposable {
         const detail = [
             "Remembered requirement: " + requirement,
             (conflict ? "Potential conflict: " : "Needs your review: ") + result.explanation,
+            ...(result.change ? ["Computed change: " + result.change] : []),
             "Possible consequence: " + (result.consequence ?? job.decision.consequence),
             ...(questions ? ["Follow-up questions:\n" + questions] : []),
             "Evidence:\n" + result.evidence.map(fact => fact.kind + ": " + fact.text).join("\n"),

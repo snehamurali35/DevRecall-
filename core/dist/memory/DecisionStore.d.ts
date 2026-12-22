@@ -4,7 +4,11 @@ export declare class DecisionStore {
     private readonly filePath;
     constructor(projectRoot: string);
     load(): Promise<DecisionMemory>;
-    /** Serialize writes within this extension/core process. Not a multi-process lock. */
     save(decision: Decision): Promise<void>;
+    /** Replaces the decisions with an edited copy of what is stored now. */
+    update(edit: (decisions: Decision[]) => Decision[]): Promise<void>;
+    /** Serialize writes within this extension/core process. Not a multi-process lock. */
+    private queued;
     private append;
+    private write;
 }

@@ -10,7 +10,14 @@ export const DISCOVERY_PATTERN = "AI_DISCOVERED_CONCERN";
 export function methodFingerprint(method: MethodFacts): string {
     // Exclude line number: an unrelated inserted line must not stale a question.
     // Preserve hashes created before the additional semantic shape fields existed.
-    const { lineNumber: _line, semanticShape: _shape, semanticShapeComplete: _complete, ...facts } = method;
+    const { lineNumber: _line, semanticShape: _shape, semanticShapeComplete: _complete, parameterNames: _parameters,
+        behaviorWithValues: _behavior, constants: _constants, annotationValues: _annotations, ...facts } = method;
+    // Same for property access through loop and try variables, which older analyzers did not report.
+    if (facts.dataAccesses?.some(access => access.kind.startsWith("scoped-"))) {
+        facts.dataAccesses = facts.dataAccesses.filter(access => !access.kind.startsWith("scoped-"));
+    }
+    // And for values: the hash of the whole method already changes with them.
+    if (facts.dataAccesses) facts.dataAccesses = facts.dataAccesses.map(({ contextWithValues: _context, ...access }) => access);
     return "sha256:" + createHash("sha256").update(JSON.stringify(facts)).digest("hex");
 }
 

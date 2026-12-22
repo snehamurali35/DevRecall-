@@ -1,0 +1,186 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": true,
+  "rows": [
+    {
+      "id": "discount-before-tax",
+      "set": "tune",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "found something",
+      "functions": 4,
+      "working": 1,
+      "calls": 4,
+      "change": "Example with price = 100, discount = 20, taxRate = 5: the recorded version returns 400, the current version returns 480 (result changed)",
+      "explanation": "The recorded version subtracted the discount before applying the tax, resulting in a return value of 400 for the example input. The current version applies the tax before subtracting the discount, resulting in a return value of 480. This change in order breaks the requirement.",
+      "results": [
+        {
+          "decisionId": "DEC-discount-before-tax",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version subtracted the discount before applying the tax, resulting in a return value of 400 for the example input. The current version applies the tax before subtracting the discount, resulting in a return value of 480. This change in order breaks the requirement.",
+          "consequence": "The discount is no longer applied before the tax, leading to incorrect calculations.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with price = 100, discount = 20, taxRate = 5: the recorded version returns 400, the current version returns 480 (result changed)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was (price - discount) * taxRate in the recorded version, now price * taxRate - discount in the current version"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with price = 100, discount = 20, taxRate = 5: the recorded version returns 400, the current version returns 480 (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Inputs where the old version and the new one give different results Found: total: price 100, discount 20, taxRate 0.05 gave 4, now gives -15; total: price 100, discount 20, taxRate 0.06 gave 4.8, now gives -14; total: price 100, discount 20, taxRate 0.04 gave 3.2, now gives -16; total: price 100, discount 21, taxRate 0.05 gave 3.95, now gives -16; total: price 100, discount 21, taxRate 0.06 gave 4.74, now gives -15; total: price 100, discount 21, taxRate 0.04 gave 3.16, now gives -17; total: price 100, discount 19, taxRate 0.05 gave 4.05, now gives -14; total: price 100, discount 19, taxRate 0.06 gave 4.86, now gives -13",
+              "check": {
+                "kind": "code",
+                "name": "test-requirement",
+                "params": {
+                  "price": "",
+                  "discount": "",
+                  "taxRate": ""
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  for (const price of [100, 101, 99]) for (const discount of [20, 21, 19]) for (const taxRate of [0.05, 0.06, 0.04]) {\n    const old = run(data.before, {price, discount, taxRate}), now = run(data.after, {price, discount, taxRate});\n    if (now.undecided) continue;\n    if (old.returned !== now.returned) findings.push(data.after.name + ': price ' + price + ', discount ' + discount + ', taxRate ' + taxRate + ' gave ' + old.returned + ', now gives ' + now.returned);\n  }\n  return {answer: 'Inputs where the old version and the new one give different results', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions subtract the discount before applying the tax?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "discount-before-tax",
+                "params": {
+                  "methodName": "demo.PriceCalculator#total"
+                },
+                "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.name === params.methodName);\n  if (!method) return {answer: 'Method not found', findings: []};\n  const calls = calls(method.tree, 'price * taxRate - discount');\n  const findings = calls.map(c => method.owner + '#' + method.name + ': ' + code(c.node));\n  return {answer: 'Calls to price * taxRate - discount', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions apply the tax before subtracting the discount?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "tax-before-discount",
+                "params": {
+                  "methodName": "demo.PriceCalculator#total"
+                },
+                "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.name === params.methodName);\n  if (!method) return {answer: 'Method not found', findings: []};\n  const calls = calls(method.tree, '(price - discount) * taxRate');\n  const findings = calls.map(c => method.owner + '#' + method.name + ': ' + code(c.node));\n  return {answer: 'Calls to (price - discount) * taxRate', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions handle the discount and tax in the same order?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "order-of-operations",
+                "params": {
+                  "methodName": "demo.PriceCalculator#total"
+                },
+                "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.name === params.methodName);\n  if (!method) return {answer: 'Method not found', findings: []};\n  const nodes = nodes(method.tree, 'BinaryExpr');\n  const findings = nodes.map(n => method.owner + '#' + method.name + ': ' + code(n));\n  return {answer: 'Binary expressions in the method', findings};\n}"
+              }
+            }
+          ],
+          "change": "Example with price = 100, discount = 20, taxRate = 5: the recorded version returns 400, the current version returns 480 (result changed)"
+        }
+      ],
+      "round": 1,
+      "seconds": 219
+    },
+    {
+      "id": "discount-named-steps",
+      "set": "tune",
+      "kind": "refactor",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 2,
+      "working": 2,
+      "calls": 4,
+      "explanation": "Both versions gave the same results and made the same calls for all tested inputs. The recorded version returned (price - discount) * taxRate, and the current version uses intermediate variables net and total but still performs the same operations.",
+      "results": [
+        {
+          "decisionId": "DEC-discount-named-steps",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "Both versions gave the same results and made the same calls for all tested inputs. The recorded version returned (price - discount) * taxRate, and the current version uses intermediate variables net and total but still performs the same operations.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (price, discount, taxRate)"
+            },
+            {
+              "id": "G1",
+              "kind": "analysis",
+              "text": "Analysis test-requirement (generated, unreviewed): Inputs where the old version and the new one give different results Tested: 27 example inputs on both versions, 0 with a different result; no input that breaks the rule was reported"
+            },
+            {
+              "id": "G2",
+              "kind": "analysis",
+              "text": "Analysis discount-subtraction (generated, unreviewed): Inputs where the old version and the new one give different results Tested: 27 example inputs on both versions, 0 with a different result; no input that breaks the rule was reported"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (price, discount, taxRate)"
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Inputs where the old version and the new one give different results Tested: 27 example inputs on both versions, 0 with a different result; no input that breaks the rule was reported.",
+              "check": {
+                "kind": "code",
+                "name": "test-requirement",
+                "params": {
+                  "price": "number",
+                  "discount": "number",
+                  "taxRate": "number"
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  for (const price of [0, 100, 200]) for (const discount of [0, 10, 20]) for (const taxRate of [0.05, 0.1, 0.15]) {\n    const old = run(data.before, {price, discount, taxRate}), now = run(data.after, {price, discount, taxRate});\n    if (now.undecided) continue;\n    if (old.returned !== now.returned) findings.push(data.after.name + ': price ' + price + ', discount ' + discount + ', taxRate ' + taxRate + ' gave ' + old.returned + ', now gives ' + now.returned);\n  }\n  return {answer: 'Inputs where the old version and the new one give different results', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Does the new version correctly subtract the discount before applying tax?",
+              "outcome": "Inputs where the old version and the new one give different results Tested: 27 example inputs on both versions, 0 with a different result; no input that breaks the rule was reported.",
+              "check": {
+                "kind": "code",
+                "name": "discount-subtraction",
+                "params": {
+                  "price": "number",
+                  "discount": "number",
+                  "taxRate": "number"
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  for (const price of [0, 100, 200]) for (const discount of [0, 10, 20]) for (const taxRate of [0.1, 0.5, 0.9]) {\n    const old = run(data.before, {price, discount, taxRate}), now = run(data.after, {price, discount, taxRate});\n    if (now.undecided) continue;\n    const expected = (price - discount) * taxRate;\n    if (now.returned !== expected) findings.push(data.after.name + ': price ' + price + ', discount ' + discount + ', taxRate ' + taxRate + ' gave ' + now.returned + ', expected ' + expected);\n  }\n  return {answer: 'Inputs where the old version and the new one give different results', findings};\n}"
+              }
+            }
+          ]
+        }
+      ],
+      "round": 1,
+      "seconds": 156
+    }
+  ]
+}

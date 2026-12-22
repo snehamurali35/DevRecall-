@@ -5,7 +5,335 @@
       "id": "NEED-8c2b24f8-532c-468b-a811-5fdad8873f49",
       "need": "Whether the nightly archive job depends on the value of demo.Order#phase",
       "questions": [
-        "What does the nightly archive job expect for the phase of an order?"
+        "What does the nightly archive job expect for the phase of an order?",
+        "Does the nightly archive job save the order after checking the phase?",
+        "What other methods read the phase of an order?",
+        "Which methods depend on the order phase being 'CLOSED'?"
+      ],
+      "decisionIds": [
+        "DEC-DEMO-ARCHIVE"
+      ],
+      "count": 1,
+      "snapshots": [
+        "sha256:4dd044a03cfe4b1be58131bb20a0b473be979f21fab9cb8d3efc61aede2dbaee"
+      ],
+      "lastOutcome": "The analysis found nothing. That does not show the behavior is absent.",
+      "proposal": {
+        "name": "other-phase-readers",
+        "description": "whether the nightly archive job checks the phase of an order",
+        "params": {
+          "property": "demo.Order#phase"
+        },
+        "code": "function analyze(data, params) {\n  const readers = data.methods.filter(m => m.reads.includes(params.property));\n  return {answer: 'Methods reading ' + params.property, findings: readers.map(m => m.owner + '#' + m.name + ': ' + nodes(m.tree, 'ReturnStmt').map(r => code(r.children[0])).join('; '))};\n}",
+        "status": "proposed",
+        "example": {
+          "data": {
+            "requirement": "Every order closed here must still be picked up by the nightly archive job.",
+            "before": {
+              "symbol": "demo.OrderCloser#close(Order)",
+              "name": "close",
+              "facts": [
+                "Data access: WRITE demo.Order#phase (accessor-candidate) · order.setPhase(OrderPhase.CLOSED)",
+                "Data access: READ demo.OrderCloser#store (declared-field) · store",
+                "Business: Invocation: order.setPhase(OrderPhase.CLOSED)",
+                "Business: Invocation: store.save(order)",
+                "Business fact coverage: complete bounded lexical extraction",
+                "Lexical call 1: order.setPhase",
+                "Lexical call 2: store.save",
+                "Call occurrences: order.setPhase = 1",
+                "Call occurrences: store.save = 1",
+                "Total observed call occurrences: 2",
+                "Call context: order.setPhase · no enclosing context observed",
+                "Call context: store.save · no enclosing context observed",
+                "Call context coverage: complete bounded lexical shape",
+                "Reach condition: order.setPhase · true",
+                "Reach condition: store.save · true",
+                "Boolean logic coverage: complete",
+                "Statement 1: ExpressionStmt",
+                "Statement 2: ExpressionStmt",
+                "Modifier: public",
+                "Syntax 1: BlockStmt",
+                "Syntax 2:   ExpressionStmt",
+                "Syntax 3:     MethodCallExpr",
+                "Syntax 4:       NameExpr",
+                "Syntax 5:         SimpleName: order",
+                "Syntax 6:       SimpleName: setPhase",
+                "Syntax 7:       FieldAccessExpr",
+                "Syntax 8:         NameExpr",
+                "Syntax 9:           SimpleName: OrderPhase",
+                "Syntax 10:         SimpleName: CLOSED",
+                "Syntax 11:   ExpressionStmt",
+                "Syntax 12:     MethodCallExpr",
+                "Syntax 13:       NameExpr",
+                "Syntax 14:         SimpleName: store",
+                "Syntax 15:       SimpleName: save",
+                "Syntax 16:       NameExpr",
+                "Syntax 17:         SimpleName: order",
+                "Further syntax or operations may be omitted. Literal values are not inspected."
+              ],
+              "shape": [
+                "BlockStmt",
+                "  ExpressionStmt",
+                "    MethodCallExpr",
+                "      NameExpr",
+                "        SimpleName: order",
+                "      SimpleName: setPhase",
+                "      FieldAccessExpr",
+                "        NameExpr",
+                "          SimpleName: OrderPhase",
+                "        SimpleName: CLOSED",
+                "  ExpressionStmt",
+                "    MethodCallExpr",
+                "      NameExpr",
+                "        SimpleName: store",
+                "      SimpleName: save",
+                "      NameExpr",
+                "        SimpleName: order"
+              ],
+              "calls": [
+                "order.setPhase",
+                "store.save"
+              ]
+            },
+            "after": {
+              "symbol": "demo.OrderCloser#close(Order)",
+              "name": "close",
+              "facts": [
+                "Data access: WRITE demo.Order#phase (accessor-candidate) · order.setPhase(OrderPhase.SETTLED)",
+                "Data access: READ demo.OrderCloser#store (declared-field) · store",
+                "Business: Invocation: order.setPhase(OrderPhase.SETTLED)",
+                "Business: Invocation: store.save(order)",
+                "Business fact coverage: complete bounded lexical extraction",
+                "Lexical call 1: order.setPhase",
+                "Lexical call 2: store.save",
+                "Call occurrences: order.setPhase = 1",
+                "Call occurrences: store.save = 1",
+                "Total observed call occurrences: 2",
+                "Call context: order.setPhase · no enclosing context observed",
+                "Call context: store.save · no enclosing context observed",
+                "Call context coverage: complete bounded lexical shape",
+                "Reach condition: order.setPhase · true",
+                "Reach condition: store.save · true",
+                "Boolean logic coverage: complete",
+                "Statement 1: ExpressionStmt",
+                "Statement 2: ExpressionStmt",
+                "Modifier: public",
+                "Syntax 1: BlockStmt",
+                "Syntax 2:   ExpressionStmt",
+                "Syntax 3:     MethodCallExpr",
+                "Syntax 4:       NameExpr",
+                "Syntax 5:         SimpleName: order",
+                "Syntax 6:       SimpleName: setPhase",
+                "Syntax 7:       FieldAccessExpr",
+                "Syntax 8:         NameExpr",
+                "Syntax 9:           SimpleName: OrderPhase",
+                "Syntax 10:         SimpleName: SETTLED",
+                "Syntax 11:   ExpressionStmt",
+                "Syntax 12:     MethodCallExpr",
+                "Syntax 13:       NameExpr",
+                "Syntax 14:         SimpleName: store",
+                "Syntax 15:       SimpleName: save",
+                "Syntax 16:       NameExpr",
+                "Syntax 17:         SimpleName: order",
+                "Further syntax or operations may be omitted. Literal values are not inspected."
+              ],
+              "shape": [
+                "BlockStmt",
+                "  ExpressionStmt",
+                "    MethodCallExpr",
+                "      NameExpr",
+                "        SimpleName: order",
+                "      SimpleName: setPhase",
+                "      FieldAccessExpr",
+                "        NameExpr",
+                "          SimpleName: OrderPhase",
+                "        SimpleName: SETTLED",
+                "  ExpressionStmt",
+                "    MethodCallExpr",
+                "      NameExpr",
+                "        SimpleName: store",
+                "      SimpleName: save",
+                "      NameExpr",
+                "        SimpleName: order"
+              ],
+              "calls": [
+                "order.setPhase",
+                "store.save"
+              ]
+            },
+            "delta": [],
+            "methods": [
+              {
+                "file": "Order.java",
+                "symbol": "demo.Order#getPhase()",
+                "owner": "demo.Order",
+                "name": "getPhase",
+                "annotations": [],
+                "calls": [],
+                "returnType": "OrderPhase",
+                "shape": [
+                  "BlockStmt",
+                  "  ReturnStmt",
+                  "    NameExpr",
+                  "      SimpleName: phase"
+                ],
+                "reads": [
+                  "demo.Order#phase"
+                ],
+                "writes": []
+              },
+              {
+                "file": "Order.java",
+                "symbol": "demo.Order#setPhase(OrderPhase)",
+                "owner": "demo.Order",
+                "name": "setPhase",
+                "annotations": [],
+                "calls": [],
+                "returnType": "void",
+                "shape": [
+                  "BlockStmt",
+                  "  ExpressionStmt",
+                  "    AssignExpr: =",
+                  "      FieldAccessExpr",
+                  "        ThisExpr",
+                  "        SimpleName: phase",
+                  "      NameExpr",
+                  "        SimpleName: phase"
+                ],
+                "reads": [],
+                "writes": [
+                  "demo.Order#phase"
+                ]
+              },
+              {
+                "file": "OrderCloser.java",
+                "symbol": "demo.OrderCloser#close(Order)",
+                "owner": "demo.OrderCloser",
+                "name": "close",
+                "annotations": [],
+                "calls": [
+                  "order.setPhase",
+                  "store.save"
+                ],
+                "returnType": "void",
+                "shape": [
+                  "BlockStmt",
+                  "  ExpressionStmt",
+                  "    MethodCallExpr",
+                  "      NameExpr",
+                  "        SimpleName: order",
+                  "      SimpleName: setPhase",
+                  "      FieldAccessExpr",
+                  "        NameExpr",
+                  "          SimpleName: OrderPhase",
+                  "        SimpleName: SETTLED",
+                  "  ExpressionStmt",
+                  "    MethodCallExpr",
+                  "      NameExpr",
+                  "        SimpleName: store",
+                  "      SimpleName: save",
+                  "      NameExpr",
+                  "        SimpleName: order"
+                ],
+                "reads": [
+                  "demo.OrderCloser#store"
+                ],
+                "writes": [
+                  "demo.Order#phase"
+                ]
+              },
+              {
+                "file": "OrderStore.java",
+                "symbol": "demo.OrderStore#save(Order)",
+                "owner": "demo.OrderStore",
+                "name": "save",
+                "annotations": [],
+                "calls": [],
+                "returnType": "void",
+                "shape": null,
+                "reads": [],
+                "writes": []
+              },
+              {
+                "file": "OrderStore.java",
+                "symbol": "demo.OrderStore#all()",
+                "owner": "demo.OrderStore",
+                "name": "all",
+                "annotations": [],
+                "calls": [],
+                "returnType": "List<Order>",
+                "shape": null,
+                "reads": [],
+                "writes": []
+              },
+              {
+                "file": "ArchiveJob.java",
+                "symbol": "demo.ArchiveJob#archiveFinishedOrders()",
+                "owner": "demo.ArchiveJob",
+                "name": "archiveFinishedOrders",
+                "annotations": [],
+                "calls": [
+                  "store.all",
+                  "order.getPhase",
+                  "archive.add"
+                ],
+                "returnType": "void",
+                "shape": [
+                  "BlockStmt",
+                  "  ForEachStmt",
+                  "    VariableDeclarationExpr",
+                  "      VariableDeclarator",
+                  "        ClassOrInterfaceType",
+                  "          SimpleName: Order",
+                  "        SimpleName: order",
+                  "    MethodCallExpr",
+                  "      NameExpr",
+                  "        SimpleName: store",
+                  "      SimpleName: all",
+                  "    BlockStmt",
+                  "      IfStmt",
+                  "        BinaryExpr: ==",
+                  "          MethodCallExpr",
+                  "            NameExpr",
+                  "              SimpleName: order",
+                  "            SimpleName: getPhase",
+                  "          FieldAccessExpr",
+                  "            NameExpr",
+                  "              SimpleName: OrderPhase",
+                  "            SimpleName: CLOSED",
+                  "        BlockStmt",
+                  "          ExpressionStmt",
+                  "            MethodCallExpr",
+                  "              NameExpr",
+                  "                SimpleName: archive",
+                  "              SimpleName: add",
+                  "              NameExpr",
+                  "                SimpleName: order"
+                ],
+                "reads": [
+                  "demo.ArchiveJob#store",
+                  "demo.ArchiveJob#archive"
+                ],
+                "writes": []
+              }
+            ],
+            "truncated": false
+          },
+          "expected": {
+            "answer": "Methods reading demo.Order#phase",
+            "findings": [
+              "demo.Order#getPhase: phase"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "NEED-ff30d06e-5d12-41e6-97f8-40b8daf55cf1",
+      "need": "Whether the archive job expects the order phase to be 'CLOSED' or 'SETTLED'",
+      "questions": [
+        "Which conditions in the archive job depend on the order phase?",
+        "Does the archive job handle orders with the phase 'SETTLED'?"
       ],
       "decisionIds": [
         "DEC-DEMO-ARCHIVE"

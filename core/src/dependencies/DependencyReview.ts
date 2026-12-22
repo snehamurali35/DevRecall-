@@ -5,7 +5,8 @@ import { methodFingerprint } from "../discovery/DiscoveryEvidence.js";
 import { methodVersions, semanticDecisionKey, semanticFacts, referenceSemanticFacts, dataSemanticFacts, type SemanticEvidence, type SemanticReviewPlan, type SemanticReviewJob } from "../semantic/SemanticEvidence.js";
 import { compareFacts } from "../semantic/DeltaFacts.js";
 import { BUSINESS_COMPLETE } from "../semantic/BusinessFacts.js";
-import { DependencyIndex, eligibleDecision, type MethodEntry } from "./DependencyIndex.js";
+import { comparableWith, constantChanges, constantFact, VALUES_SHOWN } from "../semantic/ShownValues.js";
+import { CONSTANT_PREFIX, DependencyIndex, eligibleDecision, type MethodEntry } from "./DependencyIndex.js";
 import { INVESTIGATED_PREFIX, isInvestigatedDependency } from "../discovery/Provenance.js";
 import type { Decision, DecisionDependency } from "../models/Decision.js";
 
@@ -75,6 +76,30 @@ function outsideScope(decision: Decision, index: DependencyIndex, anchor: Method
     return `The requirement is about ${anchor.method.symbol}, which this change does not touch; ${target.method.symbol} only reads the same property.`;
 }
 
+/** A constant in another file has no method of its own: the decision's method is reviewed with the old and the new value. */
+function reviewConstant(plan: SemanticReviewPlan, index: DependencyIndex, d: Decision, anchor: MethodEntry | undefined, recorded: DecisionDependency, relative: string): void {
+    const name = recorded.relationship.slice(CONSTANT_PREFIX.length), key = hash([path.resolve(index.root),d.id,relative,recorded.symbol]);
+    const found = index.constant(recorded.symbol);
+    const line = found && found.file === relative ? constantFact(name,found.value) : undefined;
+    const changes = constantChanges(recorded.facts,[...(line ? [line] : []),VALUES_SHOWN],true);
+    const snapshotKey = hash([semanticDecisionKey(d),relative,recorded.symbol,anchor ? methodFingerprint(anchor.method) : null,...changes]);
+    // A method that no longer uses the constant is reviewed when its own file is saved.
+    if (!changes.length || !anchor?.method.constants?.some(use => use.key === recorded.symbol)) {
+        plan.unchanged.push({key,snapshotKey});
+        return;
+    }
+    const before = d.semanticBaseline?.facts, method = comparableWith(before,anchor.method);
+    const current = [...semanticFacts(method),...(line ? [line] : [])];
+    const versions = methodVersions(before ? {...d.semanticBaseline!,facts:[...before,recorded.facts[0]]} : undefined,method,current);
+    plan.jobs.push({decision:d,key,snapshotKey,constant:recorded.symbol,hasVisibleChange:true,versions,
+        baselineKind:"recorded-method-facts",
+        evidence:[...current.map((text,i) => ({id:"C"+(i+1),kind:"current" as const,text})),
+            ...changes.map((text,i) => ({id:"D"+(i+1),kind:"delta" as const,text}))],
+        relatedContext:{changedFile:relative,changedSymbol:recorded.symbol,anchorFile:anchor.file,
+            relationship:`${anchor.method.symbol} uses the constant ${name}, declared in ${relative}`},
+        contextFiles:[anchor.file,relative]});
+}
+
 /** Only compare methods in the changed file that the candidate graph links to a decision. */
 export function planDependencyReviews(output: AnalyzerOutput, index: DependencyIndex, file: string): SemanticReviewPlan {
     const plan: SemanticReviewPlan = {jobs:[],unchanged:[],unavailable:[]};
@@ -89,8 +114,11 @@ export function planDependencyReviews(output: AnalyzerOutput, index: DependencyI
         if (index.relative(d.source.file) === relative &&
             !(d.dependencies ?? []).some(t => isInvestigatedDependency(t) && index.relative(t.file) === relative) && !(d.dataKeys ?? []).length) continue;
         const anchor = index.method(d.source.file,d.source.symbol);
+        for (const recorded of (d.dependencies ?? []).filter(t => t.relationship.startsWith(CONSTANT_PREFIX) && index.relative(t.file) === relative)) {
+            reviewConstant(plan,index,d,anchor,recorded,relative);
+        }
         const currentTargets = [...index.dataTargets(d), ...index.targets(d.source.file,d.source.symbol)].filter(t => t.file === relative);
-        const baselines = (d.dependencies ?? []).filter(t => index.relative(t.file) === relative);
+        const baselines = (d.dependencies ?? []).filter(t => index.relative(t.file) === relative && !t.relationship.startsWith(CONSTANT_PREFIX));
         const symbols = new Set([...currentTargets.map(t => t.method.symbol),...baselines.map(t => t.symbol)]);
         for (const symbol of symbols) {
             const key = hash([path.resolve(index.root),d.id,relative,symbol]);
@@ -108,9 +136,13 @@ export function planDependencyReviews(output: AnalyzerOutput, index: DependencyI
                 unavailable("Previously linked method or candidate call relationship cannot be identified.");
                 continue;
             }
+            // A query without a recorded version has nothing to be compared with.
+            if (!baseline && target.method.hasBody !== true) continue;
             const fingerprint = methodFingerprint(target.method);
-            const snapshotKey = hash([historical,fingerprint,methodFingerprint(anchor.method),target.relationship]);
-            if (baseline?.methodFingerprint === fingerprint) {
+            const method = comparableWith(baseline?.facts,target.method);
+            const constants = constantChanges(baseline?.facts,semanticFacts(method),baseline?.methodFingerprint === fingerprint);
+            const snapshotKey = hash([historical,fingerprint,methodFingerprint(anchor.method),target.relationship,...constants]);
+            if (baseline?.methodFingerprint === fingerprint && !constants.length) {
                 plan.unchanged.push({key,snapshotKey});
                 continue;
             }
@@ -120,8 +152,8 @@ export function planDependencyReviews(output: AnalyzerOutput, index: DependencyI
             const dataPrefix = INVESTIGATED_PREFIX + "data:";
             const dataKey = (baseline?.relationship ?? target.relationship).startsWith(dataPrefix)
                 ? (baseline?.relationship ?? target.relationship).slice(dataPrefix.length) : undefined;
-            const current = dataKey ? [...new Set([...new Set([dataKey,...(d.dataKeys ?? [])])].flatMap(key=>dataSemanticFacts(target.method,key)))] :
-                referenceName ? referenceSemanticFacts(target.method,referenceName) : semanticFacts(target.method);
+            const current = dataKey ? [...new Set([...new Set([dataKey,...(d.dataKeys ?? [])])].flatMap(key=>dataSemanticFacts(method,key)))] :
+                referenceName ? referenceSemanticFacts(method,referenceName) : semanticFacts(method);
             const evidence: SemanticEvidence[] = current.map((text,i) => ({
                 id:"C"+(i+1),kind:"current",text:relative+" · "+symbol+" · "+text
             }));
@@ -133,14 +165,14 @@ export function planDependencyReviews(output: AnalyzerOutput, index: DependencyI
             let hasVisibleChange = true;
             let logic: SemanticReviewJob["logic"];
             if (baseline) {
-                const changes = compareFacts(baseline.facts,current,d.requirement ?? d.reason);
+                const changes = compareFacts(baseline.facts,current,d.requirement ?? d.reason,constants);
                 evidence.push(...changes.added.slice(0,18).map((text,i) => ({id:"A"+(i+1),kind:"added" as const,text})));
                 evidence.push(...changes.removed.slice(0,18).map((text,i) => ({id:"R"+(i+1),kind:"removed" as const,text})));
                 evidence.push(...changes.delta);
                 hasVisibleChange = changes.hasVisibleChange;
                 logic = changes.logic;
             }
-            plan.jobs.push({decision:d,key,snapshotKey,evidence,hasVisibleChange,...(outside ? {outsideScope:outside} : {}),versions:methodVersions(baseline,target.method,current),...(logic ? {logic} : {}),
+            plan.jobs.push({decision:d,key,snapshotKey,evidence,hasVisibleChange,...(outside ? {outsideScope:outside} : {}),versions:methodVersions(baseline,method,current),...(logic ? {logic} : {}),
                 baselineKind:baseline ? "recorded-method-facts" : "legacy-citations-only",
                 relatedContext:{changedFile:relative,changedSymbol:symbol,anchorFile:anchor.file,
                     relationship:dataKey ? "Candidate shared data property "+dataKey+" (runtime identity unverified)" : target.relationship},

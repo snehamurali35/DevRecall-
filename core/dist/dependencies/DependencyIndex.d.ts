@@ -1,5 +1,7 @@
 import type { SourceFacts, MethodFacts, MethodLinks } from "../models/Analysis.js";
 import type { Decision, DecisionDependency } from "../models/Decision.js";
+/** Relationship of a decision to a constant in another file, followed by the name the method uses. */
+export declare const CONSTANT_PREFIX = "constant:";
 export type MethodEntry = {
     file: string;
     method: MethodFacts;
@@ -62,6 +64,12 @@ export declare class DependencyIndex {
     captureData(decision: Decision): DecisionDependency[];
     targets(file: string, symbol: string): Target[];
     capture(file: string, symbol: string): DecisionDependency[];
+    constant(key: string): {
+        file: string;
+        value: string;
+    } | undefined;
+    /** Constants the method takes from other files. Their value is recorded, so a later change can be seen. */
+    captureConstants(file: string, symbol: string): DecisionDependency[];
     rebuildDecisions(decisions: Decision[]): void;
     affected(file: string): Set<string>;
 }

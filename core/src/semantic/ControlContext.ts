@@ -1,6 +1,8 @@
+import { shorten } from "./ShownValues.js";
+
 /**
  * Derives control-flow context facts (guards, branches, loops, try/finally,
- * early exits) from the analyzer's redacted `semanticShape`. This is purely
+ * early exits) from the analyzer's `semanticShape`. This is purely
  * lexical: it says WHERE a call sits, not whether it runs.
  */
 export interface ShapeNode { name: string; detail?: string; children: ShapeNode[]; parent?: ShapeNode; index: number }
@@ -36,24 +38,31 @@ export function simpleName(node?: ShapeNode): string | undefined {
     return node?.children.find(c => c.name === "SimpleName")?.detail;
 }
 
-export function render(node: ShapeNode | undefined): string {
+export function render(node: ShapeNode | undefined, values = true): string {
     if (!node) return "?";
+    const inner = (child: ShapeNode | undefined) => render(child, values);
     switch (node.name) {
         case "NameExpr": return simpleName(node) ?? "?";
         case "ThisExpr": return "this";
-        case "FieldAccessExpr": return render(node.children[0]) + "." + (simpleName(node) ?? "?");
-        case "UnaryExpr": return (node.detail ?? "") + render(node.children[0]);
-        case "BinaryExpr": return render(node.children[0]) + " " + (node.detail ?? "?") + " " + render(node.children[1]);
-        case "EnclosedExpr": return "(" + render(node.children[0]) + ")";
+        case "FieldAccessExpr": return inner(node.children[0]) + "." + (simpleName(node) ?? "?");
+        case "UnaryExpr": return (node.detail ?? "") + inner(node.children[0]);
+        case "BinaryExpr": return inner(node.children[0]) + " " + (node.detail ?? "?") + " " + inner(node.children[1]);
+        case "EnclosedExpr": return "(" + inner(node.children[0]) + ")";
         case "BooleanLiteralExpr": return node.detail ?? "boolean";
         case "MethodCallExpr": {
             const nameIndex = node.children.findIndex(c => c.name === "SimpleName");
-            const args = nameIndex < 0 ? ["?"] : node.children.slice(nameIndex + 1).map(render);
+            const args = nameIndex < 0 ? ["?"] : node.children.slice(nameIndex + 1).map(inner);
             return callLabel(node) + "(" + args.join(", ") + ")";
         }
         default:
-            return node.name.endsWith("LiteralExpr") ? "<literal>" : node.name.replace(/Expr$/, "");
+            return node.name.endsWith("LiteralExpr") ? (values && node.detail) || "<literal>" : node.name.replace(/Expr$/, "");
     }
+}
+
+/** Within a limit. When values make it too long they are left out, with a mark that still changes with them. */
+export function renderWithin(node: ShapeNode | undefined, limit: number): string {
+    const text = render(node), plain = render(node, false);
+    return text.length <= limit || plain === text || plain.length > limit - 8 ? text : plain + shorten(text, 8);
 }
 
 /** Mirrors the Java extractor: only name or explicit `this.` scopes are retained. */
@@ -68,7 +77,7 @@ export function callLabel(call: ShapeNode): string {
 }
 
 const cond = (node?: ShapeNode) => {
-    const text = render(node);
+    const text = renderWithin(node, MAX_COND);
     return text.length <= MAX_COND ? text : "<condition omitted>";
 };
 

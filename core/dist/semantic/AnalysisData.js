@@ -1,15 +1,16 @@
 import path from "node:path";
+import { reviewedMethod } from "./SemanticEvidence.js";
+import { constantsOf } from "./ShownValues.js";
 const MAX_FILES = 60;
 const MAX_METHODS = 300;
 const MAX_SHAPE_LINES = 12000;
 const propertiesUsed = (method, mode) => [...new Set((method.dataAccesses ?? []).filter(access => access.mode.split("_").includes(mode)).map(access => access.key))];
 /** Only analyzer facts from files verified against disk, nearest to the changed method first. */
 export async function analysisData(job, index, isCurrent) {
-    const file = job.relatedContext?.changedFile ?? job.decision.source.file;
-    const symbol = job.relatedContext?.changedSymbol ?? job.decision.source.symbol;
+    const { file, symbol } = reviewedMethod(job);
     const name = symbol.replace(/\(.*$/, "").split("#").pop() ?? symbol;
     const version = (v) => ({
-        symbol, name, facts: v.facts, shape: v.shape ?? null,
+        symbol, name, facts: v.facts, shape: v.shape ?? null, constants: Object.fromEntries(constantsOf(v.facts)),
         calls: v.calls ?? v.facts.flatMap(text => /^Lexical call \d+: (.+)$/.exec(text)?.[1] ?? [])
     });
     const data = {
@@ -48,8 +49,9 @@ export async function analysisData(job, index, isCurrent) {
         }
         lines += shape?.length ?? 0;
         const item = { file: entry.file, symbol: method.symbol, owner: links.ownerType, name: links.methodName,
-            annotations: [...method.annotations, ...method.unresolvedAnnotations], calls: method.calls,
-            returnType: method.returnType ?? "", shape,
+            annotations: [...method.annotations, ...method.unresolvedAnnotations, ...(method.annotationValues ?? [])], calls: method.calls,
+            returnType: method.returnType ?? "", shape, parameters: method.parameterNames ?? [],
+            constants: Object.fromEntries((method.constants ?? []).flatMap(use => use.value === null ? [] : [[use.name, use.value]])),
             reads: propertiesUsed(method, "READ"), writes: propertiesUsed(method, "WRITE") };
         data.methods.push(item);
     }

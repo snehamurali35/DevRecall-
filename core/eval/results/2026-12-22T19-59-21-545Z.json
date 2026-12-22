@@ -1,0 +1,29 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": true,
+  "rows": [
+    {
+      "id": "discount-before-tax",
+      "set": "tune",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "FAILED",
+      "verdict": "no answer",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+      "results": [
+        {
+          "status": "FAILED",
+          "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+          "evidence": []
+        }
+      ],
+      "round": 1,
+      "seconds": 2
+    }
+  ]
+}

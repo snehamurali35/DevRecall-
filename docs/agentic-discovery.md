@@ -16,7 +16,7 @@ Enable **DevRecall: Experimental Agentic Discovery** (requires Experimental Disc
 
 ## Guardrails
 
-- Tools return only bounded, literal-redacted analyzer facts. No source text, files or network.
+- Tools return only bounded analyzer facts. No source text, files or network.
 - A lookup must name a symbol in that anchor's neighbourhood (itself, direct callers/callees,
   and neighbours discovered by earlier lookups, max 8). The step schema enumerates them.
 - Duplicate or out-of-reach requests, and malformed steps, end the loop after two.

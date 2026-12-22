@@ -47,8 +47,62 @@ function firstOrder(facts: string[]) {
     return order;
 }
 
-/** Redacted, observed before/after facts, not execution guarantees. */
+/**
+ * Older snapshots lack property access through loop and try variables. If the recorded statements
+ * already contain the same expression, the access was there and only the analyzer is new.
+ */
+function newlyReported(fact: string, baseline: string[]): boolean {
+    const expression = /^Data access: \S+ \S+ \(scoped-[^)]*\) · (.+?)(?: \[inside .*)?$/.exec(fact)?.[1];
+    return expression !== undefined && !baseline.includes(fact) && !baseline.some(f => f.includes("(scoped-")) &&
+        baseline.some(f => f.startsWith("Business: ") && f.includes(expression));
+}
+
+/** What a statement acts on, so its two versions can be recognised: the callee, the assigned name, or the keyword. */
+function statementSlot(fact: string): string | undefined {
+    const m = /^Business: ([^:]+): (.+)$/.exec(fact);
+    if (!m) return undefined;
+    const target = m[1] === "Invocation" ? /^([\w$.]+)\(/.exec(m[2])?.[1] : /^([\w$.]+) = /.exec(m[2])?.[1] ?? "";
+    return target === undefined ? undefined : m[1] + " " + target;
+}
+
+/** Separate added and removed facts do not say which came first; a paired statement does. */
+function changedStatements(baseline: string[], current: string[]): string[] {
+    if (!baseline.includes(BUSINESS_COMPLETE) || !current.includes(BUSINESS_COMPLETE)) return [];
+    const bySlot = (facts: string[], other: string[]) => {
+        const out = new Map<string, string[]>();
+        for (const f of facts) {
+            const slot = other.includes(f) ? undefined : statementSlot(f);
+            if (slot) out.set(slot, [...(out.get(slot) ?? []), f.replace(/^Business: [^:]+: /, "")]);
+        }
+        return out;
+    };
+    const old = bySlot(baseline, current), now = bySlot(current, baseline);
+    return [...old].flatMap(([slot, was]) => {
+        const is = now.get(slot);
+        // Several candidates on either side cannot be paired without guessing.
+        return was.length === 1 && is?.length === 1
+            ? [`Statement changed: was ${was[0]} in the recorded version, now ${is[0]} in the current version`] : [];
+    });
+}
+
+/** @Query("...") and similar settings, paired when the annotation occurs once in each version. */
+function changedAnnotations(baseline: string[], current: string[]): string[] {
+    const settings = (facts: string[], other: string[]) => {
+        const out = new Map<string, string[]>();
+        for (const fact of facts) {
+            const m = other.includes(fact) ? null : /^Annotation value: ((?:\w+: )?[\w.]+)\((.*)\)$/.exec(fact);
+            if (m) out.set(m[1], [...(out.get(m[1]) ?? []), m[2]]);
+        }
+        return out;
+    };
+    const old = settings(baseline, current), now = settings(current, baseline);
+    return [...old].flatMap(([name, was]) => was.length === 1 && now.get(name)?.length === 1
+        ? [`Annotation changed: ${name} was ${was[0]} in the recorded version, now ${now.get(name)![0]} in the current version`] : []);
+}
+
+/** Observed before/after facts, not execution guarantees. */
 export function deltaFacts(baseline: string[], current: string[], intent: string, limit = 8): string[] {
+    current = current.filter(fact => !newlyReported(fact,baseline));
     const ops = intentOperations(intent);
     const deltas: string[] = [];
     const dataCount = /^Data access counts: (\S+) reads=(\d+) writes=(\d+)$/;
@@ -66,6 +120,7 @@ export function deltaFacts(baseline: string[], current: string[], intent: string
             else if (!old.length && now.length) deltas.push("Observed data access added: "+key);
         }
     }
+    deltas.push(...changedStatements(baseline,current));
     const before = counts(baseline), after = counts(current);
     // A reference count is emitted explicitly from the complete lexical call list.
     // Never infer a count of zero from an older snapshot with no reference count.
@@ -111,7 +166,7 @@ export function toDeltaEvidence(texts: string[]): SemanticEvidence[] {
 
 /** Shared by direct and cross-file reviews. Older and incomplete snapshots
  * never treat newly available context or missing context as a code change. */
-export function compareFacts(recorded: string[], current: string[], intent: string) {
+export function compareFacts(recorded: string[], current: string[], intent: string, constants: string[] = []) {
     const baseline = withLogicFacts(recorded);
     const logic = compareLogic(baseline,current);
     const comparableContext = baseline.includes(CONTEXT_COMPLETE) && current.includes(CONTEXT_COMPLETE);
@@ -125,9 +180,9 @@ export function compareFacts(recorded: string[], current: string[], intent: stri
             current.some(f=>f.startsWith(text.split(" reads=")[0]+" reads="));
         return !text.startsWith("Call context") || (comparableContext && text.startsWith("Call context: "));
     };
-    const added = current.filter(text => !baseline.includes(text) && comparable(text));
+    const added = current.filter(text => !baseline.includes(text) && !newlyReported(text,baseline) && comparable(text));
     const removed = baseline.filter(text => !current.includes(text) && comparable(text));
-    const delta = toDeltaEvidence([...deltaFacts(baseline,current,intent),
+    const delta = toDeltaEvidence([...constants.slice(0,6), ...changedAnnotations(baseline,current).slice(0,4), ...deltaFacts(baseline,current,intent),
         ...(logic?.values ?? []).map(change => change.text).filter(text => text.length <= 240).slice(0,4)]);
     return {added,removed,delta,logic,hasVisibleChange: added.length > 0 || removed.length > 0 || delta.length > 0 ||
         Boolean(logic?.reach.some(pair => pair.textChanged))};

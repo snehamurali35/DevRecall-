@@ -34,6 +34,7 @@ public final class SourceFactsExtractor {
             });
 
         List<MethodFacts> methods = new ArrayList<>();
+        var constants = new ConstantExtractor(cu);
         for (ClassOrInterfaceDeclaration type : cu.findAll(ClassOrInterfaceDeclaration.class)) {
             // Skip local/anonymous contexts without a stable qualified identity.
             if (type.getFullyQualifiedName().isEmpty()) continue;
@@ -58,7 +59,7 @@ public final class SourceFactsExtractor {
                     }).orElse("") + call.getNameAsString())
                     .toList();
                 // A bounded syntax tree preserves nesting and operators without
-                // exposing literal values, comments, or full source text.
+                // exposing comments, full source text, or values that look like secrets.
                 List<String> shape = new ArrayList<>();
                 boolean shapeComplete = method.getBody().map(body -> appendShape(body, 0, shape)).orElse(false);
                 var business = new BusinessFactsExtractor().extract(type, method, imports,
@@ -80,11 +81,13 @@ public final class SourceFactsExtractor {
                     method.getType().asString(),
                     fingerprint(method.toString()),
                     shape,
-                    shapeComplete, business.accesses(), business.behavior(), business.accessComplete(), business.complete()
+                    shapeComplete, business.accesses(), business.behavior(), business.accessComplete(), business.complete(),
+                    method.getParameters().stream().map(parameter -> parameter.getNameAsString()).toList(),
+                    business.behaviorWithValues(), constants.usedBy(type, method), Values.annotations(method)
                 ));
             }
         }
-        return new SourceFacts(path.toAbsolutePath().normalize().toString(), methods, new DependencyExtractor().extract(cu), null);
+        return new SourceFacts(path.toAbsolutePath().normalize().toString(), methods, new DependencyExtractor().extract(cu), null, constants.declared());
     }
 
     // Large enough for ordinary service methods: past either limit, guards cannot be compared at all.
@@ -100,7 +103,8 @@ public final class SourceFactsExtractor {
         else if (node instanceof UnaryExpr expr) name += ": " + expr.getOperator().asString();
         else if (node instanceof AssignExpr expr) name += ": " + expr.getOperator().asString();
         else if (node instanceof BooleanLiteralExpr expr) name += ": " + expr.getValue();
-        // Other literals deliberately contribute only their node class, not values.
+        // Any other literal shows its value, unless it looks like a secret.
+        else name += Values.value(node,Values.SHORT).map(value -> ": " + value).orElse("");
         name = name.substring(0, Math.min(name.length(), 140));
         shape.add("  ".repeat(depth) + name);
         boolean complete = true;

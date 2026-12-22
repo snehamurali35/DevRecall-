@@ -1,11 +1,11 @@
 /**
  * A small symbolic model of WHEN each call in a method is reached, derived from the analyzer's
- * redacted syntax shape. It lets a before/after scenario ("approved is false") be evaluated on
+ * syntax shape. It lets a before/after scenario ("approved is false") be evaluated on
  * both versions locally, without running any project code. It is lexical: exceptions thrown by
  * called methods, dispatch and field changes made elsewhere are not modelled, and anything it
  * cannot represent faithfully is `unknown`, never a guess.
  */
-import { CONTEXT_COMPLETE, callLabel, parseShape, render, simpleName } from "./ControlContext.js";
+import { CONTEXT_COMPLETE, callLabel, parseShape, renderWithin, simpleName } from "./ControlContext.js";
 export const LOGIC_COMPLETE = "Boolean logic coverage: complete";
 const LOGIC_PREFIX = "Boolean logic coverage: ";
 const VALUES_OMITTED = "Boolean values omitted: too many to list";
@@ -16,6 +16,7 @@ const MAX_VALUES = 16;
 const MAX_FACT = 160; // semanticFacts() truncates here; a cut expression must never be emitted
 const STORED_SYNTAX = 42; // semanticFacts() keeps at most this many syntax lines
 const MAX_ATOMS = 6;
+const MAX_ATOM = 80;
 const TRUE = { kind: "const", value: true };
 const FALSE = { kind: "const", value: false };
 const UNKNOWN = { kind: "unknown" };
@@ -126,6 +127,32 @@ export function evaluate(e, assume) {
         }
     }
 }
+const COMPARED = /^(.+) (<|>|==) (-?\d+(?:\.\d+)?|"[^"]*"|'[^']*')$|^(.+)\.equals\(("[^"]*")\)$/;
+/** "percent > 20" and "percent > 30" are separate conditions, but no number is above 30 and not above 20. */
+function possible(assume) {
+    const bySubject = new Map();
+    for (const [name, holds] of assume) {
+        const m = COMPARED.exec(name);
+        if (!m)
+            continue;
+        const subject = m[1] ?? m[4];
+        bySubject.set(subject, [...(bySubject.get(subject) ?? []), { op: m[2] ?? "==", value: m[3] ?? m[5], holds }]);
+    }
+    return [...bySubject.values()].every(tests => {
+        if (tests.length < 2)
+            return true;
+        const numbers = tests.every(test => /^-?\d/.test(test.value));
+        if (!numbers && tests.some(test => test.op !== "=="))
+            return true;
+        // One candidate on, beside and between all the values involved is enough to try every order.
+        const sorted = [...new Set(tests.map(test => Number(test.value)))].sort((a, b) => a - b);
+        const candidates = numbers
+            ? [...sorted, sorted[0] - 1, sorted[sorted.length - 1] + 1, ...sorted.slice(1).map((n, i) => (n + sorted[i]) / 2)]
+            : [...tests.map(test => test.value), "another value"];
+        return candidates.some(candidate => tests.every(({ op, value, holds }) => holds === (!numbers ? candidate === value
+            : op === "<" ? Number(candidate) < Number(value) : op === ">" ? Number(candidate) > Number(value) : Number(candidate) === Number(value))));
+    });
+}
 /** Exhaustive over the conditions involved, up to a small bound. */
 export function compareExpr(before, after) {
     const atoms = [...atomsOf(after, atomsOf(before))];
@@ -142,7 +169,8 @@ export function compareExpr(before, after) {
             if (digit)
                 assume.set(atom, digit === 1);
         }
-        partials.push(assume);
+        if (possible(assume))
+            partials.push(assume);
     }
     partials.sort((a, b) => a.size - b.size);
     let settled = true;
@@ -164,7 +192,7 @@ export function differingCases(before, after, limit = 3) {
     const cases = Array.from({ length: 2 ** atoms.length }, (_, n) => {
         const assume = new Map(atoms.map((atom, i) => [atom, Boolean(n & (1 << i))]));
         return { assume, before: evaluate(before, assume), after: evaluate(after, assume) };
-    });
+    }).filter(c => possible(c.assume));
     return cases.flatMap(c => c.before !== undefined && c.after !== undefined && c.before !== c.after
         ? [{ assume: c.assume, before: c.before, after: c.after }] : []).slice(0, limit);
 }
@@ -226,7 +254,7 @@ function toExpr(node, scope) {
         const c = toExpr(node.children[0], scope);
         return or(and(c, toExpr(node.children[1], scope)), and(not(c), toExpr(node.children[2], scope)));
     }
-    const atom = (text) => text.length > 80 || /[?`]/.test(text) || scope.isRebound(text)
+    const atom = (text) => text.length > MAX_ATOM || /[?`]/.test(text) || scope.isRebound(text)
         ? UNKNOWN : { kind: "atom", name: text };
     if (node.name === "BinaryExpr") {
         const [a, b] = node.children;
@@ -237,23 +265,24 @@ function toExpr(node, scope) {
         if (!faithful(node))
             return UNKNOWN;
         const op = node.detail ?? "";
+        const compared = (operator) => atom(renderWithin({ ...node, detail: operator }, MAX_ATOM));
         if (op === "==" || op === "!=") {
             // `approved == false` is the same condition as `!approved`.
             const literal = [a, b].find(n => n?.name === "BooleanLiteralExpr");
             const equal = literal
                 ? (literal.detail === "true" ? toExpr(literal === a ? b : a, scope) : not(toExpr(literal === a ? b : a, scope)))
-                : atom(render(a) + " == " + render(b));
+                : compared("==");
             return op === "==" ? equal : not(equal);
         }
         // Order comparisons share one atom so `>=` is seen as the opposite of `<`.
         if (op === "<")
-            return atom(render(a) + " < " + render(b));
+            return compared("<");
         if (op === ">=")
-            return not(atom(render(a) + " < " + render(b)));
+            return not(compared("<"));
         if (op === ">")
-            return atom(render(a) + " > " + render(b));
+            return compared(">");
         if (op === "<=")
-            return not(atom(render(a) + " > " + render(b)));
+            return not(compared(">"));
         return UNKNOWN;
     }
     if (!faithful(node))
@@ -264,9 +293,9 @@ function toExpr(node, scope) {
         return bound ?? (name ? atom(name) : UNKNOWN);
     }
     if (node.name === "FieldAccessExpr" && node.children[0]?.name === "ThisExpr") {
-        return scope.get("this." + simpleName(node)) ?? atom(render(node));
+        return scope.get("this." + simpleName(node)) ?? atom(renderWithin(node, MAX_ATOM));
     }
-    return node.name === "MethodCallExpr" || node.name === "FieldAccessExpr" ? atom(render(node)) : UNKNOWN;
+    return node.name === "MethodCallExpr" || node.name === "FieldAccessExpr" ? atom(renderWithin(node, MAX_ATOM)) : UNKNOWN;
 }
 /** Local or field name written by this node, if any. */
 function writtenName(node) {

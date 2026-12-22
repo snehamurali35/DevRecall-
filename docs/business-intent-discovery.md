@@ -9,7 +9,7 @@ It adds reusable lexical facts, not application-specific detectors.
   unique typed parameters/locals, JavaBean-style accessors, and observed assignments.
   It also records bounded guards, assignments/local initializers, invocation arguments,
   return expressions, conditional expressions, switches, loop conditions, and exception paths.
-  Non-boolean/non-null literals and comments are redacted. No runtime dispatch, aliases,
+  Comments and values that look like secrets are hidden. No runtime dispatch, aliases,
   database columns, actual query semantics, or framework interception are proven.
 * A data key is a candidate qualified declared type and property, e.g. `demo.Membership#active`.
   Getter/setter inference is a naming convention, not proof of implementation.
@@ -30,7 +30,7 @@ It adds reusable lexical facts, not application-specific detectors.
   there is no general deleted-file watcher or runtime whole-program dataflow analysis.
 * Historical review receives current/added/removed business facts and explicit read/write count
   deltas when extraction coverage permits. Partial or legacy coverage does not prove absence.
-  A literal-only value change may be invisible in semantic facts; no invented before/after values.
+  A value-only change is invisible for decisions recorded without values; no invented before/after values.
   The existing deterministic checks remain unchanged.
 
 ## Questions

@@ -1,0 +1,378 @@
+{
+  "model": "llama3.1:8b",
+  "writeCode": false,
+  "rows": [
+    {
+      "id": "discount-before-tax",
+      "set": "tune",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "The discount is subtracted before tax is applied, but the lexical first-call order has changed.",
+      "results": [
+        {
+          "decisionId": "DEC-discount-before-tax",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The discount is subtracted before tax is applied, but the lexical first-call order has changed.",
+          "consequence": "The discount may not be subtracted before tax is applied.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was (price - discount) * taxRate in the recorded version, now price * taxRate - discount in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Business: Return: price * taxRate - discount"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with price = 100, discount = 20, taxRate = 5: the recorded version returns 400, the current version returns 480 (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with price = 100, discount = 20, taxRate = 5: the recorded version returns 400, the current version returns 480 (result changed)"
+            }
+          ]
+        }
+      ],
+      "round": 1,
+      "seconds": 23
+    },
+    {
+      "id": "discount-named-steps",
+      "set": "tune",
+      "kind": "refactor",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 6,
+      "working": 0,
+      "calls": 4,
+      "explanation": "Both versions behave the same on example inputs, and the change is a rewrite.",
+      "results": [
+        {
+          "decisionId": "DEC-discount-named-steps",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "Both versions behave the same on example inputs, and the change is a rewrite.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (price, discount, taxRate)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was (price - discount) * taxRate in the recorded version, now total in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Business: Local initialization: net = price - discount"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Business: Local initialization: total = net * taxRate"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (price, discount, taxRate)"
+            },
+            {
+              "origin": "model",
+              "question": "What values are used by the changed method?",
+              "outcome": "Analysis failed: TypeError: cannot read property 'calls' of undefined. data.before and any tree can be null, and only the documented fields exist.",
+              "check": {
+                "kind": "code",
+                "name": "changed-method-values",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const readers = data.methods.filter(m => m.calls.includes(data.changedMethod.calls[0]));\n  return {answer: 'Values used by ' + data.changedMethod.name, findings: readers.flatMap(m => m.tree.children.map(n => code(n)))};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What values are written by the changed method?",
+              "outcome": "Analysis failed: TypeError: cannot read property 'calls' of undefined. data.before and any tree can be null, and only the documented fields exist.",
+              "check": {
+                "kind": "code",
+                "name": "changed-method-writes",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const writers = data.methods.filter(m => m.calls.includes(data.changedMethod.calls[0]));\n  return {answer: 'Values written by ' + data.changedMethod.name, findings: writers.flatMap(m => m.tree.children.map(n => code(n)))};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions obey the rule on the limit itself?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "limit-rule",
+                "params": {
+                  "limit": "0"
+                },
+                "code": "function analyze(data, params) {\n  const limit = params.limit;\n  const old = run(data.before, {price: limit, discount: 0, taxRate: 1});\n  const now = run(data.after, {price: limit, discount: 0, taxRate: 1});\n  if (now.undecided) return {answer: 'Not enough information', findings: []};\n  if (now.returned < 0 && !(old.returned < 0)) return {answer: 'The new version breaks the rule on the limit itself', findings: [data.after.name + ': price ' + limit + ', discount 0, taxRate 1 gave ' + old.returned + ', now gives ' + now.returned]};\n  return {answer: 'The new version obeys the rule on the limit itself', findings: []};\n}"
+              },
+              "hint": "run() returns undecided unless values has exactly these names: \"price\" (number), \"discount\" (number), \"taxRate\" (number)."
+            },
+            {
+              "origin": "model",
+              "question": "What values are written by the changed method?",
+              "outcome": "Analysis failed: TypeError: cannot read property 'calls' of undefined. data.before and any tree can be null, and only the documented fields exist.",
+              "check": {
+                "kind": "code",
+                "name": "analysis",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const writers = data.methods.filter(m => m.writes.includes(data.changedMethod.calls[0]));\n  return {answer: 'Values written by ' + data.changedMethod.name, findings: writers.flatMap(m => m.tree.children.map(n => code(n)))};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions obey the rule on the limit itself?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "analysis",
+                "params": {
+                  "limit": "100"
+                },
+                "code": "function analyze(data, params) {\n  const limit = params.limit;\n  const old = run(data.before, {price: limit, discount: 0, taxRate: 1});\n  const now = run(data.after, {price: limit, discount: 0, taxRate: 1});\n  if (now.undecided) return {answer: 'Not enough information', findings: []};\n  if (now.returned < 0 && !(old.returned < 0)) return {answer: 'The new version breaks the rule on the limit itself', findings: [data.after.name + ': price ' + limit + ', discount 0, taxRate 1 gave ' + old.returned + ', now gives ' + now.returned]};\n  return {answer: 'The new version obeys the rule on the limit itself', findings: []};\n}"
+              },
+              "hint": "run() returns undecided unless values has exactly these names: \"price\" (number), \"discount\" (number), \"taxRate\" (number)."
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions obey the rule on the limit itself?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "analysis",
+                "params": {
+                  "limit": "99"
+                },
+                "code": "function analyze(data, params) {\n  const limit = params.limit;\n  const old = run(data.before, {price: limit, discount: 0, taxRate: 1});\n  const now = run(data.after, {price: limit, discount: 0, taxRate: 1});\n  if (now.undecided) return {answer: 'Not enough information', findings: []};\n  if (now.returned < 0 && !(old.returned < 0)) return {answer: 'The new version breaks the rule on the limit itself', findings: [data.after.name + ': price ' + limit + ', discount 0, taxRate 1 gave ' + old.returned + ', now gives ' + now.returned]};\n  return {answer: 'The new version obeys the rule on the limit itself', findings: []};\n}"
+              },
+              "hint": "run() returns undecided unless values has exactly these names: \"price\" (number), \"discount\" (number), \"taxRate\" (number)."
+            }
+          ]
+        }
+      ],
+      "round": 1,
+      "seconds": 114
+    },
+    {
+      "id": "withdrawal-limit-skipped",
+      "set": "tune",
+      "kind": "limit",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 2,
+      "explanation": "The daily limit policy is no longer accessed, but the withdrawal limit is still verified.",
+      "results": [
+        {
+          "decisionId": "DEC-withdrawal-limit-skipped",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The daily limit policy is no longer accessed, but the withdrawal limit is still verified.",
+          "consequence": "A customer may be able to withdraw more than the daily limit.",
+          "evidence": [
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: READ demo.WithdrawalService#ledger (declared-field) · ledger"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Call count changed: dailyLimitPolicy.verify 1 → 0"
+            }
+          ]
+        }
+      ],
+      "round": 1,
+      "seconds": 58
+    },
+    {
+      "id": "paging-key-dropped",
+      "set": "tune",
+      "kind": "paging",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "The business logic has changed to not use the last evaluated key when creating a new ReportPage. This could potentially break the paging functionality.",
+      "results": [
+        {
+          "decisionId": "DEC-paging-key-dropped",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The business logic has changed to not use the last evaluated key when creating a new ReportPage. This could potentially break the paging functionality.",
+          "consequence": "If the last evaluated key is not used, clients may not be able to keep paging through all reports until none are left.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was new ReportPage(reports, response.lastEvaluatedKey()) in the recorded version, now new ReportPage(reports, null) in the current version"
+            },
+            {
+              "id": "C4",
+              "kind": "current",
+              "text": "Business: Local initialization: reports = new ArrayList<>()"
+            },
+            {
+              "id": "C6",
+              "kind": "current",
+              "text": "Business: Invocation: reports.add(new ReportView(item.newReport(), item.points(), item.actionTypes(), item.awardId())) [inside loop]"
+            }
+          ]
+        }
+      ],
+      "round": 1,
+      "seconds": 97
+    },
+    {
+      "id": "refund-both-updated",
+      "set": "tune",
+      "kind": "state change",
+      "expect": "no conflict",
+      "evidence": "another file",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 2,
+      "working": 0,
+      "calls": 4,
+      "explanation": "The refund job's behavior has changed, but the requirement still holds. The job now runs when the payment state is VOIDED, which is the current state.",
+      "results": [
+        {
+          "decisionId": "DEC-refund-both-updated",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The refund job's behavior has changed, but the requirement still holds. The job now runs when the payment state is VOIDED, which is the current state.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "RefundJob.java · demo.RefundJob#run() · bank.refund(payment) is guarded by if payment.getState() == PaymentState.VOIDED: with the recorded value PaymentState.CANCELLED it does not run, with the current value PaymentState.VOIDED it can run (starts running)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was payment.setState(PaymentState.CANCELLED) in the recorded version, now payment.setState(PaymentState.VOIDED) in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: WRITE demo.Payment#state (accessor-candidate) · payment.setState(PaymentState.VOIDED)"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Data access: READ demo.PaymentCanceller#store (declared-field) · store"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example for any input: the recorded version calls payment.setState(PaymentState.CANCELLED), then store.save(payment), the current version calls payment.setState(PaymentState.VOIDED), then store.save(payment) (expression changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the refund job use the payment state?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "refund-job-uses-payment-state",
+                "params": {
+                  "method": "demo.RefundJob#run",
+                  "property": "demo.Payment#state"
+                },
+                "code": "function analyze(data, params) {\n  const readers = data.methods.filter(m => m.reads.includes(params.property));\n  const writers = data.methods.filter(m => m.writes.includes(params.property));\n  const readersOfMethod = readers.filter(m => m.calls.includes(params.method));\n  return {answer: 'Methods that read ' + params.property + ' and write it to ' + params.method, findings: readersOfMethod.flatMap(m => m.owner + '#' + m.name + ': reads ' + params.property + ', writes it to ' + params.method)};\n}"
+              },
+              "hint": "data.methods entries that read demo.Payment#state: demo.RefundJob#run (calls: store.all, payment.getState, bank.refund). Select them with m.reads only and report the condition that uses the value."
+            },
+            {
+              "origin": "model",
+              "question": "Does the refund job use the payment state in the current version?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "model",
+              "question": "Does the refund job use the payment state in the recorded version?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "model",
+              "question": "Does the refund job use the payment state?",
+              "outcome": "Analysis failed: The code uses params.method but params gave no value. Add {\"name\":\"method\",\"value\":\"...\"} to params, taking the value from the input.",
+              "check": {
+                "kind": "code",
+                "name": "refund-job-uses-payment-state",
+                "params": {
+                  "property": "demo.Payment#state"
+                },
+                "code": "function analyze(data, params) {\n  const readers = data.methods.filter(m => m.reads.includes(params.property));\n  const writers = data.methods.filter(m => m.writes.includes(params.property));\n  const readersOfMethod = readers.filter(m => m.calls.includes(params.method));\n  return {answer: 'Methods that read ' + params.property + ' and write it to ' + params.method, findings: readersOfMethod.flatMap(m => m.owner + '#' + m.name + ': reads ' + params.property + ', writes it to ' + params.method)};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Does the refund job use the payment state in the current version?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "model",
+              "question": "Does the refund job use the payment state in the recorded version?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the code named in the requirement do?",
+              "outcome": "RefundJob.java · demo.RefundJob#run() · Business: Guard: payment.getState() == PaymentState.VOIDED [inside loop]; RefundJob.java · demo.RefundJob#run() · Business: Invocation: payment.getState() [inside loop]; RefundJob.java · demo.RefundJob#run() · Business: Invocation: bank.refund(payment) [inside loop > if payment.getState() == PaymentState.VOIDED]; RefundJob.java · demo.RefundJob#run() · Data access: READ demo.Payment#state (scoped-accessor-candidate) · payment.getState() == PaymentState.VOIDED [inside loop]"
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the changed value do there?",
+              "outcome": "RefundJob.java · demo.RefundJob#run() · bank.refund(payment) is guarded by if payment.getState() == PaymentState.VOIDED: with the recorded value PaymentState.CANCELLED it does not run, with the current value PaymentState.VOIDED it can run (starts running)"
+            }
+          ]
+        }
+      ],
+      "round": 1,
+      "seconds": 145
+    }
+  ]
+}

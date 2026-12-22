@@ -6,6 +6,7 @@ import { VerificationPresenter } from "./ui/VerificationPresenter";
 import { WorkspaceMonitor } from "./monitoring/WorkspaceMonitor";
 import { AutomaticQuestionService } from "./monitoring/AutomaticQuestionService";
 import { SemanticVerificationService } from "./monitoring/SemanticVerificationService";
+import { addValuesToDecisions } from "./ui/AddValues";
 import { reviewProposedAnalyses } from "./ui/AnalysisReview";
 
 export function activate(context: vscode.ExtensionContext) {
@@ -42,6 +43,19 @@ const monitor = new WorkspaceMonitor(
             return;
         }
         await reviewProposedAnalyses(folder.uri.fsPath);
+    }));
+    context.subscriptions.push(vscode.commands.registerCommand("devrecall.addValuesToDecisions", async () => {
+        const active = vscode.window.activeTextEditor?.document.uri;
+        const folder = (active && vscode.workspace.getWorkspaceFolder(active)) ?? vscode.workspace.workspaceFolders?.[0];
+        if (!folder || !vscode.workspace.isTrusted) {
+            vscode.window.showInformationMessage("DevRecall: Open a trusted workspace folder to update saved decisions.");
+            return;
+        }
+        try {
+            await addValuesToDecisions(folder.uri.fsPath, context.asAbsolutePath(path.join("..","analyzer")));
+        } catch (error) {
+            vscode.window.showErrorMessage("DevRecall: Saved decisions were not updated. " + String(error));
+        }
     }));
 
     

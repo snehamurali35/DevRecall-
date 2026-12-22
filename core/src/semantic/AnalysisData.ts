@@ -2,7 +2,8 @@ import path from "node:path";
 import type { MethodFacts } from "../models/Analysis.js";
 import type { DependencyIndex, MethodEntry } from "../dependencies/DependencyIndex.js";
 import type { AnalysisData, ProjectMethod } from "./AnalysisSandbox.js";
-import type { SemanticReviewJob } from "./SemanticEvidence.js";
+import { reviewedMethod, type SemanticReviewJob } from "./SemanticEvidence.js";
+import { constantsOf } from "./ShownValues.js";
 
 const MAX_FILES = 60;
 const MAX_METHODS = 300;
@@ -14,11 +15,10 @@ const propertiesUsed = (method: MethodFacts, mode: "READ" | "WRITE") =>
 /** Only analyzer facts from files verified against disk, nearest to the changed method first. */
 export async function analysisData(job: SemanticReviewJob, index: DependencyIndex | undefined,
                                    isCurrent: ((file: string) => Promise<boolean>) | undefined): Promise<AnalysisData> {
-    const file = job.relatedContext?.changedFile ?? job.decision.source.file;
-    const symbol = job.relatedContext?.changedSymbol ?? job.decision.source.symbol;
+    const { file, symbol } = reviewedMethod(job);
     const name = symbol.replace(/\(.*$/, "").split("#").pop() ?? symbol;
     const version = (v: { facts: string[]; calls?: string[]; shape?: string[] | null }) => ({
-        symbol, name, facts: v.facts, shape: v.shape ?? null,
+        symbol, name, facts: v.facts, shape: v.shape ?? null, constants: Object.fromEntries(constantsOf(v.facts)),
         calls: v.calls ?? v.facts.flatMap(text => /^Lexical call \d+: (.+)$/.exec(text)?.[1] ?? [])
     });
     const data: AnalysisData = {
@@ -48,8 +48,9 @@ export async function analysisData(job: SemanticReviewJob, index: DependencyInde
         if (data.methods.length >= MAX_METHODS || lines + (shape?.length ?? 0) > MAX_SHAPE_LINES) { data.truncated = true; break; }
         lines += shape?.length ?? 0;
         const item: ProjectMethod = { file: entry.file, symbol: method.symbol, owner: links.ownerType, name: links.methodName,
-            annotations: [...method.annotations, ...method.unresolvedAnnotations], calls: method.calls,
-            returnType: method.returnType ?? "", shape,
+            annotations: [...method.annotations, ...method.unresolvedAnnotations, ...(method.annotationValues ?? [])], calls: method.calls,
+            returnType: method.returnType ?? "", shape, parameters: method.parameterNames ?? [],
+            constants: Object.fromEntries((method.constants ?? []).flatMap(use => use.value === null ? [] : [[use.name, use.value]])),
             reads: propertiesUsed(method, "READ"), writes: propertiesUsed(method, "WRITE") };
         data.methods.push(item);
     }

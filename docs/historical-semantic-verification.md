@@ -78,7 +78,8 @@ annotation regression tests should still work without enabling semantic AI.
 
 - Source facts include bounded method syntax structure, names, operators, and
   boolean literals, alongside existing calls and annotations. No full method
-  source, comments, string or numeric literal values are passed by this path.
+  source or comments are passed by this path. Number and text values are, except
+  ones that look like secrets; see "Values" in follow-up-investigation.md.
   Identifiers and remembered intent can still be sensitive. Do not use on
   employer code without permission. The extension sends the new prompt
   directly only to its pinned loopback Ollama endpoint; a separately chosen

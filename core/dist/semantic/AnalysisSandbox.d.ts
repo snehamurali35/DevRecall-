@@ -7,16 +7,22 @@ export interface AnalysisResult {
     answer: string;
     findings: string[];
 }
+/** Inputs on which the analysis ran both versions to a result, and on how many of them the versions differed. */
+export interface TestedInputs {
+    inputs: number;
+    different: number;
+}
 export type SandboxOutcome = {
     ok: true;
     result: AnalysisResult;
+    tests: TestedInputs;
 } | {
     ok: false;
     error: string;
 };
 export declare const MAX_CODE = 4000;
 /** The contract given to the model. Keep in step with PRELUDE in AnalysisWorker and AnalysisData. */
-export declare const ANALYSIS_GUIDE = "Write plain JavaScript: function analyze(data, params) { ...; return {answer: \"one sentence\", findings: [\"Class#method: detail\", ...]}; }\ndata.before / data.after: the changed method, {symbol, name, calls:[\"payments.refund\"], facts:[text], tree}. data.before or a tree can be null when unknown.\ndata.methods: methods across the project, [{file, symbol, owner, name, annotations, calls, returnType, tree, reads, writes}]; tree is null for interface methods; reads and writes list properties such as \"demo.Order#status\".\ndata.delta: [text] describing the change. params: {name: string} values you supply; use params instead of hard-coding names so the function can be reused. Every params.x used in the code must also be listed in params with a value. Names are camelCase: params.methodName, never params.method-name.\nA tree node is {type, text, children, parent}. type is a JavaParser class: BlockStmt, IfStmt (children: condition, then, else), ReturnStmt, ThrowStmt, TryStmt, ForEachStmt, MethodCallExpr, AssignExpr (children: target, value), BinaryExpr, UnaryExpr, NameExpr, SimpleName, BooleanLiteralExpr.\nHelpers: nodes(tree, \"IfStmt\") all nodes of a type, calls(tree) -> [{name, target, args, node}], calls(tree, \"order.save\") only those calls, names(node) identifiers inside, code(node) short text.\nString and number values are not available. There is no file, network, import, require or console.\nfindings must name the methods or conditions found in data; return findings: [] when nothing was found.\nComplete example of one question:\n{\"question\":\"What do the methods that read the status return?\",\"check\":\"code\",\"call\":\"none\",\"assume\":[],\"name\":\"property-readers\",\"params\":[{\"name\":\"property\",\"value\":\"demo.Order#status\"}],\"code\":\"function analyze(data, params) {\\n  const readers = data.methods.filter(m => m.reads.includes(params.property));\\n  return {answer: 'Methods reading ' + params.property, findings: readers.map(m => m.owner + '#' + m.name + ': ' + nodes(m.tree, 'ReturnStmt').map(r => code(r.children[0])).join('; '))};\\n}\"}";
+export declare const ANALYSIS_GUIDE = "Write plain JavaScript: function analyze(data, params) { ...; return {answer: \"one sentence\", findings: [\"Class#method: detail\", ...]}; }\ndata.before / data.after: the changed method, {symbol, name, calls:[\"payments.refund\"], facts:[text], constants, tree}. data.before or a tree can be null when unknown.\nThere is no data.changedMethod: use data.after for the current version of the changed method.\ndata.methods: methods across the project, [{file, symbol, owner, name, annotations, calls:[\"payments.refund\"], returnType, tree, reads, writes}]; calls are strings such as \"payments.refund\", never \"Class#method\", and use calls(m.tree) for objects; tree is null for interface methods; reads and writes list properties such as \"demo.Order#status\".\ndata.delta: [text] describing the change. params: {name: string} values you supply; use params instead of hard-coding names so the function can be reused. Every params.x used in the code must also be listed in params with a value. Names are camelCase: params.methodName, never params.method-name. A value such as \"100\" arrives as the number 100.\nA tree node is {type, text, children, parent}. children is an array: the condition of an IfStmt is n.children[0], never n.children.condition. A node does not know its method, so build \"Class#method\" from m. type is a JavaParser class: BlockStmt, IfStmt (children: condition, then, else), ReturnStmt, ThrowStmt, TryStmt, ForEachStmt, MethodCallExpr, AssignExpr (children: target, value), BinaryExpr, UnaryExpr, NameExpr, SimpleName, BooleanLiteralExpr.\nHelpers: nodes(tree, \"IfStmt\") all nodes of a type, calls(tree) -> [{name, target, args, node}], calls(tree, \"order.save\") only those calls, names(node) identifiers inside such as \"getStatus\" (never \"demo.Order#status\"), code(node) short text.\nrun(method, values) executes a method (data.before, data.after or an entry of data.methods) on example values and returns {returned, threw, calls:[\"order.setStatus(Status.PAID)\"], undecided}. values maps parameters, constants and getters to values: {\"amount\": 100, \"MAX_AMOUNT\": 500, \"order.isPaid()\": false, \"order.getStatus()\": \"Status.NEW\"}. undecided names a value you still have to give.\nNumbers and texts appear in the tree with their value: code(n) gives total > 100 or role.equals(\"ADMIN\"); <literal> is a hidden value. run() already uses them, and the constants in data.before.constants and data.after.constants such as {MAX_AMOUNT: \"500\"}. There is no file, network, import, require or console.\nTest a limit at the limit itself, just beside it, and between the old and the new value.\nMethod and class names are single identifiers: a phrase such as \"refund job\" matches the class RefundJob (m.owner), never m.name.\nfindings must name the methods or conditions found in data; return findings: [] when nothing was found, or when every tested input obeyed the rule. A test only counts if it runs both data.before and data.after on inputs where they differ.\nComplete example of one question:\n{\"question\":\"Which conditions depend on the status?\",\"check\":\"code\",\"call\":\"none\",\"assume\":[],\"name\":\"property-conditions\",\"params\":[{\"name\":\"property\",\"value\":\"demo.Order#status\"}],\"code\":\"function analyze(data, params) {\\n  const readers = data.methods.filter(m => m.reads.includes(params.property));\\n  return {answer: 'Conditions in methods reading ' + params.property, findings: readers.flatMap(m => nodes(m.tree, 'IfStmt').map(n => m.owner + '#' + m.name + ': if ' + code(n.children[0])))};\\n}\"}\nExample code that TESTS a rule, here \"the fee is never negative\", on both versions:\nfunction analyze(data, params) {\n  const findings = [];\n  for (const amount of [0, 10, 500]) for (const credit of [0, 50]) {\n    const old = run(data.before, {amount, credit}), now = run(data.after, {amount, credit});\n    if (now.undecided) continue;\n    if (now.returned < 0 && !(old.returned < 0)) findings.push(data.after.name + ': amount ' + amount + ', credit ' + credit + ' gave ' + old.returned + ', now gives ' + now.returned);\n  }\n  return {answer: 'Inputs where the old version obeyed the rule and the new one breaks it', findings};\n}";
 export declare const parameterName: (name: string) => string;
 /** Parameters are strings, so `params.method-name` can only have meant a name, never a subtraction. */
 export declare function normalizeCode(source: string): string;
@@ -31,6 +37,7 @@ export interface AnalysisMethod {
     calls: string[];
     facts: string[];
     shape: string[] | null;
+    constants?: Record<string, string>;
 }
 export interface ProjectMethod {
     file: string;
@@ -44,6 +51,9 @@ export interface ProjectMethod {
     /** Candidate properties such as "demo.Membership#active", from the analyzer's data-access facts. */
     reads?: string[];
     writes?: string[];
+    /** Lets the method runner follow a call into this method. */
+    parameters?: string[];
+    constants?: Record<string, string>;
 }
 export interface AnalysisData {
     requirement: string;
@@ -54,9 +64,32 @@ export interface AnalysisData {
     /** True when the project was larger than the bounds below. */
     truncated: boolean;
 }
+/** How the two versions behaved on the same example inputs. */
+export interface VersionComparison {
+    same: number;
+    changed: number;
+    expression: number;
+    undecided: number;
+    /** Integer division or a cast was involved, whose exact result the tree does not show. */
+    imprecise: boolean;
+    /** The outcome depended on a number whose value is hidden. */
+    hidden: boolean;
+    inputs: Record<string, string>;
+    reason: string | null;
+    example: {
+        before: string;
+        after: string;
+        inputs: string[];
+        resultChanged: boolean;
+        callsChanged: boolean;
+    } | null;
+}
+/** Undefined when a version is unknown or the trees cannot be interpreted at all. */
+export declare function compareVersions(data: AnalysisData, onError?: (error: string) => void): Promise<VersionComparison | undefined>;
 export type GroundedOutcome = {
     kind: "found" | "nothing";
     result: AnalysisResult;
+    tests: TestedInputs;
 } | {
     kind: "error";
     error: string;

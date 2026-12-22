@@ -33,7 +33,7 @@
           "type": "boolean",
           "default": false,
           "scope": "resource",
-          "description": "Review confirmed unmonitored method requirements when source changes. Sends remembered intent, bounded redacted syntax facts and historical evidence to the loopback Ollama server. When the facts are not enough, the local model may write a small analysis function; it runs in an isolated WebAssembly sandbox over those facts, with no file, network or process access. Functions needed repeatedly are saved to devrecall-analyses.json and reused only after you approve them. Findings are advisory, not verified violations."
+          "description": "Review confirmed unmonitored method requirements when source changes. Sends remembered intent, bounded syntax facts with number and text values (values that look like secrets are hidden) and historical evidence to the loopback Ollama server. When the facts are not enough, the local model may write a small analysis function; it runs in an isolated WebAssembly sandbox over those facts, with no file, network or process access. Functions needed repeatedly are saved to devrecall-analyses.json and reused only after you approve them. Findings are advisory, not verified violations."
         }
       }
     },
@@ -45,6 +45,10 @@
       {
         "command": "devrecall.reviewProposedAnalyses",
         "title": "DevRecall: Review Proposed Analyses"
+      },
+      {
+        "command": "devrecall.addValuesToDecisions",
+        "title": "DevRecall: Add Values to Saved Decisions"
       }
     ]
   },

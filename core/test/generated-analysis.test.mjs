@@ -42,6 +42,7 @@ const NEED = "whether a database field written by one method is used in a query 
 const codeQuestion = (code = FIELD_USE, params = [{ name: "field", value: "Status" }]) => ({ question: "Is status still read by a query?",
     check: "code", call: "none", assume: [], name: "fieldUsedInFilter", params, code });
 
+const modelSteps = result => result.followUp.filter(step => step.origin === "model");
 async function review(job, rounds, options = {}, { second = "potential-conflict", missing = NEED } = {}) {
     const prompts = []; let asked = 0, reviews = 0;
     const provider = { generate: async (prompt, schema) => {
@@ -102,14 +103,14 @@ test("a change with no boolean: the model writes the analysis it lacks and finds
     const { result, prompts, job } = await review(makeJob(), [[codeQuestion()]], { index });
     assert.equal(result.status, "POTENTIAL_CONFLICT");
     assert.ok(result.evidence.some(fact => fact.kind === "analysis"));
-    assert.match(result.followUp[0].outcome, /demo\.RefundJob#pending: findByStatus/);
+    assert.match(modelSteps(result)[0].outcome, /demo\.RefundJob#pending: findByStatus/);
     assert.match(prompts.at(-1), /generated, unreviewed/);
     assert.ok(!job.evidence.some(fact => fact.kind === "analysis"));
 });
 
 test("a failed analysis is corrected in the second round", async () => {
     const { result, prompts } = await review(makeJob(), [[codeQuestion("function analyze(data) { return data.nope.x; }")], [codeQuestion()]], { index });
-    assert.match(result.followUp[0].outcome, /Analysis failed: TypeError/);
+    assert.match(modelSteps(result)[0].outcome, /data\.nope does not exist\. data has before and after/);
     assert.match(prompts[2], /data\.nope\.x/);
     assert.equal(result.status, "POTENTIAL_CONFLICT");
 });
@@ -137,7 +138,7 @@ test("generated evidence alone cannot support a conflict", async () => {
 
 test("files that changed on disk are left out of project-wide analyses", async () => {
     const { result } = await review(makeJob(), [[codeQuestion()]], { index, isCurrent: async f => f !== "RefundJob.java" }, { second: "no-conflict-observed" });
-    assert.match(result.followUp[0].outcome, /found nothing/);
+    assert.match(modelSteps(result)[0].outcome, /found nothing/);
     assert.equal(result.status, "UNKNOWN");
 });
 
@@ -212,8 +213,8 @@ test("test mode investigates after a first-pass conflict and never hides it", as
                 evidenceIds: ["C", "R"].map(cite), explanation: "The status is no longer written.", consequence: "Refunds are missed." }] };
         } };
         const [outcome] = await Array.fromAsync(new SemanticReviewService(provider,
-            { index, requireAnalysis, onStep: step => log.push(step.outcome) }).reviewWithRecovery([job]));
-        assert.equal(outcome.result.status, "POTENTIAL_CONFLICT");
+            { ...(requireAnalysis ? { index } : {}), requireAnalysis, onStep: step => log.push(step.outcome) }).reviewWithRecovery([job]));
+        assert.ok(outcome.result.status === "POTENTIAL_CONFLICT" || outcome.result.needsReview, "The finding stays visible");
         return { ...outcome, schemas, log };
     };
     const normal = await run(false);
@@ -225,11 +226,11 @@ test("test mode investigates after a first-pass conflict and never hides it", as
     assert.deepEqual(first.enough, { enum: [false] });
     assert.deepEqual(first.questions.items.properties.check.enum, ["code"]);
     assert.equal(first.questions.items.properties.code.maxLength, undefined);
-    assert.equal(typeof forced.schemas[2].properties.enough.type, "string", "Later rounds are not forced");
     assert.ok(forced.result.followUp.some(step => step.check?.kind === "code" && /findByStatus/.test(step.outcome)));
 
     const failed = await run(true, "function analyze() { throw new Error('no'); }");
-    assert.match(failed.result.followUp[0].outcome, /Analysis failed/);
+    assert.match(modelSteps(failed.result)[0].outcome, /Analysis failed/);
+    assert.equal(typeof failed.schemas[2].properties.enough.type, "string", "Later rounds are not forced");
 });
 
 // ---- Replayed from the first run with qwen2.5-coder:14b on examples/business-intent-demo --------
@@ -261,16 +262,16 @@ test("real run: the second round is told what failed, and an unchanged function 
     const wrong = codeQuestion(REAL_CODE, []);
     const { result, prompts } = await review(makeJob(), [[wrong], [wrong, codeQuestion(REAL_CODE, [{ name: "method-name", value: "pending" }])]], { index });
     assert.match(prompts[2], /These functions FAILED[\s\S]*params\.methodName but params gave no value/);
-    assert.match(result.followUp[1].outcome, /already failed/);
-    assert.match(result.followUp[2].outcome, /RefundJob\.java/);
+    assert.match(modelSteps(result)[1].outcome, /already gave no result/);
+    assert.match(modelSteps(result)[2].outcome, /RefundJob\.java/);
 });
 
 test("the example in the prompt is itself a working analysis", async () => {
     const { ANALYSIS_GUIDE } = await import("../dist/semantic/AnalysisSandbox.js");
-    const example = JSON.parse(ANALYSIS_GUIDE.split("Complete example of one question:\n")[1]);
+    const example = JSON.parse(ANALYSIS_GUIDE.split("Complete example of one question:\n")[1].split("\n")[0]);
     const run = await runGrounded(example.code, { ...data, methods: [{ ...data.methods[0], reads: ["demo.Order#status"],
-        shape: ["BlockStmt", "  ReturnStmt", "    NameExpr", "      SimpleName: status"] }] }, { property: example.params[0].value });
-    assert.deepEqual(run.result.findings, ["demo.RefundJob#pending: status"]);
+        shape: ["BlockStmt", "  IfStmt", "    NameExpr", "      SimpleName: status", "    BlockStmt"] }] }, { property: example.params[0].value });
+    assert.deepEqual(run.result.findings, ["demo.RefundJob#pending: if status"]);
 });
 
 test("real run: an access change is not reported against the locking requirement", async () => {
@@ -309,4 +310,249 @@ test("locking code that did change, and a second review that sees no connection"
     } };
     const [outcome] = await Array.fromAsync(new SemanticReviewService(provider, { index }).reviewWithRecovery([other]));
     assert.equal(outcome.result.status, "UNKNOWN");
+});
+
+// ---- Conflicts that rest on code the review has not seen --------------------------------------
+async function firstConflict(job, { second = "potential-conflict", cite = ["C", "R", "Q"], needsOtherCode = "no", questions = [], options = { index } } = {}) {
+    const prompts = []; let reviews = 0, asked = 0;
+    const provider = { generate: async (prompt, schema) => {
+        prompts.push(prompt);
+        if (schema.properties.enough) return questions[asked] ? { enough: false, missing: NEED, questions: [questions[asked++]] } : { enough: true, missing: "", questions: [] };
+        const facts = Object.keys(JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0].facts);
+        const pick = letters => letters.map(l => facts.find(id => id.replace(/^J1\./, "").startsWith(l))).filter(Boolean);
+        return { results: [{ reviewId: "J1", decisionId: job.decision.id, confidence: "high",
+            ...(++reviews === 1 ? { needsOtherCode, status: "potential-conflict", evidenceIds: pick(["C", "R", "D"]) }
+                : { requirementTopic: "t", changeAffectsTopic: "yes", status: second, evidenceIds: pick(cite) }),
+            explanation: "member.isActive or the status changed.", consequence: "Refunds are missed." }] };
+    } };
+    const [outcome] = await Array.fromAsync(new SemanticReviewService(provider, options).reviewWithRecovery([job]));
+    return { result: outcome.result, prompts };
+}
+
+test("a guessed conflict about a named class is investigated, and one answer is enough", async () => {
+    const { result, prompts } = await firstConflict(makeJob(), { questions: [codeQuestion(), codeQuestion()] });
+    assert.equal(prompts.length, 3, "first review, one round of questions, second review");
+    assert.match(prompts[1], /depends on demo\.RefundJob, which is not in the facts/);
+    assert.equal(result.status, "POTENTIAL_CONFLICT");
+    assert.ok(result.followUp.some(step => step.check?.kind === "code"));
+});
+
+test("a guess that cannot be confirmed stays visible as unconfirmed", async () => {
+    for (const second of ["insufficient-evidence", "no-conflict-observed"]) {
+        // The model's own function is not enough to clear a suspicion.
+        const { result } = await firstConflict(makeJob(), { second, cite: ["G"], questions: [codeQuestion()] });
+        assert.equal(result.status, "UNKNOWN");
+        assert.equal(result.needsReview, true);
+        assert.match(result.explanation, /not confirmed because .*demo\.RefundJob/);
+    }
+});
+
+test("the model can say itself that its conflict needs other code", async () => {
+    const quiet = await firstConflict(makeJob(), { options: {} });
+    assert.equal(quiet.prompts.length, 1);
+    const flagged = await firstConflict(makeJob(), { options: {}, needsOtherCode: "yes" });
+    assert.ok(flagged.prompts.length > 1);
+    assert.equal(flagged.result.needsReview, true);
+});
+
+test("real run: the canDownload conflict is still reported after one model call", async () => {
+    for (const needsOtherCode of ["no", "yes"]) {
+        const { result, prompts } = await firstConflict(accessJob(STRICT), { needsOtherCode });
+        assert.equal(result.status, "POTENTIAL_CONFLICT");
+        assert.equal(prompts.length, 1);
+    }
+});
+
+test("changed statements are paired with their direction, and never by guessing", async () => {
+    const { deltaFacts } = await import("../dist/semantic/DeltaFacts.js");
+    const facts = (...lines) => [...lines.map(l => "Business: " + l), "Business fact coverage: complete bounded lexical extraction"];
+    assert.deepEqual(deltaFacts(facts("Invocation: order.setPhase(OrderPhase.CLOSED)"), facts("Invocation: order.setPhase(OrderPhase.SETTLED)"), ""),
+        ["Statement changed: was order.setPhase(OrderPhase.CLOSED) in the recorded version, now order.setPhase(OrderPhase.SETTLED) in the current version"]);
+    assert.deepEqual(deltaFacts(facts("Invocation: a.set(X)", "Invocation: a.set(Y)"), facts("Invocation: a.set(Z)"), ""), []);
+    assert.deepEqual(deltaFacts(facts("Invocation: a.set(X)"), facts("Invocation: b.set(X)"), ""), []);
+});
+
+test("a newer analyzer does not make a recorded loop look changed", async () => {
+    const { compareFacts } = await import("../dist/semantic/DeltaFacts.js");
+    const done = "Business fact coverage: complete bounded lexical extraction", guard = "Business: Guard: order.getPhase() == OrderPhase.CLOSED [inside loop]";
+    const access = "Data access: READ demo.Order#phase (scoped-accessor-candidate) · order.getPhase() == OrderPhase.CLOSED [inside loop]";
+    assert.equal(compareFacts([guard, done], [access, guard, done], "").hasVisibleChange, false);
+    assert.equal(compareFacts(["Business: Return: void", done], [access, guard, done], "").hasVisibleChange, true);
+    const plain = { ...reader, dataAccesses: [] };
+    assert.equal(methodFingerprint(plain), methodFingerprint({ ...plain, dataAccesses: [{ key: "demo.Order#phase", mode: "READ", kind: "scoped-accessor-candidate", context: "x" }] }));
+});
+
+test("a changed value is applied to the reader's condition, and nothing is guessed", async () => {
+    const { readerEffects } = await import("../dist/semantic/ReaderCheck.js");
+    const key = "demo.Order#phase", write = v => `Data access: WRITE ${key} (accessor-candidate) · order.setPhase(${v})`;
+    const effect = (guard, before = "OrderPhase.CLOSED", after = "OrderPhase.SETTLED") => readerEffects(
+        { evidence: [{ id: "A1", kind: "added", text: write(after) }, { id: "R1", kind: "removed", text: write(before) }] },
+        [{ file: "J.java", method: { ...reader, dataAccesses: [{ key, mode: "READ", kind: "x", context: "x" }],
+            behaviorFacts: [`Invocation: archive.add(order) [inside loop > ${guard}]`] } }])[0]?.effect;
+    const expected = [
+        ["if order.getPhase() == OrderPhase.CLOSED", "stops"], ["if order.getPhase() == OrderPhase.SETTLED", "starts"],
+        ["if OrderPhase.CLOSED == order.getPhase()", "stops"], ["if order.getPhase() != OrderPhase.CLOSED", "starts"],
+        ["else order.getPhase() == OrderPhase.CLOSED", "starts"], ["if order.getPhase().equals(OrderPhase.CLOSED)", "stops"],
+        ["if ready && order.getPhase() == OrderPhase.CLOSED", "stops"], ["if order.getPhase() == OrderPhase.OPEN", "same"],
+        // Not decidable from this condition alone.
+        ["if ready || order.getPhase() == OrderPhase.CLOSED", undefined], ["if order.getPhase() == wanted", undefined],
+        ["if order.getPhase() == Other.CLOSED", undefined], ["if other.getState() == OrderPhase.CLOSED", undefined],
+        ["else ready && order.getPhase() == OrderPhase.CLOSED", undefined]
+    ];
+    for (const [guard, result] of expected) assert.equal(effect(guard), result, guard);
+    assert.equal(effect("if order.getPhase() == OrderPhase.CLOSED", "OrderPhase.CLOSED", "next"), undefined);
+    assert.equal(effect("if order.getPhase() == REDACTED_LITERAL", "REDACTED_LITERAL", "OrderPhase.SETTLED"), undefined);
+    assert.equal(effect("if order.isPhase()", "true", "false"), "stops");
+    assert.equal(effect("if !order.isPhase()", "true", "false"), "starts");
+});
+
+test("real run: a second review that forgets to cite the change is corrected once, and the slip is logged", async () => {
+    const job = makeJob(), log = [], prompts = [];
+    const provider = { generate: async (prompt, schema) => {
+        if (schema.properties.enough) return prompts.length ? { enough: true, missing: "", questions: [] } : { enough: false, missing: NEED, questions: [codeQuestion()] };
+        const facts = Object.keys(JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0].facts);
+        const pick = letter => facts.find(id => id.replace(/^J1\./, "").startsWith(letter));
+        const second = "changeAffectsTopic" in schema.properties.results.items.properties;
+        if (second) prompts.push(prompt);
+        return { results: [{ reviewId: "J1", decisionId: job.decision.id, status: "potential-conflict", confidence: "high",
+            evidenceIds: (!second ? ["C", "R"] : prompts.length === 1 ? ["G"] : ["G", "A", "R"]).map(pick), changeAffectsTopic: "yes", explanation: "x", consequence: "y" }] };
+    } };
+    const [{ result }] = await Array.fromAsync(new SemanticReviewService(provider, { index, onStep: step => log.push(step.outcome) }).reviewWithRecovery([job]));
+    assert.equal(result.status, "POTENTIAL_CONFLICT");
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[1], /PREVIOUS ANSWER WAS REJECTED: Conflict did not cite/);
+    assert.ok(log.some(line => /Cited: G1\. Asking once more/.test(line)), log.join("\n"));
+});
+
+// ---- Running both versions on example inputs --------------------------------------------------
+const bodyOf = (...statements) => ["BlockStmt", ...statements.flat().map(line => "  " + line)];
+const nest = lines => lines.map(line => "  " + line);
+const nameOf = n => ["NameExpr", "  SimpleName: " + n], op = (o, a, b) => ["BinaryExpr: " + o, ...nest(a), ...nest(b)];
+const returns = e => ["ReturnStmt", ...nest(e)], when = (c, ...then) => ["IfStmt", ...nest(c), "  BlockStmt", ...then.flat().map(l => "    " + l)];
+const callOn = (scope, n, ...args) => ["MethodCallExpr", ...nest(nameOf(scope)), "  SimpleName: " + n, ...args.flatMap(nest)];
+const compareBodies = async (a, b, methods = []) => {
+    const { compareVersions } = await import("../dist/semantic/AnalysisSandbox.js");
+    const version = shape => ({ symbol: "demo.T#t()", name: "t", calls: [], facts: [], shape });
+    return compareVersions({ ...data, before: version(a), after: version(b), methods });
+};
+
+test("both versions run on the same inputs: arithmetic, guards, helpers and call order", async () => {
+    const amount = nameOf("amount"), fee = nameOf("fee");
+    const sum = await compareBodies(bodyOf(returns(op("+", amount, fee))), bodyOf(returns(op("+", fee, amount))));
+    assert.ok(sum.same === 150 && !sum.changed);
+    const boundary = await compareBodies(bodyOf(returns(op(">=", amount, fee))), bodyOf(returns(op(">", amount, fee))));
+    assert.ok(boundary.changed > 0 && boundary.example.resultChanged);
+    const helper = await compareBodies(bodyOf(returns(op("*", amount, fee))), bodyOf(returns(["MethodCallExpr", "  SimpleName: times", ...nest(amount), ...nest(fee)])),
+        [{ file: "T.java", symbol: "demo.T#times(int, int)", owner: "demo.T", name: "times", annotations: [], calls: [], returnType: "int", parameters: ["x", "y"], shape: bodyOf(returns(op("*", nameOf("x"), nameOf("y")))) }]);
+    assert.equal(helper.same, 150);
+    const reserve = ["ExpressionStmt", ...nest(callOn("stock", "reserve", nameOf("cart")))], charge = ["ExpressionStmt", ...nest(callOn("bank", "charge", nameOf("cart")))];
+    const order = await compareBodies(bodyOf(reserve, charge), bodyOf(charge, reserve));
+    assert.ok(order.changed === 150 && order.example.callsChanged);
+    const guard = await compareBodies(bodyOf(when(callOn("order", "isPaid"), charge)), bodyOf(charge));
+    assert.deepEqual(guard.inputs, { "order.isPaid()": "boolean" });
+    assert.ok(guard.changed > 0);
+});
+
+test("what cannot be interpreted or seen is never called the same", async () => {
+    const amount = nameOf("amount"), number = ["IntegerLiteralExpr"];
+    const hidden = await compareBodies(bodyOf(returns(op(">", amount, number))), bodyOf(returns(op(">", amount, number))));
+    assert.equal(hidden.hidden, true);
+    assert.equal((await compareBodies(bodyOf(returns(op("/", amount, nameOf("n")))), bodyOf(returns(op("/", amount, nameOf("n")))))).imprecise, true);
+    const locked = bodyOf(["SynchronizedStmt", "  ThisExpr", "  BlockStmt"]);
+    assert.ok((await compareBodies(locked, locked)).undecided > 0);
+    assert.equal(await compareBodies(null, bodyOf(returns(amount))), undefined);
+});
+
+test("generated code can test a rule with run(), and is told which values it left out", async () => {
+    const fee = { ...data, before: { ...data.after, name: "fee", shape: bodyOf(returns(op("+", nameOf("amount"), nameOf("credit")))) },
+        after: { ...data.after, name: "fee", shape: bodyOf(returns(op("-", nameOf("amount"), nameOf("credit")))) } };
+    const { ANALYSIS_GUIDE } = await import("../dist/semantic/AnalysisSandbox.js");
+    const example = ANALYSIS_GUIDE.split("on both versions:\n")[1];
+    const outcome = await runGrounded(example, fee, {});
+    assert.equal(outcome.kind, "found");
+    assert.ok(outcome.result.findings.includes("fee: amount 0, credit 50 gave 50, now gives -50"), JSON.stringify(outcome));
+    const missing = await runAnalysis("function analyze(data) { return {answer: 'x', findings: [String(run(data.after, {amount: 1}).undecided) + run(data.after, {amount: 1}).returned]}; }",
+        { ...fee, after: { ...fee.after, shape: bodyOf(returns(op(">", nameOf("amount"), nameOf("credit")))) } }, {});
+    assert.match(missing.result.findings[0], /needs a value for credit/);
+});
+
+// ---- Functions llama3.1:8b really wrote in the evaluation of 2026-12-22 -----------------------
+const total = body => ({ symbol: "demo.PriceCalculator#total(double, double, double)", name: "total", calls: [], facts: [], shape: bodyOf(returns(body)) });
+const [price, discount, tax] = ["price", "discount", "taxRate"].map(nameOf);
+const discountFirst = total(op("*", ["EnclosedExpr", ...nest(op("-", price, discount))], tax)), taxFirst = total(op("-", op("*", price, tax), discount));
+const LIMIT_TEST = `function analyze(data, params) {
+  const limit = params.limit;
+  const old = run(data.before, {price: limit, discount: 0, taxRate: 1});
+  const now = run(data.after, {price: limit, discount: 0, taxRate: 1});
+  if (now.undecided) return {answer: 'Not enough information', findings: []};
+  if (now.returned < 0 && !(old.returned < 0)) return {answer: 'Broken', findings: [data.after.name]};
+  return {answer: 'The new version obeys the rule on the limit itself', findings: []};
+}`;
+
+test("real run: a number that arrives as text is a number, and data.changedMethod is the changed method", async () => {
+    const same = { ...data, before: discountFirst, after: discountFirst };
+    const seen = await runAnalysis(`function analyze(data, params) {
+        const r = run(data.after, {price: params.price, discount: "20", taxRate: 2});
+        return {answer: data.changedMethod.name, findings: [String(r.returned), String(params.price + 1)]};
+    }`, same, { price: "100" });
+    assert.deepEqual([seen.result?.answer, seen.result?.findings], ["total", ["160", "101"]], JSON.stringify(seen));
+    const wrong = await runAnalysis("function analyze(data) { return {answer: 'x', findings: [data.fields[0]]}; }", same, {});
+    assert.match(wrong.error, /data\.fields does not exist\. data has before and after/);
+    // A missing number used to give the text "(100 - discount)", which is never below zero: a rule that seems to hold.
+    const partial = await runAnalysis("function analyze(data) { const r = run(data.after, {price: 100}); return {answer: 'x', findings: [String(r.returned), r.undecided]}; }", same, {});
+    assert.deepEqual(partial.result.findings, ["undefined", "needs a value for discount, taxRate"]);
+});
+
+test("real run: 'the rule still holds' counts only if the test could have shown a difference", async () => {
+    const tests = async (after, values) => (await runGrounded(LIMIT_TEST.replaceAll("discount: 0, taxRate: 1", values), { ...data, before: discountFirst, after }, { limit: "100" })).tests;
+    assert.deepEqual(await tests(discountFirst, "discount: 0, taxRate: 1"), { inputs: 1, different: 0 });
+    assert.deepEqual(await tests(taxFirst, "discount: 0, taxRate: 1"), { inputs: 1, different: 0 });
+    assert.deepEqual(await tests(taxFirst, "discount: 20, taxRate: 2"), { inputs: 1, different: 1 });
+    assert.deepEqual(await tests(taxFirst, "discount: 20"), { inputs: 0, different: 0 }, "Undecided runs are no test");
+});
+
+const priceJob = after => ({ ...makeJob(), decision: { ...makeJob().decision, requirement: "The discount is subtracted before tax is applied.", dataKeys: [] }, logic: undefined,
+    evidence: [{ id: "C1", kind: "current", text: "Business: Return: x" }, { id: "D1", kind: "delta", text: "Statement changed: was a in the recorded version, now b in the current version" }],
+    versions: { before: { facts: [], shape: discountFirst.shape }, after: { facts: [], shape: after.shape } }, hasVisibleChange: true });
+async function reviewPrice(after, code) {
+    const prompts = [];
+    let round = 0;
+    const provider = { generate: async (prompt, schema) => {
+        prompts.push(prompt);
+        if (schema.properties.enough) return round++ ? { enough: true, missing: "", questions: [] } : { enough: false, missing: "whether the rule holds",
+            questions: [{ question: "Does the rule hold?", check: "code", call: "none", assume: [], name: "limit-test", params: [{ name: "limit", value: "100" }], code }] };
+        const second = "changeAffectsTopic" in schema.properties.results.items.properties;
+        return { results: [{ reviewId: "J1", decisionId: "DEC-1", confidence: "high", needsOtherCode: "no", requirementTopic: "t", changeAffectsTopic: "yes", explanation: "x", consequence: "y",
+            status: second ? "potential-conflict" : "insufficient-evidence", evidenceIds: second ? ["C1", "D1"] : [] }] };
+    } };
+    const job = priceJob(after);
+    job.decision = { ...job.decision, id: "DEC-1" };
+    for await (const { result, failure } of new SemanticReviewService(provider, {}).reviewWithRecovery([job])) return { result, failure, prompts };
+}
+
+test("an empty test on inputs where nothing changed is sent back with inputs that differ; a real one becomes evidence", async () => {
+    const weak = await reviewPrice(taxFirst, LIMIT_TEST);
+    const [step] = modelSteps(weak.result);
+    assert.match(step.outcome, /found nothing/);
+    assert.match(step.hint, /same result on every input you tried.*They differ with price = \d+, discount = \d+, taxRate = \d+/);
+    const real = await reviewPrice(taxFirst, LIMIT_TEST.replaceAll("discount: 0, taxRate: 1", "discount: 20, taxRate: 2"));
+    assert.match(modelSteps(real.result)[0].outcome, /obeys the rule.* Tested: 1 example input on both versions, 1 with a different result; no input that breaks the rule was reported\./);
+    assert.ok(real.prompts.at(-1).includes("generated, unreviewed"), "The second review sees the test");
+});
+
+test("a reported conflict carries the change as computed, whatever the model's wording", async () => {
+    const { result } = await reviewPrice(taxFirst, LIMIT_TEST);
+    assert.equal(result.status, "POTENTIAL_CONFLICT");
+    assert.match(result.change, /^Example with .*the recorded version returns .*the current version returns .*\(result changed\)$/);
+});
+
+test("real run: a parameter dropped from the correction keeps its earlier value, and Class#method is not a call", async () => {
+    const code = "function analyze(data, params) { return {answer: 'x', findings: data.methods.filter(m => m.reads && m.reads.includes(params.property) && m.calls.includes(params.method)).map(m => m.name)}; }";
+    const question = params => ({ ...codeQuestion(code, params) });
+    const { result } = await review(makeJob(), [[question([{ name: "method", value: "demo.RefundJob#run" }, { name: "property", value: "demo.Order#status" }])],
+        [question([{ name: "property", value: "demo.Order#total" }])]]);
+    const steps = modelSteps(result);
+    assert.match(steps[0].hint, /m\.calls never contains "demo\.RefundJob#run"/);
+    assert.equal(steps[1].check.params.method, "demo.RefundJob#run");
+    assert.doesNotMatch(steps[1].outcome, /gave no value/);
 });

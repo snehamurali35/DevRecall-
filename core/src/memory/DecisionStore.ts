@@ -27,10 +27,22 @@ export class DecisionStore {
         }
     }
 
-    /** Serialize writes within this extension/core process. Not a multi-process lock. */
     async save(decision: Decision): Promise<void> {
+        await this.queued(() => this.append(decision));
+    }
+
+    /** Replaces the decisions with an edited copy of what is stored now. */
+    async update(edit: (decisions: Decision[]) => Decision[]): Promise<void> {
+        await this.queued(async () => {
+            const memory = await this.load();
+            await this.write({ ...memory, decisions: edit(memory.decisions) });
+        });
+    }
+
+    /** Serialize writes within this extension/core process. Not a multi-process lock. */
+    private async queued(change: () => Promise<void>): Promise<void> {
         const previous = DecisionStore.writes.get(this.filePath) ?? Promise.resolve();
-        const write = previous.catch(() => undefined).then(() => this.append(decision));
+        const write = previous.catch(() => undefined).then(change);
         DecisionStore.writes.set(this.filePath, write);
         try {
             await write;
@@ -62,6 +74,10 @@ export class DecisionStore {
         }
         // A later accepted answer may resolve an earlier unresolved entry; history is preserved.
         memory.decisions.push(decision);
+        await this.write(memory);
+    }
+
+    private async write(memory: DecisionMemory): Promise<void> {
         const temporary = `${this.filePath}.${randomUUID()}.tmp`;
         try {
             await writeFile(temporary, JSON.stringify(memory, null, 2) + "\n", "utf-8");

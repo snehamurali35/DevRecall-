@@ -1,6 +1,8 @@
 import type { AIProvider } from "../ai/AIProvider.js";
-import type { DependencyIndex } from "../dependencies/DependencyIndex.js";
-import type { SemanticEvidence, SemanticReviewJob } from "./SemanticEvidence.js";
+import type { DependencyIndex, MethodEntry } from "../dependencies/DependencyIndex.js";
+import { type SemanticEvidence, type SemanticReviewJob } from "./SemanticEvidence.js";
+import { type ReaderEffect } from "./ReaderCheck.js";
+import { type AnalysisData, type VersionComparison } from "./AnalysisSandbox.js";
 import { type AnalysisToolbox } from "./AnalysisToolbox.js";
 /**
  * Second look before a review that found no conflict is accepted.
@@ -45,6 +47,8 @@ export interface FollowUpStep {
     question: string;
     check?: FollowUpCheck;
     outcome: string;
+    /** For the model only: what to correct in a function that failed or found nothing. */
+    hint?: string;
 }
 export interface FollowUpFindings {
     steps: FollowUpStep[];
@@ -58,22 +62,52 @@ export interface FollowUpFindings {
     asked: boolean;
     /** Changes touching the remembered intent. While any exist, "no conflict" cannot be concluded. */
     unresolved: string[];
+    /** What the changed value does to the code the requirement names, computed from its conditions. */
+    readers: (ReaderEffect & {
+        id: string;
+    })[];
+    /** The built-in comparison. It is no answer to what the model asked for. */
+    behavior?: string;
 }
+/** Evidence the investigation found, beyond comparing the two versions. */
+export declare const gathered: (findings: FollowUpFindings) => SemanticEvidence[];
 /** True when a condition, guard or boolean value differs from the recorded version. */
 export declare function conditionChanged(job: SemanticReviewJob): boolean;
+/** Both versions, run on the same example inputs before any verdict is accepted. */
+export interface BehaviorCheck {
+    data: AnalysisData;
+    comparison?: VersionComparison;
+    /** Every example was decided and identical, and nothing outside the method body changed. */
+    equivalent: boolean;
+    text?: string;
+}
 /**
  * A requirement confirmed as "use optimistic locking" often mentions the property being protected,
  * so shared words make any change to that property look relevant. It is about how writes are
  * coordinated: a change with no trace of that on either side cannot show it was broken.
  */
 export declare function outsideLockingConcern(job: SemanticReviewJob): boolean;
+/**
+ * Methods of classes the requirement names in words ("the nightly archive job" names ArchiveJob)
+ * that appear nowhere in the evidence. A verdict about them would be a guess.
+ */
+export declare function unseenCode(job: SemanticReviewJob, index: DependencyIndex | undefined): MethodEntry[];
+/**
+ * What a first-pass conflict still rests on, or undefined when the facts already show it: a
+ * changed condition on what the requirement is about can be judged without other code.
+ */
+export declare function unverifiedConflict(job: SemanticReviewJob, index: DependencyIndex | undefined, modelNeedsOtherCode: boolean): string | undefined;
 /** True when a computed difference mentions what the requirement is about. */
 export declare function deltaTouchesIntent(job: SemanticReviewJob): boolean;
 export declare class FollowUpInvestigator {
     private readonly provider;
     private readonly options;
     constructor(provider: AIProvider, options?: FollowUpOptions);
-    investigate(job: SemanticReviewJob): Promise<FollowUpFindings>;
+    /** Costs no model call. */
+    compare(job: SemanticReviewJob): Promise<BehaviorCheck>;
+    investigate(job: SemanticReviewJob, suspicion?: string, behavior?: BehaviorCheck, askModel?: boolean): Promise<FollowUpFindings>;
+    /** Whatever the model found, the second review sees the analyzer's own facts about the code the requirement names. */
+    private addUnseenCode;
     /** Always asked, whatever the model does: did the change alter when an affected call is reached? */
     private builtInChecks;
     private describeComparison;

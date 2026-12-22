@@ -1,0 +1,121 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": true,
+  "rows": [
+    {
+      "id": "discount-before-tax",
+      "set": "tune",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "FAILED",
+      "verdict": "no answer",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+      "results": [
+        {
+          "status": "FAILED",
+          "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+          "evidence": []
+        }
+      ],
+      "round": 1,
+      "seconds": 58
+    },
+    {
+      "id": "discount-named-steps",
+      "set": "tune",
+      "kind": "refactor",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "FAILED",
+      "verdict": "no answer",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+      "results": [
+        {
+          "status": "FAILED",
+          "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+          "evidence": []
+        }
+      ],
+      "round": 1,
+      "seconds": 2
+    },
+    {
+      "id": "withdrawal-limit-skipped",
+      "set": "tune",
+      "kind": "limit",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "FAILED",
+      "verdict": "no answer",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+      "results": [
+        {
+          "status": "FAILED",
+          "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+          "evidence": []
+        }
+      ],
+      "round": 1,
+      "seconds": 2
+    },
+    {
+      "id": "paging-key-dropped",
+      "set": "tune",
+      "kind": "paging",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "FAILED",
+      "verdict": "no answer",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+      "results": [
+        {
+          "status": "FAILED",
+          "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+          "evidence": []
+        }
+      ],
+      "round": 1,
+      "seconds": 2
+    },
+    {
+      "id": "refund-both-updated",
+      "set": "tune",
+      "kind": "state change",
+      "expect": "no conflict",
+      "evidence": "another file",
+      "status": "FAILED",
+      "verdict": "no answer",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+      "results": [
+        {
+          "status": "FAILED",
+          "explanation": "Provider unavailable: Ollama error: 500 {\"error\":\"llama-server completion error: Compute error.\"}",
+          "evidence": []
+        }
+      ],
+      "round": 1,
+      "seconds": 2
+    }
+  ]
+}

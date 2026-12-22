@@ -8,6 +8,7 @@ export type { Question } from "./ai/ResponseValidator.js";
 
 export { DecisionBuilder } from "./memory/DecisionBuilder.js";
 export { DecisionStore } from "./memory/DecisionStore.js";
+export { addRecordedValues } from "./memory/ValueBackfill.js";
 
 export type {
     Decision,

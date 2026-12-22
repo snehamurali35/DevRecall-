@@ -2,7 +2,7 @@ import { semanticDecisionKey, semanticFacts, referenceSemanticFacts, dataSemanti
 import { dataAccessFact } from "../../semantic/BusinessFacts.js";
 import { methodFingerprint } from "../DiscoveryEvidence.js";
 /**
- * Read-only investigation tools. They expose only bounded, literal-redacted
+ * Read-only investigation tools. They expose only bounded
  * facts already produced by the analyzer, never source text, files or network,
  * and only for methods in the neighbourhood of an anchor under review.
  */

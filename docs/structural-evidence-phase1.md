@@ -1,12 +1,12 @@
 # Structural evidence, phase 1
 
-This upgrade reuses the Java analyzer's bounded, literal-redacted semanticShape;
+This upgrade reuses the Java analyzer's bounded semanticShape;
 it does not execute source code or implement full control/data-flow analysis.
 It reconstructs lexical call context (branches/conditions, selected direct
 early exits, loops, try/catch/finally, synchronization and deferred scopes).
 It validates the reconstructed call labels against the independently extracted
 call list and reports incomplete shapes rather than guessing absent guards.
-String/numeric literals remain redacted. Conditions and scopes are approximate,
+String and numeric values are shown, except ones that look like secrets. Conditions and scopes are approximate,
 and resolved targets, dominance, actual runtime order and state/data flow are
 not established.
 

@@ -6,7 +6,8 @@ if the change broke past logic. If not, it generates what it needs, DevRecall ru
 
 ## Steps
 
-1. **First review**, as before. A `POTENTIAL_CONFLICT` is reported directly.
+1. **First review**, as before. A `POTENTIAL_CONFLICT` that the facts show is reported directly. One that rests on code
+   the review has not seen is investigated first, see "Conflicts that need checking".
 2. **Built-in comparison** when a guard or boolean changed: every combination of the conditions involved (up to six) is
    evaluated on the recorded and the current version.
 3. **Enough?** The model gets the requirement, delta, facts and built-in answers. If something is missing it names the
@@ -73,7 +74,7 @@ as `DevRecall investigation ...`, including generated code.
 
 ### Does the model really write code?
 
-A first review that already reports a conflict skips the investigation, so an obvious change proves nothing. Use the launch
+A first review that already reports a conflict the facts support skips the investigation, so an obvious change proves nothing. Use the launch
 configuration **Run Extension (test generated analysis)**. It sets `DEVRECALL_TEST_INVESTIGATION=1`, which reviews on every
 save, investigates even after a conflict, and requires a generated function in the first round. It opens
 `examples/hidden-dependency-demo`, where the answer is only in `ArchiveJob.java`, which neither calls nor is called by
@@ -105,4 +106,81 @@ Tests: `npm test` in `core/`, and `node --test test/analyzer-context.integration
 
 Hyphenated parameter names are converted to camelCase in the code and in `params`. A parameter that is
 used without a value, an unknown name or a null access is reported with what to correct, and the next
-round repeats those errors. A function that failed is not run again unchanged.
+round repeats those errors. When a function finds nothing, the next round names likely mistakes in it and the methods that
+really read the changed property. A function that gave no result is not run again unchanged.
+
+Property reads through loop and try variables (`for (Order order : ...) order.getPhase()`) are recorded as
+`scoped-accessor-candidate`. Snapshots from before this are compared without treating them as a code change.
+
+## Conflicts that need checking
+
+A first-pass conflict is investigated before it is reported when the requirement names a class in words ("the nightly
+archive job" is `ArchiveJob`) that appears nowhere in the facts, or when the model says its verdict depends on other code.
+A changed condition on what the requirement is about is reported directly, because the facts already show it.
+
+* The model is told which code is missing and asked to find out what it expects. One working analysis ends the questions.
+* DevRecall then adds the analyzer's own facts about the named class, so the second review does not depend on generated code.
+* If the change replaced one written constant by another (`CLOSED` to `SETTLED`), DevRecall applies both to the conditions
+  in the named class: does the guarded call run with the old value, and with the new one? If it stops running, that
+  confirms the first review's conflict even when the second reply is unusable. Conditions it cannot decide are left out.
+* The log says whether the model's own function found the code or DevRecall looked it up.
+* The result is a conflict, or "no conflict" only if the second review says so and the analyzer facts support it. Anything else is shown as
+  "Possible conflict, not confirmed", never dropped.
+
+This costs two or three extra model calls. One-word class names are not recognised, because they are ordinary words.
+
+When one statement is replaced by another version of itself, a delta fact states both: "was ... in the recorded version,
+now ... in the current version". Statements that cannot be paired with certainty stay separate added and removed facts.
+
+## Testing business rules
+
+Generated code can call `run(method, values)`. It interprets the recorded syntax of the old version, the new version or any
+project method on example values and returns what it returned, threw and called. No project code is executed. A value the
+code did not supply is reported as `undecided`, never assumed. This lets the model test a rule instead of reading for it.
+
+DevRecall also runs both versions on 150 sets of the same example inputs before accepting any verdict:
+
+* **Different results:** one example becomes evidence, for instance `price = 100, discount = 20, taxRate = 5` returned 400 and
+  now returns 480. Whether that breaks the requirement stays the reviewer's question.
+* **Same results every time:** the change is a rewrite. A "no conflict" stands without further model calls, and a reported
+  conflict is investigated before it is shown. This is sampling, not proof.
+* Not called the same: hidden values, division, casts, `switch`, `synchronized`, catch blocks, or a changed annotation or modifier.
+
+A generated test that reports no broken rule counts as an answer only if it could have shown one: it ran both versions to a
+result, and on at least one input where they differ (or the versions never differ). Otherwise the model is told which inputs
+do differ. A number written as text (`"100"`) is used as a number, and a wrong field such as `data.fields` is named in the error.
+
+The explanation of a conflict is the model's own wording and can be wrong even when the verdict is right. The warning therefore
+also shows "Computed change", which DevRecall works out itself. The evaluation prints both.
+
+Calls are followed into a project method only when its name and argument count fit exactly one. The recorded version is run
+with the current code of those methods.
+
+The example inputs include every number in either version, its neighbours and the values between them, so a limit that
+moved from 20 to 30 is tried at 21, 25 and 30.
+
+## Values
+
+Facts show number and text values: `percent > 20`, `role.equals("ADMIN")`, `@Query("select ...")`. They are saved with a
+decision in `decisions.json` and sent to the local Ollama. They are left out of the question prompt, which may go to a cloud model.
+
+* **Secrets stay hidden.** A value is replaced by `REDACTED_LITERAL` when it is assigned to, compared with or passed as something
+  named like a password, secret, token or key, or when it has the form of one. This recognises common forms, not every secret,
+  so look at `decisions.json` before committing it. The rules are in `analyzer/.../facts/Values.java`.
+* **Long texts are cut** and end in a short mark that differs whenever the full texts differ.
+* **Constants outside the method** start a review when their value changes, although the method is the same: constants of the
+  same class, of a linked method's class, and `Limits.MAX_RETRIES` in another file. Not seen: a constant used only by a private
+  helper, one imported with `*`, and one computed from other constants.
+* **Queries on repository methods** are compared when the decision's method calls that repository through a field or parameter.
+* **Decisions saved before this** have no values. They are compared as before, without values, and never report an invented
+  change. "DevRecall: Add Values to Saved Decisions" fills them in where the method has not changed since.
+
+## Evaluating with a real model
+
+`npm run eval` in `core/` runs all cases in `core/eval/cases.mjs` against the local Ollama and prints expected and actual
+verdicts. `-- --quick` runs five, `-- --case <id>` one, `-- --set tune|held-out|changed-value` a group, `-- --write-code` makes the model write
+code every time, `-- --repeat 3` shows how stable the answers are, `-- --list` lists the cases. Details, including the generated
+code, are saved in `core/eval/results/`.
+
+Tune with the `tune` cases only. The `held-out` score says how DevRecall does on something new, and only while nothing is
+adjusted to it.

@@ -72,6 +72,6 @@ inherited receivers, chained calls, local-variable receivers, Spring wiring,
 arbitrary config or frontend/backend relationships, or whole-file deletion.
 Same-arity overloads are intentionally omitted. It is a partial candidate graph,
 not a guarantee of complete impact analysis. Index coverage can go stale after
-unobserved changes; restart the host to refresh. Changes only to literal values
-may be invisible to the redacted lexical evidence. No new UI panels, highlights
+unobserved changes; restart the host to refresh. Changes only to number or
+text values are visible for decisions recorded with values. No new UI panels, highlights
 or notification lifecycle are included in this milestone.

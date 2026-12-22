@@ -1,4 +1,13 @@
 import type { Detection, AnalyzerOutput } from "../models/Analysis.js";
+import type { Decision } from "../models/Decision.js";
+
+/**
+ * This prompt may go to a cloud provider. Recorded code facts contain number and text values, which are
+ * meant for decisions.json and the local model only; the question needs what was decided, not the code.
+ */
+function withoutCodeFacts({ semanticBaseline: _baseline, dependencies: _dependencies, evidence, ...decision }: Decision) {
+    return { ...decision, evidence: evidence?.filter(text => !text.startsWith("Evidence: ")) };
+}
 
 export class PromptBuilder {
     build(
@@ -10,7 +19,7 @@ export class PromptBuilder {
         const input = {
             detection,
             applicationContext: analyzerOutput.analysis.deploymentContext,
-            existingDecisions: analyzerOutput.memory.decisions,
+            existingDecisions: analyzerOutput.memory.decisions.map(withoutCodeFacts),
             verificationResults: analyzerOutput.verificationResults,
             engineeringKnowledge: knowledge,
             supportedChecks

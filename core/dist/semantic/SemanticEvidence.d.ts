@@ -32,9 +32,16 @@ export interface SemanticReviewJob {
         relationship: string;
     };
     contextFiles?: string[];
+    /** Key of a constant in another file whose value changed. The reviewed method is then the decision's own. */
+    constant?: string;
     /** Why this linked change cannot affect a requirement that is only about another method. */
     outsideScope?: string;
 }
+/** The method under review: the changed one, or the one that uses a changed constant. */
+export declare const reviewedMethod: (job: SemanticReviewJob) => {
+    file: string;
+    symbol: string;
+};
 export interface SemanticReviewPlan {
     jobs: SemanticReviewJob[];
     unchanged: {
@@ -48,7 +55,7 @@ export interface SemanticReviewPlan {
         reason: string;
     }[];
 }
-/** Bounded, literal-free lexical facts. Order is syntactic, not a runtime trace. */
+/** Bounded lexical facts, with values when the analyzer supplied them. Order is syntactic, not a runtime trace. */
 export declare function semanticFacts(method: MethodFacts): string[];
 /**
  * The analyzer's calls list is not subject to the bounded syntax tree limit.

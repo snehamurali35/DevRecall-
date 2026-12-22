@@ -98,6 +98,7 @@ export class HistoricalDiagnostics implements vscode.Disposable {
                 ? "Potential historical conflict — AI assessment (not a verified violation)."
                 : "A condition behind a remembered requirement changed. A conflict could not be ruled out.",
             result.explanation,
+            ...(result.change ? ["Computed change: " + result.change] : []),
             "Remembered requirement: " + requirement,
             "Possible consequence: " + (result.consequence ?? job.decision.consequence)
         ].join("\n");

@@ -1,0 +1,81 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": true,
+  "rows": [
+    {
+      "id": "discount-before-tax",
+      "set": "tune",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "found something",
+      "functions": 2,
+      "working": 1,
+      "calls": 4,
+      "change": "Example with price = 100, discount = 20, taxRate = 5: the recorded version returns 400, the current version returns 480 (result changed)",
+      "explanation": "The recorded version subtracted the discount before applying the tax, resulting in a return value of 400 for the example input. The current version applies the tax before subtracting the discount, resulting in a return value of 480. This change in behavior violates the requirement that the discount应",
+      "results": [
+        {
+          "decisionId": "DEC-discount-before-tax",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version subtracted the discount before applying the tax, resulting in a return value of 400 for the example input. The current version applies the tax before subtracting the discount, resulting in a return value of 480. This change in behavior violates the requirement that the discount应",
+          "consequence": "The discount is no longer subtracted before tax is applied, which may lead to incorrect financial calculations.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with price = 100, discount = 20, taxRate = 5: the recorded version returns 400, the current version returns 480 (result changed)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was (price - discount) * taxRate in the recorded version, now price * taxRate - discount in the current version"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with price = 100, discount = 20, taxRate = 5: the recorded version returns 400, the current version returns 480 (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Inputs where the old version and the new one give different results Found: total: price 100, discount 20, taxRate 0.05 gave 4, now gives -15; total: price 100, discount 20, taxRate 0.1 gave 8, now gives -10; total: price 100, discount 20, taxRate 0.07 gave 5.6, now gives -13; total: price 100, discount 15, taxRate 0.05 gave 4.25, now gives -10; total: price 100, discount 15, taxRate 0.1 gave 8.5, now gives -5; total: price 100, discount 15, taxRate 0.07 gave 5.95, now gives -8; total: price 100, discount 25, taxRate 0.05 gave 3.75, now gives -20; total: price 100, discount 25, taxRate 0.1 gave 7.5, now gives -15",
+              "check": {
+                "kind": "code",
+                "name": "test-requirement",
+                "params": {
+                  "price": "number",
+                  "discount": "number",
+                  "taxRate": "number"
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  for (const price of [100, 105, 95]) for (const discount of [20, 15, 25]) for (const taxRate of [0.05, 0.1, 0.07]) {\n    const old = run(data.before, {price, discount, taxRate}), now = run(data.after, {price, discount, taxRate});\n    if (now.undecided) continue;\n    if (old.returned !== now.returned) findings.push(data.after.name + ': price ' + price + ', discount ' + discount + ', taxRate ' + taxRate + ' gave ' + old.returned + ', now gives ' + now.returned);\n  }\n  return {answer: 'Inputs where the old version and the new one give different results', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions subtract the discount before applying the tax?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "discount-before-tax",
+                "params": {
+                  "methodName": "demo.PriceCalculator#total"
+                },
+                "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.name === params.methodName);\n  if (!method) return {answer: 'Method not found', findings: []};\n  const discountCalls = calls(method.tree, 'discount');\n  const taxCalls = calls(method.tree, 'taxRate');\n  const findings = [];\n  if (discountCalls.length > 0 && taxCalls.length > 0) {\n    const discountIndex = method.tree.children.indexOf(discountCalls[0].node);\n    const taxIndex = method.tree.children.indexOf(taxCalls[0].node);\n    if (discountIndex > taxIndex) {\n      findings.push(method.owner + '#' + method.name + ': discount is applied after tax');\n    } else {\n      findings.push(method.owner + '#' + method.name + ': discount is applied before tax');\n    }\n  }\n  return {answer: 'Check if discount is applied before tax', findings};\n}"
+              }
+            }
+          ],
+          "change": "Example with price = 100, discount = 20, taxRate = 5: the recorded version returns 400, the current version returns 480 (result changed)"
+        }
+      ],
+      "round": 1,
+      "seconds": 201
+    }
+  ]
+}

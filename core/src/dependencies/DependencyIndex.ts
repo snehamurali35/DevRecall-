@@ -4,6 +4,10 @@ import type { Decision, DecisionDependency } from "../models/Decision.js";
 import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvidence.js";
 import { dataKeysOf, validDataKey } from "../semantic/BusinessFacts.js";
 import { semanticFacts, dataSemanticFacts, wholeShape } from "../semantic/SemanticEvidence.js";
+import { VALUES_SHOWN, constantFact } from "../semantic/ShownValues.js";
+
+/** Relationship of a decision to a constant in another file, followed by the name the method uses. */
+export const CONSTANT_PREFIX = "constant:";
 
 export type MethodEntry = { file: string; method: MethodFacts; links: MethodLinks };
 export type FunctionReference = {
@@ -38,6 +42,9 @@ export function eligibleDecision(d: Decision): boolean {
         Boolean(d.source.patternId === DISCOVERY_PATTERN || d.semanticBaseline) &&
         Boolean(d.reason?.trim());
 }
+
+/** A repository method has no body, but its @Query is what it does. */
+const reviewable = (method: MethodFacts) => method.hasBody === true || Boolean(method.annotationValues?.length);
 
 /** The graph is a conservative candidate graph, not Java symbol resolution. */
 export class DependencyIndex {
@@ -258,7 +265,7 @@ export class DependencyIndex {
                 if (this.varargs.has(name)) continue;
                 const matches = this.lookup.get(name + "/" + call.arity);
                 // Do not guess between overloads or interface implementations.
-                if (matches?.length !== 1 || matches[0].method.hasBody !== true) continue;
+                if (matches?.length !== 1 || !reviewable(matches[0].method)) continue;
                 const target = matches[0];
                 const key = methodKey(target.file,target.method.symbol);
                 if (visited.has(key)) continue;
@@ -278,6 +285,23 @@ export class DependencyIndex {
             file:t.file,symbol:t.method.symbol,relationship:t.relationship,
             methodFingerprint:methodFingerprint(t.method),facts:semanticFacts(t.method),...wholeShape(t.method)
         }));
+    }
+
+    constant(key: string): { file: string; value: string } | undefined {
+        for (const [file,source] of this.sources) {
+            const found = source.constants?.find(item => item.key === key);
+            if (found) return {file,value:found.value};
+        }
+        return undefined;
+    }
+
+    /** Constants the method takes from other files. Their value is recorded, so a later change can be seen. */
+    captureConstants(file: string, symbol: string): DecisionDependency[] {
+        return (this.method(file,symbol)?.method.constants ?? []).flatMap(use => {
+            const found = use.value === null ? this.constant(use.key) : undefined;
+            return found ? [{file:found.file,symbol:use.key,relationship:CONSTANT_PREFIX+use.name,
+                methodFingerprint:"constant",facts:[constantFact(use.name,found.value),VALUES_SHOWN]}] : [];
+        });
     }
 
     rebuildDecisions(decisions: Decision[]): void {
