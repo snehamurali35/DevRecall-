@@ -59,6 +59,13 @@ function responseSchema(reviewIds: string[], decisionIds: string[], evidenceIds:
     };
 }
 
+/** Text that hit the length limit stops anywhere, sometimes in a stray character of another script. */
+export function finishSentence(text: string): string {
+    if (text.length < MAX_RESULT_TEXT - 10 || /[.!?)"'`]$/.test(text)) return text;
+    const end = Math.max(text.lastIndexOf(". "),text.lastIndexOf("! "),text.lastIndexOf("? "));
+    return end > 60 ? text.slice(0,end + 1) : text.replace(/\s*\S*$/,"") + " …";
+}
+
 const boundedText = (value: unknown): string | undefined =>
     typeof value === "string" && value.trim().length > 0 && value.trim().length <= MAX_RESULT_TEXT ? value.trim() : undefined;
 
@@ -170,8 +177,7 @@ function unknown(job: SemanticReviewJob, explanation: string): SemanticReviewRes
 function validateRow(job: SemanticReviewJob, reviewId: string, row: Record<string,unknown>, isolated = false, findings?: FollowUpFindings): SemanticBatchOutcome {
     const failure = (message: string): SemanticBatchOutcome => ({job,failure:message});
     if (row.decisionId !== job.decision.id) return failure("Model returned the wrong decision ID.");
-    const explanation = boundedText(row.explanation);
-    const consequence = boundedText(row.consequence);
+    const [explanation,consequence] = [row.explanation,row.consequence].map(boundedText).map(text => text && finishSentence(text));
     if (!explanation || !consequence || !["high","medium","low"].includes(String(row.confidence))) {
         return failure("Missing or invalid explanation, consequence or confidence.");
     }
@@ -377,7 +383,8 @@ export class SemanticReviewService {
             }
             // Only analyzer facts about the code in question can clear a suspicion; generated code may be wrong.
             const cleared = second?.status === "NO_CONFLICT_OBSERVED" && !findings.unresolved.length &&
-                (starts.length > 0 || behavior.equivalent || second.evidence.some(fact => fact.kind === "context" && fact.id.startsWith("Q")));
+                (starts.length > 0 || behavior.equivalent || second.evidence.some(fact => fact.kind === "context" && fact.id.startsWith("Q") ||
+                    fact.kind === "analysis" && findings.evidence.some(known => known.id.startsWith("Q"))));
             if (cleared) return {job,result:{...second,evidence:[...new Map([...second.evidence,...evidenceOf(starts)].map(fact => [fact.id,fact])).values()],followUp}};
             if (behavior.equivalent) return unconfirmed("both versions gave the same results on every example input");
             const read = findings.evidence.some(fact => fact.id.startsWith("Q"));
@@ -440,7 +447,7 @@ export class SemanticReviewService {
             ? "This isolated retry contains exactly one review. Cite the exact short fact IDs as supplied (for example C1 or R2 if present); never add a review prefix."
             : "Each fact ID starts with its reviewId. Cite the exact full ID, including its prefix.";
         const followUpRule = findings ? `
-This is a second look: these follow-up questions were asked and their checks were executed. P = executed check comparing the recorded and current versions; Q = facts about linked methods; G = result of an analysis function run over the project's code facts. An unreviewed G function may contain mistakes: weigh it with the other facts, and cite C and D facts as well.
+This is a second look: these follow-up questions were asked and their checks were executed. P = executed check comparing the recorded and current versions; Q = facts about linked methods; G = result of an analysis function run over the project's code facts. A P fact starting with "Generated test" uses an input chosen for this requirement; its two results were computed, so rely on them. An unreviewed G function may contain mistakes: weigh it with the other facts. When a P, G or Q fact answers whether the requirement still holds, base the verdict on it and cite it, together with a C or D fact.
 First fill requirementTopic: what the developer decided, in a few words (in "question — answer" the answer is the decision). Then changeAffectsTopic: does the changed behavior bear on THAT decision? A shared property or method name alone is not enough; for example, a changed access condition does not affect a decision about locking. If no, do not choose potential-conflict.
 A P fact marked "(stops running)" or "(starts running)" applies the old and the new value to a condition in the code the requirement depends on. If the action the requirement asks for stops running, that is a potential-conflict. If it can still run or starts running with the current value, the requirement holds there: choose no-conflict-observed and cite that P fact.
 A P fact marked "(result changed)" shows one example input with the old and the new outcome. Apply the requirement to that example: if the new outcome breaks it, choose potential-conflict and cite the P fact; if the requirement still holds there, say why. A P fact saying both versions gave the same results means the change is a rewrite: it cannot break the requirement.

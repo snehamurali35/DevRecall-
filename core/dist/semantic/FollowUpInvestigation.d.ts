@@ -29,6 +29,8 @@ export interface FollowUpOptions {
      * often it would ask by itself.
      */
     requireAnalysis?: boolean;
+    /** For the evaluation: everything except generated and saved functions, to measure what they add. */
+    withoutAnalysis?: boolean;
 }
 export type FollowUpCheck = {
     kind: "scenario";
@@ -92,6 +94,13 @@ export declare function outsideLockingConcern(job: SemanticReviewJob): boolean;
  * that appear nowhere in the evidence. A verdict about them would be a guess.
  */
 export declare function unseenCode(job: SemanticReviewJob, index: DependencyIndex | undefined): MethodEntry[];
+/**
+ * Other code that uses a property whose written value changed. Whether the new value is right can
+ * depend on it: a new status is a problem only if a reader still looks for the old one.
+ */
+export declare function propertyUsers(job: SemanticReviewJob, index: DependencyIndex | undefined): MethodEntry[];
+/** Marks an example whose input came from a generated function and whose results came from DevRecall. */
+export declare const GENERATED_TEST = "Generated test with ";
 /**
  * What a first-pass conflict still rests on, or undefined when the facts already show it: a
  * changed condition on what the requirement is about can be judged without other code.

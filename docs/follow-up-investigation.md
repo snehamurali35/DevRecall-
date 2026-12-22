@@ -150,6 +150,12 @@ A generated test that reports no broken rule counts as an answer only if it coul
 result, and on at least one input where they differ (or the versions never differ). Otherwise the model is told which inputs
 do differ. A number written as text (`"100"`) is used as a number, and a wrong field such as `data.fields` is named in the error.
 
+When a generated test reports a problem, the input it chose becomes evidence of its own ("Generated test with ..."). The two
+results in it come from DevRecall's runner, not from the function's text, so a conflict may rest on it.
+
+If the changed method writes a different value and other code uses that property, a conflict is checked against that code before
+it is reported. The model is also given up to six `relatedMethods` that share data with the changed method or words with the requirement.
+
 The explanation of a conflict is the model's own wording and can be wrong even when the verdict is right. The warning therefore
 also shows "Computed change", which DevRecall works out itself. The evaluation prints both.
 
@@ -178,9 +184,13 @@ decision in `decisions.json` and sent to the local Ollama. They are left out of 
 ## Evaluating with a real model
 
 `npm run eval` in `core/` runs all cases in `core/eval/cases.mjs` against the local Ollama and prints expected and actual
-verdicts. `-- --quick` runs five, `-- --case <id>` one, `-- --set tune|held-out|changed-value` a group, `-- --write-code` makes the model write
+verdicts. `-- --quick` runs five, `-- --case <id>` one, `-- --set tune|held-out|changed-value|needs-code` a group, `-- --write-code` makes the model write
 code every time, `-- --repeat 3` shows how stable the answers are, `-- --list` lists the cases. Details, including the generated
 code, are saved in `core/eval/results/`.
+
+`-- --compare` runs the cases twice, once without generated functions, and lists which verdicts were right only with or only
+without them. It uses the `needs-code` cases unless told otherwise. Those come in pairs, broken and harmless, where the change
+itself looks alike and the answer lies in another method or in inputs chosen for the rule.
 
 Tune with the `tune` cases only. The `held-out` score says how DevRecall does on something new, and only while nothing is
 adjusted to it.

@@ -181,6 +181,208 @@
       ],
       "round": 1,
       "seconds": 156
+    },
+    {
+      "id": "withdrawal-limit-skipped",
+      "set": "tune",
+      "kind": "limit",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "found something",
+      "functions": 4,
+      "working": 2,
+      "calls": 4,
+      "change": "Example with account.getWithdrawnToday() = 1000, amount = 250: the recorded version throws LimitExceededException and makes no calls, the current version calls entries.append(account, 250) (result changed)",
+      "explanation": "The recorded version throws LimitExceededException when the withdrawal amount exceeds the daily limit, while the current version calls entries.append(account, 250) without throwing an exception. The observed data access removed (demo.WithdrawalService#dailyLimitPolicy) and the call count changed (D1",
+      "results": [
+        {
+          "decisionId": "DEC-withdrawal-limit-skipped",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version throws LimitExceededException when the withdrawal amount exceeds the daily limit, while the current version calls entries.append(account, 250) without throwing an exception. The observed data access removed (demo.WithdrawalService#dailyLimitPolicy) and the call count changed (D1",
+          "consequence": "The current version allows withdrawals that exceed the daily limit, which violates the business rule.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with account.getWithdrawnToday() = 1000, amount = 250: the recorded version throws LimitExceededException and makes no calls, the current version calls entries.append(account, 250) (result changed)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Observed data access removed: demo.WithdrawalService#dailyLimitPolicy"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Call count changed: dailyLimitPolicy.verify 1 → 0"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with account.getWithdrawnToday() = 1000, amount = 250: the recorded version throws LimitExceededException and makes no calls, the current version calls entries.append(account, 250) (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Inputs where the old version and the new version behave differently Found: Different behavior for accountWithdrawnToday: 1000, amount: 250. Old threw: LimitExceededException, new threw: null. Old calls: 0, new calls: 1.; Different behavior for accountWithdrawnToday: 999, amount: 1. Old threw: LimitExceededException, new threw: null. Old calls: 0, new calls: 1.; Different behavior for accountWithdrawnToday: 1000, amount: 1. Old threw: LimitExceededException, new threw: null. Old calls: 0, new calls: 1.",
+              "check": {
+                "kind": "code",
+                "name": "withdrawal-behavior",
+                "params": {
+                  "accountWithdrawnToday": "number",
+                  "amount": "number"
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  const testCases = [\n    { accountWithdrawnToday: 1000, amount: 250 },\n    { accountWithdrawnToday: 999, amount: 1 },\n    { accountWithdrawnToday: 1000, amount: 1 }\n  ];\n\n  for (const testCase of testCases) {\n    const oldResult = run(data.before, { 'account.getWithdrawnToday()': testCase.accountWithdrawnToday, amount: testCase.amount });\n    const newResult = run(data.after, { 'account.getWithdrawnToday()': testCase.accountWithdrawnToday, amount: testCase.amount });\n\n    if (oldResult.undecided || newResult.undecided) {\n      findings.push(`Undecided for accountWithdrawnToday: ${testCase.accountWithdrawnToday}, amount: ${testCase.amount}`);\n      continue;\n    }\n\n    if (oldResult.threw !== newResult.threw || oldResult.calls.length !== newResult.calls.length) {\n      findings.push(`Different behavior for accountWithdrawnToday: ${testCase.accountWithdrawnToday}, amount: ${testCase.amount}. Old threw: ${oldResult.threw}, new threw: ${newResult.threw}. Old calls: ${oldResult.calls.length}, new calls: ${newResult.calls.length}.`);\n    }\n  }\n\n  return { answer: 'Inputs where the old version and the new version behave differently', findings };\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Does the ledger.debit method include the daily limit check?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "ledger-debit-check",
+                "params": {
+                  "methodName": "ledger.debit"
+                },
+                "code": "function analyze(data, params) {\n  const ledgerDebitMethod = data.methods.find(m => m.name === params.methodName);\n  if (!ledgerDebitMethod) return {answer: 'Method not found', findings: []};\n  const calls = calls(ledgerDebitMethod.tree, 'dailyLimitPolicy.verify');\n  return {answer: 'Check if ledger.debit calls dailyLimitPolicy.verify', findings: calls.map(c => ledgerDebitMethod.owner + '#' + ledgerDebitMethod.name + ': calls ' + c.name)};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the daily limit value in the ledger.debit method?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "ledger-daily-limit",
+                "params": {
+                  "methodName": "ledger.debit"
+                },
+                "code": "function analyze(data, params) {\n  const ledgerDebitMethod = data.methods.find(m => m.name === params.methodName);\n  if (!ledgerDebitMethod) return {answer: 'Method not found', findings: []};\n  const binaryExprs = nodes(ledgerDebitMethod.tree, 'BinaryExpr');\n  const limitCheck = binaryExprs.find(n => code(n).includes('dailyLimit'));\n  return {answer: 'Find daily limit in ledger.debit', findings: limitCheck ? [ledgerDebitMethod.owner + '#' + ledgerDebitMethod.name + ': daily limit is ' + code(limitCheck.children[1])] : []};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Inputs where the old version and the new version behave differently Found: withdraw: accountWithdrawnToday 1000, amount 250 gave different results: old threw null, new threw null, old calls 0, new calls 1; withdraw: accountWithdrawnToday 1000, amount 1 gave different results: old threw null, new threw null, old calls 0, new calls 1; withdraw: accountWithdrawnToday 1000, amount 0.5 gave different results: old threw null, new threw null, old calls 0, new calls 1; withdraw: accountWithdrawnToday 999, amount 250 gave different results: old threw null, new threw null, old calls 0, new calls 1; withdraw: accountWithdrawnToday 999, amount 1 gave different results: old threw null, new threw null, old calls 0, new calls 1; withdraw: accountWithdrawnToday 999, amount 0.5 gave different results: old threw null, new threw null, old calls 0, new calls 1; withdraw: accountWithdrawnToday 998, amount 250 gave different results: old threw null, new threw null, old calls 0, new calls 1; withdraw: accountWithdrawnToday 998, amount 1 gave different results: old threw null, new threw null, old calls 0, new calls 1",
+              "check": {
+                "kind": "code",
+                "name": "withdrawal-behavior",
+                "params": {
+                  "accountWithdrawnToday": "number",
+                  "amount": "number"
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  for (const accountWithdrawnToday of [1000, 999, 998]) for (const amount of [250, 1, 0.5]) {\n    const old = run(data.before, {accountWithdrawnToday, amount}), now = run(data.after, {accountWithdrawnToday, amount});\n    if (now.undecided) continue;\n    if (old.threw !== now.threw || old.calls.length !== now.calls.length) {\n      findings.push(data.after.name + ': accountWithdrawnToday ' + accountWithdrawnToday + ', amount ' + amount + ' gave different results: old threw ' + old.threw + ', new threw ' + now.threw + ', old calls ' + old.calls.length + ', new calls ' + now.calls.length);\n    }\n  }\n  return {answer: 'Inputs where the old version and the new version behave differently', findings};\n}"
+              }
+            }
+          ],
+          "change": "Example with account.getWithdrawnToday() = 1000, amount = 250: the recorded version throws LimitExceededException and makes no calls, the current version calls entries.append(account, 250) (result changed)"
+        }
+      ],
+      "round": 1,
+      "seconds": 226
+    },
+    {
+      "id": "paging-key-dropped",
+      "set": "tune",
+      "kind": "paging",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "FAILED",
+      "verdict": "no answer",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 2,
+      "explanation": "Conflict did not cite the required current and changed evidence. Cited: D1, R1, A1.",
+      "results": [
+        {
+          "status": "FAILED",
+          "explanation": "Conflict did not cite the required current and changed evidence. Cited: D1, R1, A1.",
+          "evidence": []
+        }
+      ],
+      "round": 1,
+      "seconds": 88
+    },
+    {
+      "id": "refund-both-updated",
+      "set": "tune",
+      "kind": "state change",
+      "expect": "no conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "FALSE WARNING",
+      "generatedCode": "no result",
+      "functions": 1,
+      "working": 0,
+      "calls": 4,
+      "change": "RefundJob.java · demo.RefundJob#run() · bank.refund(payment) is guarded by if payment.getState() == PaymentState.VOIDED: with the recorded value PaymentState.CANCELLED it does not run, with the current value PaymentState.VOIDED it can run (starts running)",
+      "explanation": "The recorded version calls payment.setState(PaymentState.CANCELLED), then store.save(payment), while the current version calls payment.setState(PaymentState.VOIDED), then store.save(payment). The refund job is guarded by if payment.getState() == PaymentState.VOIDED. With the recorded value PaymentSt",
+      "results": [
+        {
+          "decisionId": "DEC-refund-both-updated",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version calls payment.setState(PaymentState.CANCELLED), then store.save(payment), while the current version calls payment.setState(PaymentState.VOIDED), then store.save(payment). The refund job is guarded by if payment.getState() == PaymentState.VOIDED. With the recorded value PaymentSt",
+          "consequence": "The refund job will not process payments with state CANCELLED, which breaks the requirement that every cancelled payment must be refunded.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "RefundJob.java · demo.RefundJob#run() · bank.refund(payment) is guarded by if payment.getState() == PaymentState.VOIDED: with the recorded value PaymentState.CANCELLED it does not run, with the current value PaymentState.VOIDED it can run (starts running)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was payment.setState(PaymentState.CANCELLED) in the recorded version, now payment.setState(PaymentState.VOIDED) in the current version"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example for any input: the recorded version calls payment.setState(PaymentState.CANCELLED), then store.save(payment), the current version calls payment.setState(PaymentState.VOIDED), then store.save(payment) (expression changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the refund job process payments with state VOIDED?",
+              "outcome": "Analysis failed: ReferenceError: calls is not initialized. Only data, params, nodes, calls, names, code and standard JavaScript exist.",
+              "check": {
+                "kind": "code",
+                "name": "refund-job-voided",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const refundJob = data.methods.find(m => m.name === 'run' && m.owner === 'demo.RefundJob');\n  if (!refundJob) return {answer: 'RefundJob#run not found', findings: []};\n  const calls = calls(refundJob.tree, 'payment.setState');\n  const processesVoided = calls.some(c => c.args[0] === 'PaymentState.VOIDED');\n  return {answer: processesVoided ? 'RefundJob processes payments with state VOIDED' : 'RefundJob does not process payments with state VOIDED', findings: []};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Does the refund job process payments with state VOIDED?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the code named in the requirement do?",
+              "outcome": "RefundJob.java · demo.RefundJob#run() · Business: Guard: payment.getState() == PaymentState.VOIDED [inside loop]; RefundJob.java · demo.RefundJob#run() · Business: Invocation: payment.getState() [inside loop]; RefundJob.java · demo.RefundJob#run() · Business: Invocation: bank.refund(payment) [inside loop > if payment.getState() == PaymentState.VOIDED]; RefundJob.java · demo.RefundJob#run() · Data access: READ demo.Payment#state (scoped-accessor-candidate) · payment.getState() == PaymentState.VOIDED [inside loop]"
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the changed value do there?",
+              "outcome": "RefundJob.java · demo.RefundJob#run() · bank.refund(payment) is guarded by if payment.getState() == PaymentState.VOIDED: with the recorded value PaymentState.CANCELLED it does not run, with the current value PaymentState.VOIDED it can run (starts running)"
+            }
+          ],
+          "change": "RefundJob.java · demo.RefundJob#run() · bank.refund(payment) is guarded by if payment.getState() == PaymentState.VOIDED: with the recorded value PaymentState.CANCELLED it does not run, with the current value PaymentState.VOIDED it can run (starts running)"
+        }
+      ],
+      "round": 1,
+      "seconds": 146
     }
   ]
 }

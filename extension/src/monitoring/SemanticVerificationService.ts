@@ -7,7 +7,7 @@ import type { FollowUpStep, AnalysisToolbox, AnalyzerOutput, SemanticReviewResul
 type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult; policyVersion?: number; model?: string }>;
 const CACHE_KEY = "devrecall.semanticReview.v1";
 // 6: results are followed up before being accepted, so earlier "no conflict" results are reviewed again.
-const REVIEW_POLICY_VERSION = 12;
+const REVIEW_POLICY_VERSION = 13;
 
 /** Shown to the developer: a conflict, or a changed condition that could not be ruled out. */
 const isFinding = (result?: SemanticReviewResult) => result?.status === "POTENTIAL_CONFLICT" || result?.needsReview === true;

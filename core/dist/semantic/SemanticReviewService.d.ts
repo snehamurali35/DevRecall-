@@ -25,6 +25,8 @@ export interface SemanticBatchOutcome {
     /** The model said its conflict depends on code it was not shown. */
     needsOtherCode?: boolean;
 }
+/** Text that hit the length limit stops anywhere, sometimes in a stray character of another script. */
+export declare function finishSentence(text: string): string;
 /** No count cap per save: process every job in small request-sized batches.
  * A large individual review is sent alone, retaining its existing bounded evidence. */
 export declare function partitionSemanticReviews(jobs: SemanticReviewJob[]): SemanticReviewJob[][];

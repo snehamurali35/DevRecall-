@@ -7,7 +7,10 @@ import { Worker } from "node:worker_threads";
  */
 export interface AnalysisResult { answer: string; findings: string[] }
 /** Inputs on which the analysis ran both versions to a result, and on how many of them the versions differed. */
-export interface TestedInputs { inputs: number; different: number }
+export interface TestedInputs { inputs: number; different: number; examples?: TestedExample[] }
+/** What the interpreter itself returned for one input, not what the analysis says about it. */
+export interface TestedExample { inputs: [string, string][]; before: TestedRun; after: TestedRun }
+interface TestedRun { returned: string; threw: string | null; calls: string[] }
 export type SandboxOutcome = { ok: true; result: AnalysisResult; tests: TestedInputs } | { ok: false; error: string };
 
 export const MAX_CODE = 4000;
@@ -28,6 +31,7 @@ data.methods: methods across the project, [{file, symbol, owner, name, annotatio
 data.delta: [text] describing the change. params: {name: string} values you supply; use params instead of hard-coding names so the function can be reused. Every params.x used in the code must also be listed in params with a value. Names are camelCase: params.methodName, never params.method-name. A value such as "100" arrives as the number 100.
 A tree node is {type, text, children, parent}. children is an array: the condition of an IfStmt is n.children[0], never n.children.condition. A node does not know its method, so build "Class#method" from m. type is a JavaParser class: BlockStmt, IfStmt (children: condition, then, else), ReturnStmt, ThrowStmt, TryStmt, ForEachStmt, MethodCallExpr, AssignExpr (children: target, value), BinaryExpr, UnaryExpr, NameExpr, SimpleName, BooleanLiteralExpr.
 Helpers: nodes(tree, "IfStmt") all nodes of a type, calls(tree) -> [{name, target, args, node}], calls(tree, "order.save") only those calls, names(node) identifiers inside such as "getStatus" (never "demo.Order#status"), code(node) short text.
+When the requirement is about two methods together (what one adds the other removes, parts that make a total, a status one writes and another reads), find the other method in data.methods and run() or inspect it too. relatedMethods in the input lists likely ones.
 run(method, values) executes a method (data.before, data.after or an entry of data.methods) on example values and returns {returned, threw, calls:["order.setStatus(Status.PAID)"], undecided}. values maps parameters, constants and getters to values: {"amount": 100, "MAX_AMOUNT": 500, "order.isPaid()": false, "order.getStatus()": "Status.NEW"}. undecided names a value you still have to give.
 Numbers and texts appear in the tree with their value: code(n) gives total > 100 or role.equals("ADMIN"); <literal> is a hidden value. run() already uses them, and the constants in data.before.constants and data.after.constants such as {MAX_AMOUNT: "500"}. There is no file, network, import, require or console.
 Test a limit at the limit itself, just beside it, and between the old and the new value.

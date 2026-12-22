@@ -504,23 +504,25 @@ test("real run: a number that arrives as text is a number, and data.changedMetho
 });
 
 test("real run: 'the rule still holds' counts only if the test could have shown a difference", async () => {
-    const tests = async (after, values) => (await runGrounded(LIMIT_TEST.replaceAll("discount: 0, taxRate: 1", values), { ...data, before: discountFirst, after }, { limit: "100" })).tests;
-    assert.deepEqual(await tests(discountFirst, "discount: 0, taxRate: 1"), { inputs: 1, different: 0 });
-    assert.deepEqual(await tests(taxFirst, "discount: 0, taxRate: 1"), { inputs: 1, different: 0 });
-    assert.deepEqual(await tests(taxFirst, "discount: 20, taxRate: 2"), { inputs: 1, different: 1 });
-    assert.deepEqual(await tests(taxFirst, "discount: 20"), { inputs: 0, different: 0 }, "Undecided runs are no test");
+    const tests = async (after, values) => (await runGrounded(LIMIT_TEST.replaceAll("discount: 0, taxRate: 1", values), { ...data, before: discountFirst, after }, { limit: "100" })).tests, count = async (...args) => { const { inputs, different } = await tests(...args); return { inputs, different }; };
+    assert.deepEqual(await count(discountFirst, "discount: 0, taxRate: 1"), { inputs: 1, different: 0 });
+    assert.deepEqual(await count(taxFirst, "discount: 0, taxRate: 1"), { inputs: 1, different: 0 });
+    assert.deepEqual(await count(taxFirst, "discount: 20, taxRate: 2"), { inputs: 1, different: 1 });
+    assert.deepEqual(await count(taxFirst, "discount: 20"), { inputs: 0, different: 0 }, "Undecided runs are no test");
+    assert.deepEqual((await tests(taxFirst, "discount: 20, taxRate: 2")).examples, [{ inputs: [["discount", "20"], ["price", "100"], ["taxRate", "2"]],
+        before: { returned: "160", threw: null, calls: [] }, after: { returned: "180", threw: null, calls: [] } }]);
 });
 
 const priceJob = after => ({ ...makeJob(), decision: { ...makeJob().decision, requirement: "The discount is subtracted before tax is applied.", dataKeys: [] }, logic: undefined,
     evidence: [{ id: "C1", kind: "current", text: "Business: Return: x" }, { id: "D1", kind: "delta", text: "Statement changed: was a in the recorded version, now b in the current version" }],
     versions: { before: { facts: [], shape: discountFirst.shape }, after: { facts: [], shape: after.shape } }, hasVisibleChange: true });
-async function reviewPrice(after, code) {
+async function reviewPrice(after, code, limit = "100") {
     const prompts = [];
     let round = 0;
     const provider = { generate: async (prompt, schema) => {
         prompts.push(prompt);
         if (schema.properties.enough) return round++ ? { enough: true, missing: "", questions: [] } : { enough: false, missing: "whether the rule holds",
-            questions: [{ question: "Does the rule hold?", check: "code", call: "none", assume: [], name: "limit-test", params: [{ name: "limit", value: "100" }], code }] };
+            questions: [{ question: "Does the rule hold?", check: "code", call: "none", assume: [], name: "limit-test", params: [{ name: "limit", value: limit }], code }] };
         const second = "changeAffectsTopic" in schema.properties.results.items.properties;
         return { results: [{ reviewId: "J1", decisionId: "DEC-1", confidence: "high", needsOtherCode: "no", requirementTopic: "t", changeAffectsTopic: "yes", explanation: "x", consequence: "y",
             status: second ? "potential-conflict" : "insufficient-evidence", evidenceIds: second ? ["C1", "D1"] : [] }] };
@@ -555,4 +557,47 @@ test("real run: a parameter dropped from the correction keeps its earlier value,
     assert.match(steps[0].hint, /m\.calls never contains "demo\.RefundJob#run"/);
     assert.equal(steps[1].check.params.method, "demo.RefundJob#run");
     assert.doesNotMatch(steps[1].outcome, /gave no value/);
+});
+
+test("an input a generated test complains about becomes computed evidence that can support a conflict", async () => {
+    const code = `function analyze(data, params) {
+        const findings = [];
+        for (const discount of [10, 50]) {
+            const old = run(data.before, {price: 100, discount, taxRate: 2}), now = run(data.after, {price: 100, discount, taxRate: 2});
+            if (discount === 50 && now.returned !== old.returned) findings.push("discount 50 gives " + now.returned + " instead of " + old.returned);
+        }
+        return {answer: "Discount after tax", findings};
+    }`;
+    const { prompts } = await reviewPrice(taxFirst, code);
+    assert.ok(prompts.at(-1).includes("Generated test with discount = 50, price = 100, taxRate = 2: the recorded version returns 100, the current version returns 150 (result changed)"));
+});
+
+test("a changed value that other code uses is checked there before a conflict is reported", async () => {
+    const write = value => ["Data access: WRITE demo.Order#status (accessor-candidate) · order.setStatus(" + value + ")"];
+    const job = { ...makeJob(), logic: undefined, evidence: [{ id: "A1", kind: "added", text: write("Status.B")[0] }, { id: "R1", kind: "removed", text: write("Status.A")[0] }] };
+    job.decision = { ...job.decision, requirement: "Somebody is told." };
+    const { propertyUsers, unverifiedConflict } = await import("../dist/semantic/FollowUpInvestigation.js");
+    const user = { ...reader, dataAccesses: [{ key: "demo.Order#status", mode: "READ", kind: "accessor-candidate", context: "order.getStatus()" }] };
+    const withUser = new DependencyIndex(root, [{ filePath: root + "/RefundJob.java", methods: [user], methodLinks: [link(user)] }]);
+    assert.deepEqual(propertyUsers(job, withUser).map(entry => entry.method.symbol), ["demo.RefundJob#pending()"]);
+    assert.match(unverifiedConflict(job, withUser, false), /RefundJob#pending, which uses the changed value/);
+    assert.equal(unverifiedConflict(job, index, false), undefined, "Nobody else uses it");
+});
+
+test("an explanation cut off by the length limit ends at a sentence", async () => {
+    const { finishSentence } = await import("../dist/semantic/SemanticReviewService.js");
+    const cut = "The recorded version subtracted the discount first. ".repeat(5) + "This violates the requirement that the discount应";
+    assert.ok(finishSentence(cut).endsWith("first."));
+    assert.equal(finishSentence("Short text without a stop"), "Short text without a stop");
+});
+
+test("real run: qwen2.5-coder compared a name with Class#method and looked for variables with calls()", async () => {
+    const { result } = await reviewPrice(taxFirst, `function analyze(data, params) {
+        const method = data.methods.find(m => m.name === params.limit);
+        if (!method) return {answer: "Method not found", findings: []};
+        return {answer: "x", findings: calls(method.tree, "discount").map(c => c.name)};
+    }`, "demo.PriceCalculator#total");
+    const { hint } = modelSteps(result)[0];
+    assert.match(hint, /m\.name is only "total", never "demo\.PriceCalculator#total"/);
+    assert.match(hint, /discount is a variable/);
 });

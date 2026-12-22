@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AnalyzerClient, DependencyIndex, SemanticReviewService, planDependencyReviews, planSemanticReviews } from "../dist/api.js";
+import { GENERATED_TEST } from "../dist/semantic/FollowUpInvestigation.js";
 import { captureSemanticBaseline } from "../dist/semantic/SemanticEvidence.js";
 import { methodFingerprint } from "../dist/discovery/DiscoveryEvidence.js";
 
@@ -63,11 +64,11 @@ export function plan({ item, root, old, now }) {
 
 const RANK = ["POTENTIAL_CONFLICT", "NEEDS_REVIEW", "FAILED", "UNKNOWN", "NO_CONFLICT_OBSERVED"];
 
-export async function runCase(prepared, provider, { writeCode = false, onStep = () => {} } = {}) {
+export async function runCase(prepared, provider, { writeCode = false, withoutCode = false, onStep = () => {} } = {}) {
     const { jobs, index } = plan(prepared), results = [];
     let calls = 0;
     const counted = { generate: (...args) => { calls++; return provider.generate(...args); } };
-    const service = new SemanticReviewService(counted, { index, isCurrent: async () => true, isFresh: async () => true, requireAnalysis: writeCode, onStep });
+    const service = new SemanticReviewService(counted, { index, isCurrent: async () => true, isFresh: async () => true, requireAnalysis: writeCode, withoutAnalysis: withoutCode, onStep });
     for (const job of jobs) {
         for await (const { result, failure } of service.reviewWithRecovery([job])) results.push(result ?? { status: "FAILED", explanation: failure, evidence: [] });
     }
@@ -78,7 +79,7 @@ export async function runCase(prepared, provider, { writeCode = false, onStep = 
     const steps = results.flatMap(result => result.followUp ?? []), written = steps.filter(step => step.check?.kind === "code");
     const worked = written.filter(step => !/^(Analysis failed|The analysis (found nothing\.|only found the property's own))/.test(step.outcome));
     return { id: prepared.item.id, set: prepared.item.set, kind: prepared.item.kind, expect: prepared.item.expect, evidence: prepared.item.evidence, status, verdict: verdict(prepared.item.expect, status),
-        generatedCode: !written.length ? "none" : !worked.length ? "no result" : results.some(result => result.evidence?.some(fact => fact.kind === "analysis")) ? "used" : "found something",
+        generatedCode: !written.length ? "none" : !worked.length ? "no result" : results.some(result => result.evidence?.some(fact => fact.kind === "analysis" || fact.text.startsWith(GENERATED_TEST))) ? "used" : "found something",
         functions: written.length, working: worked.length, calls, change: worst?.change, explanation: worst?.explanation ?? "The change did not lead to a review.", results };
 }
 
@@ -91,7 +92,7 @@ export function verdict(expect, status) {
 
 export function summarize(rows) {
     const count = (list, value) => list.filter(row => row.verdict === value).length;
-    return ["tune", "held-out", "changed-value"].flatMap(set => {
+    return ["tune", "held-out", "changed-value", "needs-code"].flatMap(set => {
         const own = rows.filter(row => row.set === set), broken = own.filter(row => row.expect === "conflict"), fine = own.filter(row => row.expect !== "conflict");
         if (!own.length) return [];
         const code = own.filter(row => row.functions), functions = own.reduce((sum, row) => sum + row.functions, 0), working = own.reduce((sum, row) => sum + row.working, 0);
@@ -101,4 +102,16 @@ export function summarize(rows) {
             ...(count(own, "no answer") ? [`  no answer:        ${count(own, "no answer")}`] : []),
             `  generated code:   written in ${code.length} of ${own.length} cases, ${working} of ${functions} functions returned something, used in ${own.filter(row => row.generatedCode === "used").length} verdicts`];
     });
+}
+
+const right = row => row.verdict === "correct" || row.verdict === "quiet, not decided";
+
+/** The same cases with and without generated functions. Everything else, DevRecall's own checks included, is equal. */
+export function compareRuns(without, withCode) {
+    const pairs = without.map((row, i) => [row, withCode[i]]).filter(([, other]) => other);
+    const ids = test => pairs.filter(([a, b]) => test(right(a), right(b))).map(([a]) => a.id);
+    const line = (label, list) => `  ${label.padEnd(34)}${list.length}${list.length ? "  (" + list.join(", ") + ")" : ""}`;
+    return ["with generated code, compared with the same cases without it:",
+        line("right only with generated code:", ids((a, b) => !a && b)), line("right only without it:", ids((a, b) => a && !b)),
+        line("right both times:", ids((a, b) => a && b)), line("wrong both times:", ids((a, b) => !a && !b))];
 }

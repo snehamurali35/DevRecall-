@@ -185,7 +185,7 @@ test("generated analysis runs over real project facts and the stored baseline su
             .map(c => m.owner + "#" + m.name + ": " + code(c.node)));
         return {answer: "No longer written: " + dropped.join(), findings};
     }`,data,{prefix:"findBy"});
-    assert.deepEqual(run,{kind:"found",tests:{inputs:0,different:0},result:{answer:"No longer written: Status",
+    assert.deepEqual({kind:run.kind,result:run.result},{kind:"found",result:{answer:"No longer written: Status",
         findings:["demo.RefundJob#enqueuePending: orders.findByStatus(cancelled)"]}});
 });
 
@@ -437,4 +437,45 @@ test("evaluation cases: rewrites behave the same, broken and hidden changes are 
     const report = summarize([broken,fine]).join("\n");
     assert.match(report,/1 of 1 reported as conflicts, 0 flagged, 0 missed/);
     assert.match(report,/1 of 1 without a warning, 0 false warnings/);
+});
+
+test("needs-code cases: the change looks the same, only a function tells broken from harmless", {timeout:180000}, async () => {
+    const entries = await prepare(CASES.filter(item => item.set === "needs-code"));
+    const seen = new Map();
+    for (const entry of entries) {
+        const {jobs,index} = planCase(entry);
+        assert.equal(jobs.length,1,entry.item.id);
+        const {data} = await new FollowUpInvestigator({},{index}).compare(jobs[0]);
+        const run = await runGrounded(entry.item.solution,data,entry.item.params);
+        assert.notEqual(run.kind,"error",entry.item.id + JSON.stringify(run));
+        seen.set(entry.item.id,{facts:jobs[0].evidence.map(fact => fact.text),findings:run.result.findings.join()});
+    }
+    for (const [broken,harmless] of [["stock-release-forgotten","stock-release-updated"],["reminder-misses-issued","reminder-follows-issued"],["shares-lose-money","shares-both-updated"]]) {
+        assert.deepEqual(seen.get(broken).facts,seen.get(harmless).facts,"The first review cannot tell them apart");
+        assert.notEqual(seen.get(broken).findings,seen.get(harmless).findings);
+    }
+    assert.match(seen.get("heavy-order-pays").findings,/total 50, weight 25: fee 12/);
+    assert.equal(seen.get("heavy-small-order-pays").findings,"");
+
+    // With code, the second review gets the answer; without it, code is not even offered.
+    const provider = item => ({generate:async (prompt,schema) => {
+        if (schema.properties.enough) {
+            const checks = schema.properties.questions.items.properties.check.enum;
+            assert.ok(!prompt.includes(item.solution.slice(0,80)));
+            if (checks.includes("code")) assert.match(prompt,/"relatedMethods":\[\{"method":"demo\.ReleaseService#release"/);
+            return {enough:!checks.includes("code"),missing:"what the release does",questions:checks.includes("code") ? [{question:"Is the same amount put back?",check:"code",call:"none",assume:[],
+                name:"put-back",params:Object.entries(item.params).map(([name,value]) => ({name,value})),code:item.solution}] : []};
+        }
+        const {facts,decisionId} = JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0], id = test => Object.keys(facts).find(key => test(facts[key]));
+        const answer = id(text => / puts back /.test(text)), broken = answer && facts[answer].endsWith("different");
+        return {results:[{reviewId:"J1",decisionId,confidence:"high",needsOtherCode:"no",requirementTopic:"t",changeAffectsTopic:"yes",explanation:"x",consequence:"y",
+            status:!answer || broken ? "potential-conflict" : "no-conflict-observed",evidenceIds:[answer,id(text => text.startsWith("Statement changed")),id(text => text.startsWith("Business:"))].filter(Boolean)}]};
+    }});
+    for (const id of ["stock-release-forgotten","stock-release-updated"]) {
+        const entry = entries.find(item => item.item.id === id);
+        const row = await runCase(entry,provider(entry.item));
+        assert.equal(row.verdict,"correct",id + JSON.stringify(row.results));
+        assert.equal(row.generatedCode,"used");
+        assert.equal((await runCase(entry,provider(entry.item),{withoutCode:true})).functions,0);
+    }
 });

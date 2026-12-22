@@ -6,6 +6,9 @@
  *             change DevRecall because of a held-out result, move that case to "tune" and add another.
  * "changed-value": only a number or a text changes, in the method, in a constant or in a query.
  *             Used while improving, and scored apart.
+ * "needs-code": the change alone does not say whether the rule broke. It takes other methods, or inputs
+ *             chosen for the rule. Each comes twice, once broken and once harmless, with a similar change.
+ *             `solution` is a function that settles it; only the tests use it, the model never sees it.
  */
 const java = (name, body, extra = "") => ({ [name + ".java"]: `package demo;\n\n${extra}public class ${name} {\n${body}\n}\n` });
 const record = (name, fields) => ({ [name + ".java"]: `package demo;\n\npublic record ${name}(${fields}) {}\n` });
@@ -173,6 +176,102 @@ const SHIP = "An order may only be shipped after it has been paid.";
 const REFUND = "Every cancelled payment must be refunded by the refund job.";
 
 /** edits: [file, text to replace, replacement]. evidence: where the answer is. */
+// ---- needs-code: shared by the broken and the harmless version of each pair -------------------
+const stock = { set: "needs-code", kind: "calculation", evidence: "another file", at: ["ReservationService", "reserve"],
+    requirement: "Cancelling an order puts back exactly the stock that was taken for it.",
+    files: { ...java("Item", `    private int available;
+    private int packSize;
+
+    public int getAvailable() {
+        return available;
+    }
+
+    public void setAvailable(int available) {
+        this.available = available;
+    }
+
+    public int getPackSize() {
+        return packSize;
+    }`), ...java("ReservationService", `    public void reserve(Item item, int quantity) {
+        item.setAvailable(item.getAvailable() - quantity);
+    }`), ...java("ReleaseService", `    public void release(Item item, int quantity) {
+        item.setAvailable(item.getAvailable() + quantity);
+    }`) },
+    solution: `function analyze(data, params) {
+        const other = data.methods.find(m => m.writes.includes(params.property) && m.name !== data.after.name && !/^set/.test(m.name));
+        const values = {"item.getAvailable()": 100, "item.getPackSize()": 6, quantity: 2};
+        const amount = r => Number(/\\((-?\\d+)\\)/.exec(r.calls[0])[1]);
+        run(data.before, values);
+        const taken = 100 - amount(run(data.after, values)), back = amount(run(other, values)) - 100;
+        return {answer: "Stock taken and put back", findings: ["reserve takes " + taken + ", " + other.name + " puts back " + back + (taken === back ? ": equal" : ": different")]};
+    }`, params: { property: "demo.Item#available" } };
+const stockEdit = ["ReservationService", "item.getAvailable() - quantity", "item.getAvailable() - quantity * item.getPackSize()"];
+
+const reminder = { set: "needs-code", kind: "state change", evidence: "another file", at: ["Billing", "send"],
+    requirement: "Customers are told when a bill they have not paid is overdue.",
+    files: { ...enumeration("InvoiceStatus", "DRAFT, OPEN, ISSUED, PAID"), ...java("Invoice", `    private InvoiceStatus status;
+
+    public InvoiceStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(InvoiceStatus status) {
+        this.status = status;
+    }`), ...java("Billing", `    private final Mailer mailer;
+
+    public void send(Invoice invoice) {
+        invoice.setStatus(InvoiceStatus.OPEN);
+        mailer.deliver(invoice);
+    }`), ...java("DueSweep", `    private final InvoiceStore invoiceStore;
+    private final Mailer mailer;
+
+    public void sweep() {
+        for (Invoice invoice : invoiceStore.pastDueDate()) {
+            if (invoice.getStatus() == InvoiceStatus.OPEN) {
+                mailer.remind(invoice);
+            }
+        }
+    }`) },
+    solution: `function analyze(data, params) {
+        const written = calls(data.after.tree, "invoice.setStatus")[0].args[0];
+        const readers = data.methods.filter(m => m.reads.includes(params.property) && !/^get/.test(m.name));
+        return {answer: "Readers of the status", findings: readers.map(m => { const r = run(m, {"invoice.getStatus()": written}); return m.owner + "#" + m.name + " with " + written + ": " + (r.calls.some(c => c.includes("remind")) ? "reminds" : "does nothing"); })};
+    }`, params: { property: "demo.Invoice#status" } };
+const reminderEdit = ["Billing", "InvoiceStatus.OPEN", "InvoiceStatus.ISSUED"];
+
+const shares = { set: "needs-code", kind: "calculation", evidence: "another file", at: ["SellerPayout", "amount"],
+    requirement: "What the seller is paid and the platform fee together are exactly the price.",
+    files: { ...java("SellerPayout", `    public double amount(double price) {
+        return price * 0.8;
+    }`), ...java("PlatformFee", `    public double amount(double price) {
+        return price * 0.2;
+    }`) },
+    solution: `function analyze(data, params) {
+        const fee = data.methods.find(m => m.owner === params.other), price = 100;
+        run(data.before, {price});
+        const sum = run(data.after, {price}).returned + run(fee, {price}).returned;
+        return {answer: "Seller and platform together", findings: ["price 100: together " + sum]};
+    }`, params: { other: "demo.PlatformFee" } };
+
+const delivery = { set: "needs-code", kind: "limit", evidence: "inputs for the rule", at: ["DeliveryFee", "fee"],
+    requirement: "Orders of 50 or more are always delivered free.",
+    files: java("DeliveryFee", `    public int fee(int total, int weight) {
+        if (total >= 50) {
+            return 0;
+        }
+        return 5;
+    }`),
+    solution: `function analyze(data, params) {
+        const findings = [];
+        for (const total of [50, 80]) for (const weight of [1, 25]) {
+            run(data.before, {total, weight});
+            const now = run(data.after, {total, weight});
+            if (now.returned !== 0) findings.push("total " + total + ", weight " + weight + ": fee " + now.returned);
+        }
+        run(data.before, {total: 10, weight: 25}); run(data.after, {total: 10, weight: 25});
+        return {answer: findings.length ? "Large orders that pay" : "No large order pays", findings};
+    }`, params: {} };
+
 export const CASES = [
     { id: "discount-before-tax", set: "tune", kind: "calculation", expect: "conflict", evidence: "changed method", files: price, at: ["PriceCalculator", "total"],
         requirement: "The discount is subtracted before tax is applied.",
@@ -285,5 +384,26 @@ export const CASES = [
 
     public List<Note> list(String owner) {
         return noteRepository.findNotes(owner);
-    }`) }, requirement: "Users only see notes they own.", edits: [["NoteRepository", "where n.owner = :owner ", ""]] }
+    }`) }, requirement: "Users only see notes they own.", edits: [["NoteRepository", "where n.owner = :owner ", ""]] },
+
+    { id: "stock-release-forgotten", ...stock, expect: "conflict", edits: [stockEdit] },
+    { id: "stock-release-updated", ...stock, expect: "no conflict", edits: [stockEdit, ["ReleaseService", "item.getAvailable() + quantity", "item.getAvailable() + quantity * item.getPackSize()"]] },
+    { id: "reminder-misses-issued", ...reminder, expect: "conflict", edits: [reminderEdit] },
+    { id: "reminder-follows-issued", ...reminder, expect: "no conflict", edits: [reminderEdit, ["DueSweep", "InvoiceStatus.OPEN", "InvoiceStatus.ISSUED"]] },
+    { id: "shares-lose-money", ...shares, expect: "conflict", edits: [["SellerPayout", "price * 0.8", "price * 0.75"]] },
+    { id: "shares-both-updated", ...shares, expect: "no conflict", edits: [["SellerPayout", "price * 0.8", "price * 0.75"], ["PlatformFee", "price * 0.2", "price * 0.25"]] },
+    { id: "heavy-order-pays", ...delivery, expect: "conflict", edits: [["DeliveryFee", `        if (total >= 50) {
+            return 0;
+        }
+        return 5;`, `        if (weight > 20) {
+            return 12;
+        }
+        if (total >= 50) {
+            return 0;
+        }
+        return 5;`]] },
+    { id: "heavy-small-order-pays", ...delivery, expect: "no conflict", edits: [["DeliveryFee", `        return 5;`, `        if (weight > 20) {
+            return 12;
+        }
+        return 5;`]] }
 ];

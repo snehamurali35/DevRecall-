@@ -4005,8 +4005,9 @@ const __BREAK = {}, __CONTINUE = {};
 /** Inputs on which an analysis ran each version to a result. */
 const __tested = new Map();
 const __testSummary = () => {
-    const both = [...__tested.values()].filter(t => t.before && t.after);
-    return {inputs: both.length, different: both.filter(t => t.before !== t.after).length};
+    const both = [...__tested].filter(([, t]) => t.before && t.after);
+    const different = both.filter(([, t]) => JSON.stringify(t.before) !== JSON.stringify(t.after));
+    return {inputs: both.length, different: different.length, examples: different.slice(0, 40).map(([inputs, t]) => ({inputs: JSON.parse(inputs).map(([k, v]) => [k, String(v)]), ...t}))};
 };
 
 /** Documented to the model: one method, the given values, nothing assumed. */
@@ -4016,9 +4017,10 @@ const run = (method, values) => {
     // "(price - 5)" compares as false with everything, which would look like a rule that holds.
     if (!undecided && out.value && out.value.needs) { undecided = "needs a value for " + [...new Set(out.value.needs)].join(", "); returned = undefined; }
     const version = method === __data.before ? "before" : method === __data.after ? "after" : null;
+    const show = v => typeof v === "object" ? JSON.stringify(v) : String(v);
     if (version && !undecided) {
         const inputs = JSON.stringify(Object.entries(values || {}).sort());
-        __tested.set(inputs, {...__tested.get(inputs), [version]: JSON.stringify([returned === undefined ? null : returned, threw, calls])});
+        __tested.set(inputs, {...__tested.get(inputs), [version]: {returned: returned === undefined ? "nothing" : show(returned), threw, calls: calls.slice(0, 4)}});
     }
     return {returned, threw, calls, undecided};
 };
