@@ -179,8 +179,17 @@ function unknown(job: SemanticReviewJob, explanation: string): SemanticReviewRes
         status:"UNKNOWN",explanation,evidence:[]};
 }
 
+/** "The call to accounts.delete was removed", although every recorded call still happens. */
+function claimsRemoval(explanation: string, behavior: BehaviorCheck): boolean {
+    const recorded = new Set((behavior.comparison?.example?.before ?? "").match(/[\w$]+(?:\.[\w$]+)+(?=\()/g) ?? []);
+    return Boolean(behavior.onlyAdded) && [...recorded].some(call => {
+        const name = call.replace(/[.$]/g, "\\$&"), gone = String.raw`(?:remov\w*|no longer|missing|drop(?:s|ped)|omit\w*|delet(?:es|ed) the call|does not call|not called|never calls?)`;
+        return new RegExp(String.raw`\b${gone}\b[^.;]{0,60}\b${name}\b|\b${name}\b(?:\([^)]*\))?['"\x60]?[^.;]{0,40}\b${gone}\b`, "i").test(explanation);
+    });
+}
+
 /** A second verdict that does not fit what was computed, or the model's own reading of the other code. */
-function contradiction(verdict: SemanticBatchOutcome, findings: FollowUpFindings, job: SemanticReviewJob, unaffected?: string): { log: string; question: string } | undefined {
+function contradiction(verdict: SemanticBatchOutcome, findings: FollowUpFindings, job: SemanticReviewJob, unaffected?: string, equivalent = false, onlyAdded?: string): { log: string; question: string } | undefined {
     const conflict = verdict.result?.status === "POTENTIAL_CONFLICT", clear = verdict.result?.status === "NO_CONFLICT_OBSERVED";
     const stops = findings.readers.some(item => item.effect === "stops"), works = findings.readers.find(item => item.effect === "starts");
     const broken = findings.rules.find(item => item.kind === "broken"), holds = findings.rules.find(item => item.kind === "holds");
@@ -189,6 +198,10 @@ function contradiction(verdict: SemanticBatchOutcome, findings: FollowUpFindings
     if (!conflict || stops || broken) return undefined;
     if (holds) return {log:"The second review reported a conflict although the current version obeys the tested rule.",
         question:`you reported a conflict, but the executed check ${holds.id} shows that the current code obeys the rule on every input. That the code differs from the recorded version is not a conflict. Explain what still breaks, or choose no-conflict-observed and cite ${holds.id}.`};
+    if (equivalent) return {log:"The second review reported a conflict although both versions behave the same.",
+        question:"you reported a conflict, but both versions were run on the same example inputs and gave the same results and made the same calls every time. A condition that is only written differently is not a conflict. Name an input for which the current version does something else, or choose no-conflict-observed and cite that P fact."};
+    if (onlyAdded) return {log:"The second review reported a conflict although the change only adds calls.",
+        question:`you reported a conflict, but both versions were run: ${onlyAdded}. Nothing was removed or reordered. A conflict is only right if the requirement forbids the added call. Say which words forbid it, or choose no-conflict-observed and cite that P fact.`};
     if (unaffected) return {log:"The second review reported a conflict although both versions behave the same where the requirement's limit applies.",
         question:`you reported a conflict, but the executed check shows: ${unaffected}. Explain what breaks in the cases the requirement is about, or choose no-conflict-observed and cite that P fact.`};
     // The named action still happens with the current code. A conflict is then only right if the requirement forbids it.
@@ -350,7 +363,25 @@ export class SemanticReviewService {
         const conflict = result.status === "POTENTIAL_CONFLICT";
         const investigator = new FollowUpInvestigator(this.provider,this.followUp);
         const behavior = await investigator.compare(job);
+        // Nothing the method does has changed, and nothing was left untried. A model that still reads a reworded condition as a
+        // conflict is mistaken, and asking it again only costs time.
+        if (behavior.settled) {
+            this.trace(`First review of ${job.decision.id}: ${result.status}. Settled by running both versions.`);
+            const {evidence,steps} = await investigator.investigate(job,undefined,behavior,this.followUp.requireAnalysis === true);
+            return {job,result:{...result,status:"NO_CONFLICT_OBSERVED",needsReview:undefined,consequence:"",followUp:steps,
+                explanation:result.status === "NO_CONFLICT_OBSERVED" ? result.explanation : "The code is written differently but does the same. " + behavior.text + ".",
+                evidence:[...evidence.filter(fact => fact.text === behavior.text),...(result.status === "NO_CONFLICT_OBSERVED" ? result.evidence : [])]}};
+        }
         let tested: FollowUpFindings | undefined;
+        // The claimed removal never happened, and the rule written for this requirement still holds: nothing is left of the conflict.
+        const refuted = (explanation: string, findings: FollowUpFindings): SemanticBatchOutcome | undefined => {
+            const rules = findings.rules.filter(item => !item.builtIn), holds = rules.filter(item => item.kind === "holds" && !item.imprecise);
+            if (!holds.length || findings.rules.some(item => item.kind === "broken") || findings.readers.some(item => item.effect === "stops") || !claimsRemoval(explanation,behavior)) return undefined;
+            this.trace("The reported conflict rests on a removed call, but every recorded call still happens and the tested rule holds.");
+            return {job,result:{...result,status:"NO_CONFLICT_OBSERVED",needsReview:undefined,consequence:"",followUp:findings.steps,
+                explanation:`The requirement still holds. ${behavior.onlyAdded}.`,
+                evidence:findings.evidence.filter(fact => fact.text === behavior.onlyAdded || holds.some(item => item.id === fact.id))}};
+        };
         // The strongest reason to doubt a conflict: nothing the method does has changed.
         let suspicion = !conflict ? undefined : behavior.equivalent
             ? "a difference in behavior, and both versions gave the same results on every example input"
@@ -365,15 +396,17 @@ export class SemanticReviewService {
             // A requirement that names the very call whose conditions changed is settled by the facts.
             const proven = job.evidence.some(fact => fact.kind === "delta" && exact.some(op => mentionsOperation(fact.text,op)));
             const testable = !this.followUp.withoutAnalysis && !proven && Boolean(behavior.comparison?.changed);
-            if (!testable && !behavior.unaffected || !await canReview(job)) return this.withExample(outcome,behavior);
+            if (!testable && !behavior.unaffected && !behavior.onlyAdded || !await canReview(job)) return this.withExample(outcome,behavior);
             this.trace("Testing the reported conflict before showing it.");
             tested = await investigator.investigate(job,undefined,behavior,testable,true);
-            const against = tested.rules.some(item => item.kind === "holds") || behavior.unaffected !== undefined, broken = tested.rules.filter(item => item.kind === "broken");
+            const against = tested.rules.some(item => item.kind === "holds") || behavior.unaffected !== undefined || behavior.onlyAdded !== undefined, broken = tested.rules.filter(item => item.kind === "broken");
             if (!against || broken.length) {
                 const proof = tested.evidence.filter(fact => broken.some(item => item.id === fact.id));
                 const reported = await this.withExample(outcome,behavior);
                 return {...reported,result:{...reported.result!,evidence:[...proof,...reported.result!.evidence],followUp:[...reported.result!.followUp ?? [],...tested.steps]}};
             }
+            const settled = refuted(result.explanation,tested);
+            if (settled) return settled;
             suspicion = "the cases the requirement is about";
         }
         const outside = !conflict && outsideLockingConcern(job);
@@ -382,9 +415,10 @@ export class SemanticReviewService {
         if (!await canReview(job)) return {job,failure:"Review superseded before follow-up questions."};
         // A rewrite that behaves the same cannot have broken what the first review found intact.
         const settled = result.status === "NO_CONFLICT_OBSERVED" && behavior.equivalent && !this.followUp.requireAnalysis;
-        const findings = tested ?? await investigator.investigate(job,suspicion,behavior,!settled);
+        // Between versions that behave the same, no rule can show a difference.
+        const findings = tested ?? await investigator.investigate(job,suspicion,behavior,!behavior.equivalent || this.followUp.requireAnalysis === true);
         // Conditions changed, but not for the cases the requirement names a limit for.
-        if (tested && behavior.unaffected) findings.unresolved = [];
+        if (tested && (behavior.unaffected || behavior.onlyAdded)) findings.unresolved = [];
         const followUp = findings.steps;
         if (settled && !findings.unresolved.length) return {job,result:{...result,followUp}};
         if (outside) return {job,result:{...result,followUp}};
@@ -409,7 +443,7 @@ export class SemanticReviewService {
                 [verdict] = await this.runReviews([enriched],true,findings,verdict.failure);
             }
             // An answer that contradicts what was computed is questioned once, with the reason.
-            const doubt = contradiction(verdict,findings,job,behavior.unaffected);
+            const doubt = contradiction(verdict,findings,job,behavior.unaffected,behavior.equivalent,behavior.onlyAdded);
             if (doubt && await canReview(job)) {
                 this.trace(doubt.log + " Asking once more.");
                 const [again] = await this.runReviews([enriched],true,findings,doubt.question);
@@ -423,6 +457,15 @@ export class SemanticReviewService {
         const holds = findings.rules.filter(item => item.kind === "holds"), broken = findings.rules.filter(item => item.kind === "broken");
         const evidenceOf = (items: { id: string }[]) => enriched.evidence.filter(fact => items.some(item => item.id === fact.id));
         if (second?.status === "POTENTIAL_CONFLICT") {
+            const settled = refuted(second.explanation,findings);
+            if (settled) return settled;
+            // Without a rule that holds, the claim is still known to be wrong.
+            if (!broken.length && claimsRemoval(second.explanation,behavior))
+                return {job,result:{...unknown(job,`Possible conflict, not confirmed because every call of the recorded version still happens: ${second.explanation}`),
+                    evidence:second.evidence,followUp,needsReview:true}};
+            if (behavior.equivalent && !broken.length && !findings.readers.some(item => item.effect === "stops"))
+                return {job,result:{...unknown(job,`Possible conflict, not confirmed because both versions gave the same results on every example input: ${second.explanation}`),
+                    evidence:second.evidence,followUp,needsReview:true}};
             // Neither the model's insistence nor a rule it wrote is certain, so this is shown as open, not as a conflict.
             return holds.length && !broken.length && !findings.readers.some(item => item.effect === "stops")
                 ? {job,result:{...unknown(job,`Possible conflict, not confirmed because the current code obeyed the rule that was tested: ${second.explanation}`),
@@ -443,7 +486,7 @@ export class SemanticReviewService {
             }
             // Only analyzer facts about the code in question can clear a suspicion; generated code may be wrong.
             const cleared = second?.status === "NO_CONFLICT_OBSERVED" && !findings.unresolved.length &&
-                (starts.length > 0 || holds.length > 0 || behavior.unaffected !== undefined || behavior.equivalent || second.evidence.some(fact => fact.kind === "context" && fact.id.startsWith("Q") || fact.text.endsWith("(both as they are now)") ||
+                (starts.length > 0 || holds.length > 0 || behavior.unaffected !== undefined || behavior.onlyAdded !== undefined || behavior.equivalent || second.evidence.some(fact => fact.kind === "context" && fact.id.startsWith("Q") || fact.text.endsWith("(both as they are now)") ||
                     fact.kind === "analysis" && findings.evidence.some(known => known.id.startsWith("Q"))));
             if (cleared) return {job,result:{...second,evidence:[...new Map([...second.evidence,...evidenceOf(starts),...evidenceOf(holds)].map(fact => [fact.id,fact])).values()],followUp}};
             if (behavior.equivalent) return unconfirmed("both versions gave the same results on every example input");

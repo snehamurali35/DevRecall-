@@ -2,12 +2,12 @@ import * as vscode from "vscode";
 import * as path from "node:path";
 import { HistoricalDiagnostics } from "../ui/HistoricalDiagnostics";
 import { reviewProposedAnalyses } from "../ui/AnalysisReview";
-import type { FollowUpStep, AnalysisToolbox, AnalyzerOutput, SemanticReviewResult, DependencyIndex, Decision, DecisionDependency, SemanticReviewJob, HistoricalLocation } from "core" with { "resolution-mode": "import" };
+import type { ProbeOptions, FollowUpStep, AnalysisToolbox, AnalyzerOutput, SemanticReviewResult, DependencyIndex, Decision, DecisionDependency, SemanticReviewJob, HistoricalLocation } from "core" with { "resolution-mode": "import" };
 
 type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult; policyVersion?: number; model?: string }>;
 const CACHE_KEY = "devrecall.semanticReview.v1";
 // 6: results are followed up before being accepted, so earlier "no conflict" results are reviewed again.
-const REVIEW_POLICY_VERSION = 18;
+const REVIEW_POLICY_VERSION = 24;
 
 /** Shown to the developer: a conflict, or a changed condition that could not be ruled out. */
 const isFinding = (result?: SemanticReviewResult) => result?.status === "POTENTIAL_CONFLICT" || result?.needsReview === true;
@@ -86,6 +86,18 @@ export class SemanticVerificationService implements vscode.Disposable {
             console.warn("DevRecall: Project index unavailable; agentic discovery disabled for this save.", error);
             return undefined;
         }
+    }
+
+    /** What discovery needs to run methods and model-written functions, as historical verification does. */
+    async discoveryProbe(root: string, index: DependencyIndex): Promise<ProbeOptions> {
+        const { AnalysisToolbox, setAnalysisWorker } = await import("core");
+        setAnalysisWorker(path.join(__dirname,"analysisWorker.js"));
+        return {
+            toolbox: new AnalysisToolbox(root),
+            isCurrent: file => this.verifyCurrent(root,index,[file]),
+            onStep: step => console.log("DevRecall discovery [" + step.method.split(".").pop() + "] " + step.question +
+                (step.code ? "\n  params: " + JSON.stringify(step.params) + "\n--- code ---\n" + step.code + "\n--- end ---" : "") + "\n  result: " + step.outcome)
+        };
     }
 
     /** Cached index, if any; never scans. For display-time checks only. */

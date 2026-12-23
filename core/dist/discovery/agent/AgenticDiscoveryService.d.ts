@@ -3,6 +3,7 @@ import type { GeneratedQuestion } from "../../ai/QuestionGenerator.js";
 import type { SupportedCheck } from "../../memory/MonitoringCondition.js";
 import type { AnalyzerOutput } from "../../models/Analysis.js";
 import type { DependencyIndex } from "../../dependencies/DependencyIndex.js";
+import { type ProbeOptions } from "../MethodProbe.js";
 import { type Lookup } from "./AgentWorkspace.js";
 export interface AgentStep {
     step: number;
@@ -20,6 +21,11 @@ export interface AgenticOptions {
     isFresh?: (file: string) => Promise<boolean>;
     /** Visible trace of what the agent looked at, for logging and review. */
     onStep?: (step: AgentStep) => void;
+    /**
+     * Look into every method on its own, by running it and with functions the model writes, and ask only about
+     * concrete cases. Replaces the model-selected lookups.
+     */
+    probe?: ProbeOptions;
 }
 /**
  * Investigate-then-discover. A bounded loop of read-only lookups gathers
@@ -33,6 +39,8 @@ export declare class AgenticDiscoveryService {
     private readonly options;
     constructor(provider: AIProvider, options: AgenticOptions);
     generate(output: AnalyzerOutput, root: string, registeredChecks: SupportedCheck[], catalogQuestions: GeneratedQuestion[], limit: number): Promise<GeneratedQuestion[]>;
+    /** One method at a time: a small model asks about details only when it does not have to divide its attention. */
+    private probeMethods;
     private investigate;
     private stepPrompt;
 }

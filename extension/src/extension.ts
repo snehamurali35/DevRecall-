@@ -35,6 +35,15 @@ const monitor = new WorkspaceMonitor(
 );
 
     context.subscriptions.push(monitor,semanticVerification);
+    // Read the project before the first save. Built during that save, the index would already hold the new code,
+    // and discovery could not tell what changed.
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+        const settings = vscode.workspace.getConfiguration("devrecall", folder.uri);
+        if (vscode.workspace.isTrusted && process.env.AI_PROVIDER?.toLowerCase() === "ollama" &&
+            settings.get<boolean>("experimentalDiscovery", false) && settings.get<boolean>("experimentalAgenticDiscovery", false)) {
+            void semanticVerification.projectIndex(folder.uri.fsPath);
+        }
+    }
     context.subscriptions.push(vscode.commands.registerCommand("devrecall.reviewProposedAnalyses", async () => {
         const active = vscode.window.activeTextEditor?.document.uri;
         const folder = (active && vscode.workspace.getWorkspaceFolder(active)) ?? vscode.workspace.workspaceFolders?.[0];
@@ -211,7 +220,8 @@ const monitor = new WorkspaceMonitor(
                         discoveryEnabled ? AIProviderFactory.createLocalDiscovery() : undefined,
                         agentIndex ? { index:agentIndex,
                             isFresh: file => semanticVerification.ensureCurrent(projectRoot,agentIndex,file),
-                            onStep: step => console.log("DevRecall agent step:",JSON.stringify(step))
+                            onStep: step => console.log("DevRecall agent step:",JSON.stringify(step)),
+                            probe: await semanticVerification.discoveryProbe(projectRoot,agentIndex)
                         } : undefined
                     );
                 

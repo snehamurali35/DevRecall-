@@ -35,6 +35,8 @@ export declare class DependencyIndex {
     constructor(root: string, sources: SourceFacts[]);
     relative(file: string): string | undefined;
     private add;
+    /** The file as it was last indexed. */
+    source(file: string): SourceFacts | undefined;
     update(source: SourceFacts): void;
     private rebuildMethods;
     method(file: string, symbol: string): MethodEntry | undefined;

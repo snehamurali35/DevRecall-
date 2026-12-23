@@ -1,0 +1,173 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": true,
+  "rows": [
+    {
+      "id": "comment-guard-rewritten",
+      "set": "tune",
+      "kind": "refactor",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "NEEDS_REVIEW",
+      "verdict": "FALSE WARNING",
+      "generatedCode": "no result",
+      "functions": 3,
+      "working": 0,
+      "calls": 4,
+      "change": "Statement changed: was !user.getName().equals(comment.getAuthor()) && !user.isModerator() in the recorded version, now !(author || user.isModerator()) in the current version",
+      "explanation": "Possible conflict, not confirmed because both versions gave the same results on every example input: The recorded version checks if the user is not the author and not a moderator to throw a SecurityException. The current version checks if the user is not the author or not a moderator. This change could allow a moderator to change a comment they did not author, which contradicts the original intent.",
+      "results": [
+        {
+          "decisionId": "DEC-comment-guard-rewritten",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "UNKNOWN",
+          "explanation": "Possible conflict, not confirmed because both versions gave the same results on every example input: The recorded version checks if the user is not the author and not a moderator to throw a SecurityException. The current version checks if the user is not the author or not a moderator. This change could allow a moderator to change a comment they did not author, which contradicts the original intent.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was !user.getName().equals(comment.getAuthor()) && !user.isModerator() in the recorded version, now !(author || user.isModerator()) in the current version"
+            },
+            {
+              "id": "C11",
+              "kind": "current",
+              "text": "Business: Guard: !(author || user.isModerator())"
+            },
+            {
+              "id": "C12",
+              "kind": "current",
+              "text": "Business: Invocation: user.isModerator()"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when user.isModerator is reached?",
+              "outcome": "Whether user.isModerator is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when comment.getText is reached?",
+              "outcome": "Whether comment.getText is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when comment.setText is reached?",
+              "outcome": "Whether comment.setText is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (user.getName(), comment.getAuthor(), user.isModerator()). Every condition was tried both ways, and every limit below, at and above its value"
+            },
+            {
+              "origin": "model",
+              "question": "When the user is not the author and not a moderator, does the method throw a SecurityException?",
+              "check": {
+                "kind": "rule",
+                "code": "!(values['user.getName()'] === values['comment.getAuthor()'] || values['user.isModerator()']) ? result.threw === 'SecurityException' : true"
+              },
+              "outcome": "Rule not usable: both versions gave the same results on every input tried, so the rule says nothing about the change."
+            },
+            {
+              "origin": "model",
+              "question": "When the user is neither the author of the comment nor a moderator, the method must throw a SecurityException.",
+              "outcome": "Skipped: this exact rule was already checked."
+            },
+            {
+              "origin": "model",
+              "question": "When the user is the author of the comment or a moderator, the method must not throw a SecurityException.",
+              "check": {
+                "kind": "rule",
+                "code": "values['user.getName()'] === values['comment.getAuthor()'] || values['user.isModerator()'] ? result.threw !== 'SecurityException' : true"
+              },
+              "outcome": "Rule not usable: the rule stays true whatever the changed method does, so it tests nothing. It must depend on result, or on what other does afterwards."
+            },
+            {
+              "origin": "model",
+              "question": "When the user is not the author of the comment and not a moderator, the method must throw a SecurityException.",
+              "check": {
+                "kind": "rule",
+                "code": "!(values['user.getName()'] === values['comment.getAuthor()'] && values['user.isModerator()']) ? result.threw === 'SecurityException' : true"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With text = \"not yours\", user.getName() = \"not yours\", comment.getAuthor() = \"one\", user.isModerator() = true: the recorded version calls history.store(comment.getText()), then comment.setText(\"not yours\"); the current version calls history.store(comment.getText()), then comment.setText(\"not yours\")."
+            }
+          ],
+          "needsReview": true,
+          "change": "Statement changed: was !user.getName().equals(comment.getAuthor()) && !user.isModerator() in the recorded version, now !(author || user.isModerator()) in the current version"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 183
+    },
+    {
+      "id": "account-closing-logged",
+      "set": "tune",
+      "kind": "order of steps",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "FALSE WARNING",
+      "generatedCode": "found something",
+      "functions": 1,
+      "working": 1,
+      "calls": 3,
+      "change": "Observed data access added: demo.AccountClosing#journal",
+      "explanation": "The recorded version (R) included a call to 'accounts.delete(account)' after 'exporter.export(account)' and 'journal.write(account)'. The current version (A) removed the call to 'accounts.delete(account)' and only includes 'journal.write(account)'. This change violates the business rule that an 'An'",
+      "results": [
+        {
+          "decisionId": "DEC-account-closing-logged",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version (R) included a call to 'accounts.delete(account)' after 'exporter.export(account)' and 'journal.write(account)'. The current version (A) removed the call to 'accounts.delete(account)' and only includes 'journal.write(account)'. This change violates the business rule that an 'An'",
+          "consequence": "The account may be deleted without being exported, violating the business rule.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Observed data access added: demo.AccountClosing#journal"
+            },
+            {
+              "id": "C4",
+              "kind": "current",
+              "text": "Business: Invocation: exporter.export(account)"
+            },
+            {
+              "id": "A2",
+              "kind": "added",
+              "text": "Business: Invocation: journal.write(account)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example for any input: the recorded version calls exporter.export(account), then accounts.delete(account), the current version calls exporter.export(account), then journal.write(account), then accounts.delete(account) (calls changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Is anything the recorded version did missing or in another order?",
+              "outcome": "On all 150 example inputs the current version still returns the same and makes every call of the recorded version, in the same order. It only makes additional calls: journal.write(account) (only added)"
+            },
+            {
+              "origin": "model",
+              "question": "When the account is closed, must the data be exported before deletion?",
+              "check": {
+                "kind": "rule",
+                "code": "result.calls.indexOf('exporter.export(account)') < result.calls.indexOf('accounts.delete(account)')"
+              },
+              "outcome": "Rule \"result.calls.indexOf('exporter.export(account)') < result.calls.indexOf('accounts.delete(account)')\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With any input: the current version calls exporter.export(account), then journal.write(account), then accounts.delete(account). (rule holds)"
+            }
+          ],
+          "change": "Observed data access added: demo.AccountClosing#journal"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 94
+    }
+  ]
+}

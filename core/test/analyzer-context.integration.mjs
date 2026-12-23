@@ -402,8 +402,15 @@ test("evaluation cases: rewrites behave the same, broken and hidden changes are 
         const {jobs,index} = planCase(entry);
         if (jobs.length) checks.set(entry.item.id,await new FollowUpInvestigator({},{index}).compare(jobs[0]));
     }
-    const same = ["discount-named-steps","loan-early-return","ship-guard-extracted","withdrawal-limit-moved","paging-mapping-extracted","export-message-reworded"];
+    const same = ["discount-named-steps","loan-early-return","ship-guard-extracted","withdrawal-limit-moved","paging-mapping-extracted","page-size-check-extracted","commission-if-instead","approve-check-inverted-form","senior-age-inverted-form","late-fee-limit-same-price","booking-check-first-named","late-fee-inverted-form","comment-guard-rewritten","export-message-reworded"];
     for (const [id,check] of checks) assert.equal(check.equivalent,same.includes(id),id + ": " + check.text);
+    // What ends a review without asking again must never apply to a real conflict.
+    for (const entry of entries.filter(item => item.item.expect === "conflict")) {
+        const check = checks.get(entry.item.id);
+        assert.ok(!check?.settled && !check?.onlyAdded,entry.item.id);
+    }
+    assert.equal(checks.get("comment-guard-rewritten").settled,true);
+    assert.match(checks.get("account-closing-logged").onlyAdded,/same order\. It only makes additional calls: journal\.write\(account\)/);
     assert.match(checks.get("discount-before-tax").text,/returns 400, the current version returns 480/);
     // Only a value changed: in the method, in a constant beside it, in a constant elsewhere, in a text.
     assert.match(checks.get("maximum-discount-raised").text,/with percent = \d+.*the recorded version throws IllegalArgumentException, the current version returns/);
@@ -532,6 +539,61 @@ test("real run: heavy-small-order-pays is cleared and heavy-order-pays stays a c
         const row = await runCase(entry,provider,{withoutCode});
         assert.equal(row.verdict,"correct",entry.item.id + withoutCode + JSON.stringify(row.results));
     }
+});
+
+test("real run: an extracted check behaves the same, so the false warning is gone", {timeout:180000}, async () => {
+    const [entry] = await prepare(CASES.filter(item => item.id === "page-size-check-extracted")), {jobs,index} = planCase(entry);
+    const {comparison,equivalent} = await new FollowUpInvestigator({},{index}).compare(jobs[0]);
+    assert.equal(comparison.changed + comparison.expression,0,JSON.stringify(comparison.example));
+    assert.equal(equivalent,true);
+    // Base64.decode is not TokenCodec.decode.
+    assert.ok(!Object.keys(comparison.inputs).some(name => name.includes("Json.parse(Json.parse(")));
+});
+
+test("real run: a rewrite that was fully tried is settled, whatever the first review said", {timeout:180000}, async () => {
+    for (const id of ["booking-check-first-named","comment-guard-rewritten"]) {
+        const [entry] = await prepare(CASES.filter(item => item.id === id)), {jobs:[job],index} = planCase(entry);
+        let asked = 0;
+        const provider = {generate: async prompt => {
+            asked++;
+            const facts = Object.keys(JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0].facts);
+            return {results:[{reviewId:"J1",decisionId:job.decision.id,status:"potential-conflict",confidence:"high",evidenceIds:["C","D"].map(kind => facts.find(name => new RegExp("(?:^|\\.)" + kind + "\\d").test(name))),
+                needsOtherCode:"no",explanation:"The condition changed.",consequence:"Not allowed."}]};
+        }};
+        const [outcome] = await Array.fromAsync(new SemanticReviewService(provider,{index}).reviewWithRecovery([job]));
+        assert.equal(outcome.result?.status,"NO_CONFLICT_OBSERVED",id + " " + outcome.failure);
+        assert.match(outcome.result.explanation,/written differently but does the same.*Every condition was tried both ways/);
+        assert.equal(asked,1);
+    }
+});
+
+test("real run: a claim that a call was removed is dropped when it still happens and the rule holds", {timeout:180000}, async () => {
+    const rule = "result.calls.indexOf('exporter.export(account)') < result.calls.indexOf('accounts.delete(account)')";
+    const cases = CASES.filter(item => ["account-closing-logged","comment-guard-rewritten"].includes(item.id));
+    const review = async (entry,requireAnalysis,code,explanation) => {
+        const {jobs:[job],index} = planCase(entry), provider = {generate: async (prompt,schema) => {
+            if (schema.properties.enough) return {enough:false,missing:"the order",questions:[{question:"Is it exported first?",check:"rule",call:"none",assume:[],name:"",params:[],then:"none",code}]};
+            const facts = Object.keys(JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0].facts);
+            return {results:[{reviewId:"J1",decisionId:job.decision.id,status:"potential-conflict",confidence:"high",
+                evidenceIds:["C","D","P"].flatMap(kind => facts.find(name => new RegExp("(?:^|\\.)" + kind + "\\d").test(name)) ?? []),
+                needsOtherCode:"no",requirementTopic:"closing",changeAffectsTopic:"yes",explanation,consequence:"Data is lost."}]};
+        }};
+        const [outcome] = await Array.fromAsync(new SemanticReviewService(provider,{index,requireAnalysis}).reviewWithRecovery([job]));
+        return outcome.result ?? {status:outcome.failure};
+    };
+    const [guard,closing] = (await prepare(cases)).sort((a,b) => b.item.id.localeCompare(a.item.id));
+    const removed = "The current version removed the call to 'accounts.delete(account)' and only includes 'journal.write(account)'.";
+    for (const always of [false,true]) {
+        assert.equal((await review(closing,always,rule,removed)).status,"NO_CONFLICT_OBSERVED","always writing code: " + always);
+        assert.equal((await review(guard,always,rule,"The condition changed.")).status,"NO_CONFLICT_OBSERVED","always writing code: " + always);
+    }
+    // No rule could be tested: the claim is wrong, but nothing shows that the requirement holds.
+    const open = await review(closing,false,"values.nothing === 1",removed);
+    assert.deepEqual([open.status,open.needsReview],["UNKNOWN",true]);
+    assert.match(open.explanation,/every call of the recorded version still happens/);
+    // An objection to the added call itself is not refuted by this.
+    const added = await review(closing,false,rule,"The journal now receives account data, which the requirement does not allow.");
+    assert.notEqual(added.status,"NO_CONFLICT_OBSERVED");
 });
 
 test("without a usable rule, the review still sees the stock before and after both methods", {timeout:180000}, async () => {

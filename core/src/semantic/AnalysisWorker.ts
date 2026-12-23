@@ -10,13 +10,19 @@ const STACK_LIMIT = 512 * 1024;
 /** Helpers documented to the model in ANALYSIS_GUIDE. */
 const PRELUDE = String.raw`
 "use strict";
+/** Models treat a tree as a list. A field that does not exist must fail: "undefined" would become a wrong finding. */
+const __nodeHelpers = Object.fromEntries(["some", "find", "filter", "map", "flatMap", "forEach", "every"].map(name => [name, {value: function (f) { return nodes(this)[name](f); }}]));
+for (const name of ["name", "value", "expression", "arguments", "args", "scope", "target", "body", "operator", "left", "right"]) __nodeHelpers[name] = {get() {
+    throw new Error("a tree node has no " + name + ", only type, text, children and parent. Use calls(tree, \"order.save\"), names(node) or code(node)"); }};
+__nodeHelpers.condition = {get() { return this.type === "IfStmt" ? this.children[0] : undefined; }};
+const __Node = Object.create(Object.prototype, __nodeHelpers);
 const __parse = shape => {
     if (!shape) return null;
     const stack = [];
     let root = null, numbers = 0, texts = 0;
     for (const line of shape) {
         const depth = (line.length - line.trimStart().length) / 2, text = line.trim(), at = text.indexOf(": ");
-        const node = {type: at < 0 ? text : text.slice(0, at), text: at < 0 ? "" : text.slice(at + 2), children: [], parent: null};
+        const node = Object.assign(Object.create(__Node), {type: at < 0 ? text : text.slice(0, at), text: at < 0 ? "" : text.slice(at + 2), children: [], parent: null});
         if (/^(Integer|Long|Double)LiteralExpr$/.test(node.type)) node.ordinal = ++numbers;
         else if (/^(String|Char|TextBlock)LiteralExpr$/.test(node.type)) node.ordinal = ++texts;
         if (depth === 0) root = node;
@@ -75,7 +81,13 @@ async function main(source: string, input: string, timeLimit: number): Promise<{
     const program = PRELUDE + METHOD_RUNNER + `
 const __in = JSON.parse(__input);
 delete globalThis.__input;
-const __method = m => m && {...m, shape: undefined, tree: __parse(m.shape)};
+/** {MAX: "500"}, which models also search as a list of {name, value}. */
+const __constants = given => {
+    const list = Object.entries(given || {}).map(([name, value]) => ({name, value})), view = {...given};
+    for (const name of ["find", "filter", "map", "some", "forEach"]) if (!(name in (given || {}))) Object.defineProperty(view, name, {value: f => list[name](f)});
+    return view;
+};
+const __method = m => m && {...m, shape: undefined, tree: __parse(m.shape), constants: __constants(m.constants)};
 const __data = {...__in.data, before: __method(__in.data.before), after: __method(__in.data.after), methods: __in.data.methods.map(__method)};
 const __projectMethods = __data.methods;
 /** A wrong field name is undefined in JavaScript, and the error it causes later does not say what was wrong. */

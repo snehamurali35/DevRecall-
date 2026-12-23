@@ -1,0 +1,1092 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": false,
+  "rows": [
+    {
+      "id": "commission-uncapped",
+      "set": "held-out",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "found something",
+      "functions": 3,
+      "working": 1,
+      "calls": 3,
+      "change": "Example with sales = 100, rate = 20: the recorded version returns 900, the current version returns 2000 (result changed)",
+      "explanation": "The recorded version used Math.min to ensure the commission never exceeded MAX_COMMISSION. The current version directly returns sales * rate, removing the cap.",
+      "results": [
+        {
+          "decisionId": "DEC-commission-uncapped",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version used Math.min to ensure the commission never exceeded MAX_COMMISSION. The current version directly returns sales * rate, removing the cap.",
+          "consequence": "The commission calculation may now exceed the intended maximum limit.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Observed data access removed: demo.CommissionCalculator#MAX_COMMISSION"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was Math.min(sales * rate, MAX_COMMISSION) in the recorded version, now sales * rate in the current version"
+            },
+            {
+              "id": "R2",
+              "kind": "removed",
+              "text": "Business: Return: Math.min(sales * rate, MAX_COMMISSION)"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with sales = 100, rate = 20: the recorded version returns 900, the current version returns 2000 (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with sales = 100, rate = 20: the recorded version returns 900, the current version returns 2000 (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with sales = 100, rate = 20: the recorded version returns 900, the current version returns 2000 (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "What is the current maximum commission value?",
+              "outcome": "Analysis failed: TypeError: not a function. data.before and any tree can be null, and only the documented fields exist.",
+              "check": {
+                "kind": "code",
+                "name": "max-commission-value",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const maxCommission = data.after.constants.find(c => c.name === 'MAX_COMMISSION');\n  return {answer: 'Maximum commission value', findings: maxCommission ? [maxCommission.value] : ['MAX_COMMISSION not found']};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the current maximum commission value?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version of the method use the maximum commission value?",
+              "outcome": "Analysis failed: TypeError: not a function. data.before and any tree can be null, and only the documented fields exist.",
+              "check": {
+                "kind": "code",
+                "name": "uses-max-commission",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const usesMaxCommission = data.after.tree.some(node => node.type === 'MethodCallExpr' && node.name === 'Math.min');\n  return {answer: 'Uses maximum commission value', findings: usesMaxCommission ? ['Uses Math.min'] : ['Does not use Math.min']};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the behavior of the method when the commission exceeds the maximum commission value?",
+              "outcome": "Inputs where the commission exceeds the maximum commission value Found: sales = 100, rate = 20 gives 2000; sales = 100, rate = 200 gives 20000; sales = 500, rate = 20 gives 10000; sales = 500, rate = 200 gives 100000",
+              "check": {
+                "kind": "code",
+                "name": "commission-exceeds-max",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const findings = [];\n  for (const sales of [100, 500]) for (const rate of [20, 200]) {\n    const now = run(data.after, {sales, rate});\n    if (now.undecided) continue;\n    if (now.returned > 900) findings.push(`sales = ${sales}, rate = ${rate} gives ${now.returned}`);\n  }\n  return {answer: 'Inputs where the commission exceeds the maximum commission value', findings};\n}"
+              }
+            }
+          ],
+          "change": "Example with sales = 100, rate = 20: the recorded version returns 900, the current version returns 2000 (result changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 173
+    },
+    {
+      "id": "commission-if-instead",
+      "set": "held-out",
+      "kind": "refactor",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "The recorded version used Math.min to ensure the commission never exceeded MAX_COMMISSION. The current version also ensures the commission does not exceed MAX_COMMISSION by checking if earned > MAX_COMMISSION and returning MAX_COMMISSION if true.",
+      "results": [
+        {
+          "decisionId": "DEC-commission-if-instead",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The recorded version used Math.min to ensure the commission never exceeded MAX_COMMISSION. The current version also ensures the commission does not exceed MAX_COMMISSION by checking if earned > MAX_COMMISSION and returning MAX_COMMISSION if true.",
+          "evidence": [
+            {
+              "id": "C9",
+              "kind": "current",
+              "text": "Total observed call occurrences: 0"
+            },
+            {
+              "id": "A7",
+              "kind": "added",
+              "text": "Total observed call occurrences: 0"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (sales, rate)"
+            }
+          ]
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 45
+    },
+    {
+      "id": "senior-exact-age",
+      "set": "held-out",
+      "kind": "eligibility",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 3,
+      "working": 0,
+      "calls": 3,
+      "change": "Example with customer.getAge() = 65: the recorded version returns true, the current version returns false (result changed)",
+      "explanation": "The recorded version used `customer.getAge() >= MINIMUM_AGE` to determine senior discount eligibility, while the current version uses `customer.getAge() > MINIMUM_AGE`.",
+      "results": [
+        {
+          "decisionId": "DEC-senior-exact-age",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version used `customer.getAge() >= MINIMUM_AGE` to determine senior discount eligibility, while the current version uses `customer.getAge() > MINIMUM_AGE`.",
+          "consequence": "Customers who are exactly 65 years old will no longer receive the senior discount.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was customer.getAge() >= MINIMUM_AGE in the recorded version, now customer.getAge() > MINIMUM_AGE in the current version"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Data access: READ demo.SeniorDiscount#MINIMUM_AGE (declared-field) · customer.getAge() > MINIMUM_AGE"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with customer.getAge() = 65: the recorded version returns true, the current version returns false (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with customer.getAge() = 65: the recorded version returns true, the current version returns false (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "When does the returned value differ?",
+              "outcome": "Case customer.getAge() < MINIMUM_AGE = false, customer.getAge() > MINIMUM_AGE = false: returned value was true in the recorded version, false in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "When does the returned value differ?",
+              "outcome": "Case customer.getAge() < MINIMUM_AGE = true, customer.getAge() > MINIMUM_AGE = true: returned value was false in the recorded version, true in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with customer.getAge() = 65: the recorded version returns true, the current version returns false (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "What is the behavior when the customer's age is exactly the minimum age?",
+              "check": {
+                "kind": "rule",
+                "code": "values['customer.getAge()'] === MINIMUM_AGE && result.returned === true"
+              },
+              "outcome": "Rule not usable: 'MINIMUM_AGE' is not defined. The rule is one expression and can use only values, result, other and Math."
+            },
+            {
+              "origin": "model",
+              "question": "What is the behavior when the customer's age is exactly the minimum age?",
+              "outcome": "Skipped: this exact rule was already checked."
+            },
+            {
+              "origin": "model",
+              "question": "What is the behavior when the customer's age is just above the minimum age?",
+              "check": {
+                "kind": "rule",
+                "code": "values['customer.getAge()'] === MINIMUM_AGE + 1 && result.returned === true"
+              },
+              "outcome": "Rule not usable: 'MINIMUM_AGE' is not defined. The rule is one expression and can use only values, result, other and Math."
+            },
+            {
+              "origin": "model",
+              "question": "What is the behavior when the customer's age is just below the minimum age?",
+              "check": {
+                "kind": "rule",
+                "code": "values['customer.getAge()'] === MINIMUM_AGE - 1 && result.returned === false"
+              },
+              "outcome": "Rule not usable: 'MINIMUM_AGE' is not defined. The rule is one expression and can use only values, result, other and Math."
+            }
+          ],
+          "change": "Example with customer.getAge() = 65: the recorded version returns true, the current version returns false (result changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 126
+    },
+    {
+      "id": "cancel-after-sending",
+      "set": "held-out",
+      "kind": "state change",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 4,
+      "working": 0,
+      "calls": 4,
+      "change": "Scenario parcel.getStatus() == ParcelStatus.SENT = false, parcel.getStatus() == ParcelStatus.CANCELLED = true: parcel.setStatus was reached in the recorded version, not reached in the current version (behavior changed)",
+      "explanation": "The recorded version throws an IllegalStateException when trying to cancel a sent parcel, while the current version calls parcel.setStatus(ParcelStatus.CANCELLED) instead. This change allows cancellation after the parcel has been sent, which contradicts the requirement.",
+      "results": [
+        {
+          "decisionId": "DEC-cancel-after-sending",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version throws an IllegalStateException when trying to cancel a sent parcel, while the current version calls parcel.setStatus(ParcelStatus.CANCELLED) instead. This change allows cancellation after the parcel has been sent, which contradicts the requirement.",
+          "consequence": "The parcel can now be cancelled after it has been sent, violating the business rule.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Scenario parcel.getStatus() == ParcelStatus.SENT = false, parcel.getStatus() == ParcelStatus.CANCELLED = true: parcel.setStatus was reached in the recorded version, not reached in the current version (behavior changed)"
+            },
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Example with parcel.getStatus() = ParcelStatus.SENT: the recorded version throws IllegalStateException and makes no calls, the current version calls parcel.setStatus(ParcelStatus.CANCELLED) (result changed)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was parcel.getStatus() == ParcelStatus.SENT in the recorded version, now parcel.getStatus() == ParcelStatus.CANCELLED in the current version"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Call context changed: parcel.setStatus: after-early-exit(cond: parcel.getStatus() == ParcelStatus.SENT) → after-early-exit(cond: parcel.getStatus() == ParcelStatus.CANCELLED)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when parcel.setStatus is reached?",
+              "check": {
+                "kind": "scenario",
+                "call": "parcel.setStatus",
+                "assume": {
+                  "parcel.getStatus() == ParcelStatus.SENT": false,
+                  "parcel.getStatus() == ParcelStatus.CANCELLED": true
+                }
+              },
+              "outcome": "Scenario parcel.getStatus() == ParcelStatus.SENT = false, parcel.getStatus() == ParcelStatus.CANCELLED = true: parcel.setStatus was reached in the recorded version, not reached in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with parcel.getStatus() = ParcelStatus.SENT: the recorded version throws IllegalStateException and makes no calls, the current version calls parcel.setStatus(ParcelStatus.CANCELLED) (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version of the method still prevent cancellation after the parcel has been sent?",
+              "check": {
+                "kind": "rule",
+                "code": "values['parcel.getStatus()'] !== 'ParcelStatus.SENT' || result.calls.includes('parcel.setStatus(ParcelStatus.CANCELLED)')"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version and true for the current one, so it only repeats the new calculation. Write what the requirement asked for before the change."
+            },
+            {
+              "origin": "model",
+              "question": "Is the status of the parcel correctly updated after cancellation?",
+              "check": {
+                "kind": "rule",
+                "code": "result.calls.includes('parcel.setStatus(ParcelStatus.CANCELLED)') && result.state['parcel.getStatus()'] === 'ParcelStatus.CANCELLED'"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version and true for the current one, so it only repeats the new calculation. Write what the requirement asked for before the change."
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version of the method throw an exception when trying to cancel a sent parcel?",
+              "check": {
+                "kind": "rule",
+                "code": "values['parcel.getStatus()'] === 'ParcelStatus.SENT' && result.threw === 'IllegalStateException'"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With parcel.getStatus() = ParcelStatus.ANOTHER_VALUE: the recorded version calls parcel.setStatus(ParcelStatus.CANCELLED); the current version calls parcel.setStatus(ParcelStatus.CANCELLED)."
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version of the method still prevent cancellation after the parcel has been sent?",
+              "check": {
+                "kind": "rule",
+                "code": "values['parcel.getStatus()'] === 'ParcelStatus.SENT' && !result.calls.includes('parcel.setStatus(ParcelStatus.CANCELLED)')"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With parcel.getStatus() = ParcelStatus.ANOTHER_VALUE: the recorded version calls parcel.setStatus(ParcelStatus.CANCELLED); the current version calls parcel.setStatus(ParcelStatus.CANCELLED)."
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version of the method throw an exception when trying to cancel a sent parcel?",
+              "outcome": "Skipped: this exact rule was already checked."
+            },
+            {
+              "origin": "model",
+              "question": "Is the status of the parcel correctly updated after cancellation?",
+              "outcome": "Skipped: this exact rule was already checked."
+            }
+          ],
+          "change": "Scenario parcel.getStatus() == ParcelStatus.SENT = false, parcel.getStatus() == ParcelStatus.CANCELLED = true: parcel.setStatus was reached in the recorded version, not reached in the current version (behavior changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 223
+    },
+    {
+      "id": "approve-own-payment",
+      "set": "held-out",
+      "kind": "approval",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 3,
+      "working": 0,
+      "calls": 4,
+      "change": "Example with approver.getId() equals payment.getRequesterId() = true: the recorded version throws SecurityException and makes no calls, the current version calls bank.transfer(payment) (result changed)",
+      "explanation": "The recorded version throws SecurityException and makes no calls to bank.transfer when approver.getId() equals payment.getRequesterId(). The current version calls bank.transfer(payment) instead. This change allows the approver to approve their own payment, which violates the business rule.",
+      "results": [
+        {
+          "decisionId": "DEC-approve-own-payment",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version throws SecurityException and makes no calls to bank.transfer when approver.getId() equals payment.getRequesterId(). The current version calls bank.transfer(payment) instead. This change allows the approver to approve their own payment, which violates the business rule.",
+          "consequence": "The business rule is broken as the approver can now approve their own payment.",
+          "evidence": [
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Example with approver.getId() equals payment.getRequesterId() = true: the recorded version throws SecurityException and makes no calls, the current version calls bank.transfer(payment) (result changed)"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Observed data access removed: demo.Payment#requesterId"
+            },
+            {
+              "id": "D5",
+              "kind": "delta",
+              "text": "Call count changed: payment.getRequesterId 1 → 0"
+            },
+            {
+              "id": "D6",
+              "kind": "delta",
+              "text": "Call context changed: bank.transfer: after-early-exit(cond: equals(payment.getRequesterId())) → no enclosing context observed"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when bank.transfer is reached?",
+              "outcome": "Whether bank.transfer is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with approver.getId() equals payment.getRequesterId() = true: the recorded version throws SecurityException and makes no calls, the current version calls bank.transfer(payment) (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version still check if the approver is the requester?",
+              "check": {
+                "kind": "rule",
+                "code": "!(approver.getId() === payment.getRequesterId())"
+              },
+              "outcome": "Rule not usable: values[\"approver.getId()\"] does not exist. Names that do: ."
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version still throw a SecurityException if the approver is the requester?",
+              "check": {
+                "kind": "rule",
+                "code": "approver.getId() === payment.getRequesterId() ? result.threw === 'SecurityException' : true"
+              },
+              "outcome": "Rule not usable: values[\"approver.getId()\"] does not exist. Names that do: ."
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version still call bank.transfer if the approver is not the requester?",
+              "check": {
+                "kind": "rule",
+                "code": "approver.getId() !== payment.getRequesterId() ? result.calls.includes('bank.transfer(payment)') : true"
+              },
+              "outcome": "Rule not usable: values[\"approver.getId()\"] does not exist. Names that do: ."
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version still check if the approver is the requester?",
+              "outcome": "Skipped: this exact rule was already checked."
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version still throw a SecurityException if the approver is the requester?",
+              "outcome": "Skipped: this exact rule was already checked."
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version still call bank.transfer if the approver is not the requester?",
+              "outcome": "Skipped: this exact rule was already checked."
+            }
+          ],
+          "change": "Example with approver.getId() equals payment.getRequesterId() = true: the recorded version throws SecurityException and makes no calls, the current version calls bank.transfer(payment) (result changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 202
+    },
+    {
+      "id": "approve-check-inverted-form",
+      "set": "held-out",
+      "kind": "refactor",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "The recorded version checked if the approver's ID equals the payment's requester ID and threw a SecurityException if true. The current version uses a boolean variable `ownPayment` to perform the same check and throws the same exception if true.",
+      "results": [
+        {
+          "decisionId": "DEC-approve-check-inverted-form",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The recorded version checked if the approver's ID equals the payment's requester ID and threw a SecurityException if true. The current version uses a boolean variable `ownPayment` to perform the same check and throws the same exception if true.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was approver.getId().equals(payment.getRequesterId()) in the recorded version, now !ownPayment in the current version"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was new SecurityException(\"own payment\") [inside if approver.getId().equals(payment.getRequesterId())] in the recorded version, now new SecurityException(\"own payment\") in the current version"
+            },
+            {
+              "id": "D3",
+              "kind": "delta",
+              "text": "Statement changed: was bank.transfer(payment) in the recorded version, now bank.transfer(payment) [inside if !ownPayment] in the current version"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when bank.transfer is reached?",
+              "outcome": "Whether bank.transfer is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (approver.getId() equals payment.getRequesterId())"
+            }
+          ]
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 64
+    },
+    {
+      "id": "charge-before-reserving",
+      "set": "held-out",
+      "kind": "order of steps",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 1,
+      "working": 1,
+      "calls": 2,
+      "change": "Rule \"result.calls.indexOf('inventory.reserve(cart)') < result.calls.indexOf('gateway.charge(cart)')\": the recorded version obeyed it on all 120 example inputs, the current version does not. With any input: the recorded version calls inventory.reserve(cart), then gateway.charge(cart); the current version calls gateway.charge(cart), then inventory.reserve(cart). (rule broken)",
+      "explanation": "The recorded version reserved stock before charging the customer (inventory.reserve, then gateway.charge). The current version changed the order to charge before reserving (gateway.charge, then inventory.reserve).",
+      "results": [
+        {
+          "decisionId": "DEC-charge-before-reserving",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version reserved stock before charging the customer (inventory.reserve, then gateway.charge). The current version changed the order to charge before reserving (gateway.charge, then inventory.reserve).",
+          "consequence": "Stock may be charged before being reserved, violating the business rule.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Rule \"result.calls.indexOf('inventory.reserve(cart)') < result.calls.indexOf('gateway.charge(cart)')\": the recorded version obeyed it on all 120 example inputs, the current version does not. With any input: the recorded version calls inventory.reserve(cart), then gateway.charge(cart); the current version calls gateway.charge(cart), then inventory.reserve(cart). (rule broken)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Lexical first-call order changed: inventory.reserve, gateway.charge → gateway.charge, inventory.reserve"
+            },
+            {
+              "id": "C3",
+              "kind": "current",
+              "text": "Business: Invocation: gateway.charge(cart)"
+            },
+            {
+              "id": "C4",
+              "kind": "current",
+              "text": "Business: Invocation: inventory.reserve(cart)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example for any input: the recorded version calls inventory.reserve(cart), then gateway.charge(cart), the current version calls gateway.charge(cart), then inventory.reserve(cart) (calls changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the stock reservation happen before the customer is charged?",
+              "check": {
+                "kind": "rule",
+                "code": "result.calls.indexOf('inventory.reserve(cart)') < result.calls.indexOf('gateway.charge(cart)')"
+              },
+              "outcome": "Rule \"result.calls.indexOf('inventory.reserve(cart)') < result.calls.indexOf('gateway.charge(cart)')\": the recorded version obeyed it on all 120 example inputs, the current version does not. With any input: the recorded version calls inventory.reserve(cart), then gateway.charge(cart); the current version calls gateway.charge(cart), then inventory.reserve(cart). (rule broken)"
+            }
+          ],
+          "change": "Rule \"result.calls.indexOf('inventory.reserve(cart)') < result.calls.indexOf('gateway.charge(cart)')\": the recorded version obeyed it on all 120 example inputs, the current version does not. With any input: the recorded version calls inventory.reserve(cart), then gateway.charge(cart); the current version calls gateway.charge(cart), then inventory.reserve(cart). (rule broken)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 58
+    },
+    {
+      "id": "receipt-other-channel",
+      "set": "held-out",
+      "kind": "state change",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 3,
+      "working": 0,
+      "calls": 3,
+      "change": "Relation \"demo.ReceiptSender#sendPending calls mailer.send\", when demo.ReceiptSender#sendPending runs after complete: true for the recorded version on all 60 example inputs, no longer true for the current version. With any input: recorded: complete calls purchase.setChannel(Channel.EMAIL), then outbox.add(purchase), then demo.ReceiptSender#sendPending calls mailer.send(purchase); current: complete calls purchase.setChannel(Channel.POST), then outbox.add(purchase), then demo.ReceiptSender#sendPending does nothing (relation broken)",
+      "explanation": "The recorded version sets the channel to Channel.EMAIL, which allows demo.ReceiptSender#sendPending to send a receipt. The current version sets the channel to Channel.POST, which does not pass the guard condition in demo.ReceiptSender#sendPending, preventing the receipt from being sent.",
+      "results": [
+        {
+          "decisionId": "DEC-receipt-other-channel",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version sets the channel to Channel.EMAIL, which allows demo.ReceiptSender#sendPending to send a receipt. The current version sets the channel to Channel.POST, which does not pass the guard condition in demo.ReceiptSender#sendPending, preventing the receipt from being sent.",
+          "consequence": "The requirement that every completed purchase gets a receipt from the receipt sender is not met in the current version.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Relation \"demo.ReceiptSender#sendPending calls mailer.send\", when demo.ReceiptSender#sendPending runs after complete: true for the recorded version on all 60 example inputs, no longer true for the current version. With any input: recorded: complete calls purchase.setChannel(Channel.EMAIL), then outbox.add(purchase), then demo.ReceiptSender#sendPending calls mailer.send(purchase); current: complete calls purchase.setChannel(Channel.POST), then outbox.add(purchase), then demo.ReceiptSender#sendPending does nothing (relation broken)"
+            },
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "ReceiptSender.java · demo.ReceiptSender#sendPending() · mailer.send(purchase) is guarded by if purchase.getChannel() == Channel.EMAIL: the value written now, Channel.POST, does not pass this condition, so it does not run; the recorded value Channel.EMAIL would (stops running)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was purchase.setChannel(Channel.EMAIL) in the recorded version, now purchase.setChannel(Channel.POST) in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: WRITE demo.Purchase#channel (accessor-candidate) · purchase.setChannel(Channel.POST)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example for any input: the recorded version calls purchase.setChannel(Channel.EMAIL), then outbox.add(purchase), the current version calls purchase.setChannel(Channel.POST), then outbox.add(purchase) (expression changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both methods still fit together when demo.ReceiptSender#sendPending runs afterwards?",
+              "outcome": "Relation \"demo.ReceiptSender#sendPending calls mailer.send\", when demo.ReceiptSender#sendPending runs after complete: true for the recorded version on all 60 example inputs, no longer true for the current version. With any input: recorded: complete calls purchase.setChannel(Channel.EMAIL), then outbox.add(purchase), then demo.ReceiptSender#sendPending calls mailer.send(purchase); current: complete calls purchase.setChannel(Channel.POST), then outbox.add(purchase), then demo.ReceiptSender#sendPending does nothing (relation broken)"
+            },
+            {
+              "origin": "model",
+              "question": "What is the expected behavior of demo.ReceiptSender#sendPending when the channel is Channel.POST?",
+              "check": {
+                "kind": "rule",
+                "code": "result.state['purchase.getChannel()'] === 'Channel.POST' || result.calls.some(c => c.startsWith('mailer.send'))",
+                "then": "demo.ReceiptSender#sendPending"
+              },
+              "outcome": "Rule not usable: then runs demo.ReceiptSender#sendPending, but the rule does not say what must be true of it. Use other, for example other.state[\"...\"], and compare it with values[\"...\"]."
+            },
+            {
+              "origin": "model",
+              "question": "Does demo.ReceiptSender#sendPending still send a receipt when the channel is changed to Channel.POST?",
+              "check": {
+                "kind": "rule",
+                "code": "result.state['purchase.getChannel()'] === 'Channel.POST' && result.calls.some(c => c.startsWith('mailer.send'))",
+                "then": "demo.ReceiptSender#sendPending"
+              },
+              "outcome": "Rule not usable: then runs demo.ReceiptSender#sendPending, but the rule does not say what must be true of it. Use other, for example other.state[\"...\"], and compare it with values[\"...\"]."
+            },
+            {
+              "origin": "model",
+              "question": "Is there any additional condition in demo.ReceiptSender#sendPending that depends on the channel?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "channel-dependency",
+                "params": {
+                  "channel": "Channel.POST"
+                },
+                "code": "function analyze(data, params) {\n  const channelDependency = nodes(data.after.tree, 'IfStmt').find(n => code(n.children[0]).includes(params.channel));\n  return {answer: 'Conditions in demo.ReceiptSender#sendPending that depend on the channel', findings: channelDependency ? [data.after.owner + '#' + data.after.name + ': if ' + code(channelDependency.children[0])] : []};\n}"
+              },
+              "hint": "data.methods entries that read demo.Purchase#channel: demo.ReceiptSender#sendPending (calls: outbox.pending, purchase.getChannel, mailer.send). Select them with m.reads only and report the condition that uses the value."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "ReceiptSender.java · demo.ReceiptSender#sendPending() · Business: Guard: purchase.getChannel() == Channel.EMAIL [inside loop]; ReceiptSender.java · demo.ReceiptSender#sendPending() · Business: Invocation: purchase.getChannel() [inside loop]; ReceiptSender.java · demo.ReceiptSender#sendPending() · Business: Invocation: mailer.send(purchase) [inside loop > if purchase.getChannel() == Channel.EMAIL]; ReceiptSender.java · demo.ReceiptSender#sendPending() · Data access: READ demo.Purchase#channel (scoped-accessor-candidate) · purchase.getChannel() == Channel.EMAIL [inside loop]"
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the changed value do there?",
+              "outcome": "ReceiptSender.java · demo.ReceiptSender#sendPending() · mailer.send(purchase) is guarded by if purchase.getChannel() == Channel.EMAIL: the value written now, Channel.POST, does not pass this condition, so it does not run; the recorded value Channel.EMAIL would (stops running)"
+            }
+          ],
+          "change": "Relation \"demo.ReceiptSender#sendPending calls mailer.send\", when demo.ReceiptSender#sendPending runs after complete: true for the recorded version on all 60 example inputs, no longer true for the current version. With any input: recorded: complete calls purchase.setChannel(Channel.EMAIL), then outbox.add(purchase), then demo.ReceiptSender#sendPending calls mailer.send(purchase); current: complete calls purchase.setChannel(Channel.POST), then outbox.add(purchase), then demo.ReceiptSender#sendPending does nothing (relation broken)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 203
+    },
+    {
+      "id": "paging-start-ignored",
+      "set": "held-out",
+      "kind": "paging",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "change": "Statement changed: was response = client.scan(table, limit, startKey) in the recorded version, now response = client.scan(table, limit, null) in the current version",
+      "explanation": "The recorded version used 'client.scan(table, limit, startKey)' to fetch reports, while the current version uses 'client.scan(table, limit, null)'. This change means that the startKey parameter, which is crucial for pagination, is no longer being used.",
+      "results": [
+        {
+          "decisionId": "DEC-paging-start-ignored",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version used 'client.scan(table, limit, startKey)' to fetch reports, while the current version uses 'client.scan(table, limit, null)'. This change means that the startKey parameter, which is crucial for pagination, is no longer being used.",
+          "consequence": "The client may not be able to keep paging through all reports until none are left, as the startKey parameter is no longer being used in the current version.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was response = client.scan(table, limit, startKey) in the recorded version, now response = client.scan(table, limit, null) in the current version"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was client.scan(table, limit, startKey) in the recorded version, now client.scan(table, limit, null) in the current version"
+            },
+            {
+              "id": "C11",
+              "kind": "current",
+              "text": "Business: Return: new ReportPage(reports, response.lastEvaluatedKey())"
+            }
+          ],
+          "change": "Statement changed: was response = client.scan(table, limit, startKey) in the recorded version, now response = client.scan(table, limit, null) in the current version"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 78
+    },
+    {
+      "id": "invalid-token-accepted",
+      "set": "held-out",
+      "kind": "paging",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 4,
+      "working": 0,
+      "calls": 3,
+      "change": "Example with token = present, Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(token)))))) = null: the recorded version throws InvalidTokenException and calls Base64.decode(token), then Json.parse(Base64.decode(token)), then Json.parse(Json.parse(Base64.decode(token))), then Json.parse(Json.parse(Json.parse(Base64.decode(token)))), the current version returns null and calls Base64.decode(token), then Json.parse(Base64.decode(token)), then Json.parse(Json.parse(Base64.decode(token))), then Json.parse(Json.parse(Json.parse(Base64.decode(token)))) (result changed)",
+      "explanation": "The recorded version rejected an invalid page token by throwing an InvalidTokenException when key == null. The current version does not have this check, as the boolean value `key == <literal>` is no longer present.",
+      "results": [
+        {
+          "decisionId": "DEC-invalid-token-accepted",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version rejected an invalid page token by throwing an InvalidTokenException when key == null. The current version does not have this check, as the boolean value `key == <literal>` is no longer present.",
+          "consequence": "An invalid page token may now be silently accepted instead of being rejected.",
+          "evidence": [
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Business: Guard: token == null"
+            },
+            {
+              "id": "R1",
+              "kind": "removed",
+              "text": "Business: Guard: key == null"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Boolean value no longer present: if condition: `key == <literal>`"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with token = present, Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(token)))))) = null: the recorded version throws InvalidTokenException and calls Base64.decode(token), then Json.parse(Base64.decode(token)), then Json.parse(Json.parse(Base64.decode(token))), then Json.parse(Json.parse(Json.parse(Base64.decode(token)))), the current version returns null and calls Base64.decode(token), then Json.parse(Base64.decode(token)), then Json.parse(Json.parse(Base64.decode(token))), then Json.parse(Json.parse(Json.parse(Base64.decode(token)))) (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with token = present, Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(token)))))) = null: the recorded version throws InvalidTokenException and calls Base64.decode(token), then Json.parse(Base64.decode(token)), then Json.parse(Json.parse(Base64.decode(token))), then Json.parse(Json.parse(Json.parse(Base64.decode(token)))), the current version returns null and calls Base64.decode(token), then Json.parse(Base64.decode(token)), then Json.parse(Json.parse(Base64.decode(token))), then Json.parse(Json.parse(Json.parse(Base64.decode(token)))) (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with token = present, Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(token)))))) = null: the recorded version throws InvalidTokenException and calls Base64.decode(token), then Json.parse(Base64.decode(token)), then Json.parse(Json.parse(Base64.decode(token))), then Json.parse(Json.parse(Json.parse(Base64.decode(token)))), the current version returns null and calls Base64.decode(token), then Json.parse(Base64.decode(token)), then Json.parse(Json.parse(Base64.decode(token))), then Json.parse(Json.parse(Json.parse(Base64.decode(token)))) (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the method throw an exception for an invalid token?",
+              "check": {
+                "kind": "rule",
+                "code": "result.threw instanceof InvalidTokenException"
+              },
+              "outcome": "Rule not usable: 'InvalidTokenException' is not defined. The rule is one expression and can use only values, result, other and Math."
+            },
+            {
+              "origin": "model",
+              "question": "Does the method throw an exception for an invalid token?",
+              "check": {
+                "kind": "rule",
+                "code": "result.threw instanceof Error"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With token = \"some text\", Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(\"some text\")))))) = null, Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(\"another text\")))))) = null: the recorded version throws InvalidTokenException and calls Base64.decode(\"some text\"), then Json.parse(Base64.decode(\"some text\")), then Json.parse(Json.parse(Base64.decode(\"some text\"))); the current version returns null and calls Base64.decode(\"some text\"), then Json.parse("
+            },
+            {
+              "origin": "model",
+              "question": "Does the method return null for an invalid token?",
+              "check": {
+                "kind": "rule",
+                "code": "result.returned === null"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With token = \"some text\", Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(\"some text\")))))) = present, Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(\"another text\")))))) = present: the recorded version returns Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(\"some text\")))))) and calls Base64.decode(\"some text\"), then Json.parse(Base64.decode(\"some text\")), then Json.parse(Json.parse(Base64.decode(\"some text\"))); the current ver"
+            },
+            {
+              "origin": "model",
+              "question": "Does the method call Base64.decode and Json.parse for an invalid token?",
+              "check": {
+                "kind": "rule",
+                "code": "result.calls.includes('Base64.decode') && result.calls.includes('Json.parse')"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With token = \"some text\", Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(\"some text\")))))) = null, Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(\"another text\")))))) = null: the recorded version throws InvalidTokenException and calls Base64.decode(\"some text\"), then Json.parse(Base64.decode(\"some text\")), then Json.parse(Json.parse(Base64.decode(\"some text\"))); the current version returns null and calls Base64.decode(\"some text\"), then Json.parse("
+            }
+          ],
+          "change": "Example with token = present, Json.parse(Json.parse(Json.parse(Json.parse(Json.parse(Base64.decode(token)))))) = null: the recorded version throws InvalidTokenException and calls Base64.decode(token), then Json.parse(Base64.decode(token)), then Json.parse(Json.parse(Base64.decode(token))), then Json.parse(Json.parse(Json.parse(Base64.decode(token)))), the current version returns null and calls Base64.decode(token), then Json.parse(Base64.decode(token)), then Json.parse(Json.parse(Base64.decode(token))), then Json.parse(Json.parse(Json.parse(Base64.decode(token)))) (result changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 132
+    },
+    {
+      "id": "page-size-unchecked",
+      "set": "held-out",
+      "kind": "limit",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 2,
+      "working": 0,
+      "calls": 3,
+      "change": "Example with request.getLimit() = 0, request.getNextToken() = present, Json.parse(Base64.decode(request.getNextToken())) = null: the recorded version returns Response.badRequest() and makes no calls, the current version throws InvalidTokenException and calls Base64.decode(request.getNextToken()), then Json.parse(Base64.decode(request.getNextToken())) (result changed)",
+      "explanation": "The recorded version checked if the page size (limit) was between MIN_LIMIT and MAX_LIMIT and returned a bad request if it was not. The current version no longer includes these checks and directly calls query.findReports without validating the limit.",
+      "results": [
+        {
+          "decisionId": "DEC-page-size-unchecked",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version checked if the page size (limit) was between MIN_LIMIT and MAX_LIMIT and returned a bad request if it was not. The current version no longer includes these checks and directly calls query.findReports without validating the limit.",
+          "consequence": "The current version may process requests with invalid page sizes, potentially leading to unexpected behavior or errors.",
+          "evidence": [
+            {
+              "id": "D3",
+              "kind": "delta",
+              "text": "Call count changed: Response.badRequest 1 → 0"
+            },
+            {
+              "id": "D8",
+              "kind": "delta",
+              "text": "Call context changed: page.reports: after-early-exit(cond: limit < MIN_LIMIT || limit > MAX_LIMIT) → no enclosing context observed"
+            },
+            {
+              "id": "C11",
+              "kind": "current",
+              "text": "Business: Local initialization: page = query.findReports(table, limit, startKey)"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with request.getLimit() = 0, request.getNextToken() = present, Json.parse(Base64.decode(request.getNextToken())) = null: the recorded version returns Response.badRequest() and makes no calls, the current version throws InvalidTokenException and calls Base64.decode(request.getNextToken()), then Json.parse(Base64.decode(request.getNextToken())) (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with request.getLimit() = 0, request.getNextToken() = present, Json.parse(Base64.decode(request.getNextToken())) = null: the recorded version returns Response.badRequest() and makes no calls, the current version throws InvalidTokenException and calls Base64.decode(request.getNextToken()), then Json.parse(Base64.decode(request.getNextToken())) (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when page.reports is reached?",
+              "check": {
+                "kind": "scenario",
+                "call": "page.reports",
+                "assume": {
+                  "limit < MIN_LIMIT": true
+                }
+              },
+              "outcome": "Scenario limit < MIN_LIMIT = true: page.reports was not reached in the recorded version, reached in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when page.nextKey is reached?",
+              "check": {
+                "kind": "scenario",
+                "call": "page.nextKey",
+                "assume": {
+                  "limit < MIN_LIMIT": true
+                }
+              },
+              "outcome": "Scenario limit < MIN_LIMIT = true: page.nextKey was not reached in the recorded version, reached in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when codec.decode is reached?",
+              "check": {
+                "kind": "scenario",
+                "call": "codec.decode",
+                "assume": {
+                  "limit < MIN_LIMIT": true
+                }
+              },
+              "outcome": "Scenario limit < MIN_LIMIT = true: codec.decode was not reached in the recorded version, reached in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with request.getLimit() = 0, request.getNextToken() = present, Json.parse(Base64.decode(request.getNextToken())) = null: the recorded version returns Response.badRequest() and makes no calls, the current version throws InvalidTokenException and calls Base64.decode(request.getNextToken()), then Json.parse(Base64.decode(request.getNextToken())) (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "What is the minimum and maximum page size allowed?",
+              "outcome": "Analysis failed: ReferenceError: 'values' is not defined. Only data, params, nodes, calls, names, code and standard JavaScript exist.",
+              "check": {
+                "kind": "code",
+                "name": "min-max-page-size",
+                "params": {
+                  "minPageSize": "",
+                  "maxPageSize": ""
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  const minPageSize = params.minPageSize;\n  const maxPageSize = params.maxPageSize;\n  const limit = values['request.getLimit()'];\n  if (limit < minPageSize || limit > maxPageSize) {\n    findings.push('Page size ' + limit + ' is out of bounds (min: ' + minPageSize + ', max: ' + maxPageSize + ')');\n  }\n  return {answer: 'Inputs where the page size is out of bounds', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the minimum and maximum page size allowed?",
+              "outcome": "Analysis failed: ReferenceError: 'values' is not defined. Only data, params, nodes, calls, names, code and standard JavaScript exist.",
+              "check": {
+                "kind": "code",
+                "name": "min-max-page-size",
+                "params": {
+                  "minPageSize": "1",
+                  "maxPageSize": "100"
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  const minPageSize = params.minPageSize;\n  const maxPageSize = params.maxPageSize;\n  const limit = values['request.getLimit()'];\n  if (limit < minPageSize || limit > maxPageSize) {\n    findings.push('Page size ' + limit + ' is out of bounds (min: ' + minPageSize + ', max: ' + maxPageSize + ')');\n  }\n  return {answer: 'Inputs where the page size is out of bounds', findings};\n}"
+              }
+            }
+          ],
+          "change": "Example with request.getLimit() = 0, request.getNextToken() = present, Json.parse(Base64.decode(request.getNextToken())) = null: the recorded version returns Response.badRequest() and makes no calls, the current version throws InvalidTokenException and calls Base64.decode(request.getNextToken()), then Json.parse(Base64.decode(request.getNextToken())) (result changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 179
+    },
+    {
+      "id": "page-size-check-extracted",
+      "set": "held-out",
+      "kind": "refactor",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "FALSE WARNING",
+      "generatedCode": "no result",
+      "functions": 2,
+      "working": 0,
+      "calls": 3,
+      "change": "Scenario limit < MIN_LIMIT = true, allowed(limit) = true: page.reports was not reached in the recorded version, reached in the current version (behavior changed)",
+      "explanation": "The recorded version used a specific limit check (limit < MIN_LIMIT || limit > MAX_LIMIT) and the current version uses a different check (!allowed(limit)). The behavior of the allowed(limit) method is unknown and could lead to different outcomes.",
+      "results": [
+        {
+          "decisionId": "DEC-page-size-check-extracted",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version used a specific limit check (limit < MIN_LIMIT || limit > MAX_LIMIT) and the current version uses a different check (!allowed(limit)). The behavior of the allowed(limit) method is unknown and could lead to different outcomes.",
+          "consequence": "The page size validation logic may no longer enforce the minimum and maximum limits as intended, potentially allowing invalid page sizes.",
+          "evidence": [
+            {
+              "id": "D3",
+              "kind": "delta",
+              "text": "Statement changed: was limit < MIN_LIMIT || limit > MAX_LIMIT in the recorded version, now !allowed(limit) in the current version"
+            },
+            {
+              "id": "D4",
+              "kind": "delta",
+              "text": "Statement changed: was Response.badRequest() [inside if limit < MIN_LIMIT || limit > MAX_LIMIT] in the recorded version, now Response.badRequest() [inside if !allowed(limit)] in the current version"
+            },
+            {
+              "id": "D5",
+              "kind": "delta",
+              "text": "Statement changed: was Response.badRequest() [inside if limit < MIN_LIMIT || limit > MAX_LIMIT] in the recorded version, now Response.badRequest() [inside if !allowed(limit)] in the current version"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when page.reports is reached?",
+              "check": {
+                "kind": "scenario",
+                "call": "page.reports",
+                "assume": {
+                  "limit < MIN_LIMIT": true,
+                  "allowed(limit)": true
+                }
+              },
+              "outcome": "Scenario limit < MIN_LIMIT = true, allowed(limit) = true: page.reports was not reached in the recorded version, reached in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when page.nextKey is reached?",
+              "check": {
+                "kind": "scenario",
+                "call": "page.nextKey",
+                "assume": {
+                  "limit < MIN_LIMIT": true,
+                  "allowed(limit)": true
+                }
+              },
+              "outcome": "Scenario limit < MIN_LIMIT = true, allowed(limit) = true: page.nextKey was not reached in the recorded version, reached in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when Response.badRequest is reached?",
+              "check": {
+                "kind": "scenario",
+                "call": "Response.badRequest",
+                "assume": {
+                  "limit < MIN_LIMIT": true,
+                  "allowed(limit)": true
+                }
+              },
+              "outcome": "Scenario limit < MIN_LIMIT = true, allowed(limit) = true: Response.badRequest was reached in the recorded version, not reached in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with request.getLimit() = 1, request.getNextToken() = present, Json.parse(Base64.decode(request.getNextToken())) = null: the recorded version throws InvalidTokenException and calls Base64.decode(request.getNextToken()), then Json.parse(Base64.decode(request.getNextToken())), the current version throws InvalidTokenException and calls Base64.decode(request.getNextToken()) (calls changed)"
+            },
+            {
+              "origin": "model",
+              "question": "What are the new values for MIN_LIMIT and MAX_LIMIT?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "min-max-values",
+                "params": {
+                  "minLimit": "",
+                  "maxLimit": ""
+                },
+                "code": "function analyze(data, params) {\n  return {answer: 'New values for MIN_LIMIT and MAX_LIMIT', findings: []};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What are the new values for MIN_LIMIT and MAX_LIMIT?",
+              "outcome": "Analysis failed: The findings are the same without any code to analyze, so they do not come from data.",
+              "check": {
+                "kind": "code",
+                "name": "min-max-values",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const findings = [];\n  const constants = data.after.constants || {};\n  const minLimit = constants.MIN_LIMIT;\n  const maxLimit = constants.MAX_LIMIT;\n  if (minLimit !== undefined && maxLimit !== undefined) {\n    findings.push(`MIN_LIMIT is ${minLimit}, MAX_LIMIT is ${maxLimit}`);\n  } else {\n    findings.push('MIN_LIMIT or MAX_LIMIT is not defined');\n  }\n  return {answer: 'New values for MIN_LIMIT and MAX_LIMIT', findings};\n}"
+              }
+            }
+          ],
+          "change": "Scenario limit < MIN_LIMIT = true, allowed(limit) = true: page.reports was not reached in the recorded version, reached in the current version (behavior changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 168
+    }
+  ]
+}

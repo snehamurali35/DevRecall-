@@ -9,4 +9,8 @@ export interface ConfirmedAnswer {
     intentConfirmed: boolean;
     dismissed?: boolean;
     condition: Condition | null;
+    /** The rule as one sentence that can be read alone. Without it the question and the answer together are the rule. */
+    requirement?: string;
+    /** The agreed outcome of the case the question was about. */
+    expected?: string;
 }

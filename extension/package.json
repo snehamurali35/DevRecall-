@@ -27,7 +27,7 @@
           "type": "boolean",
           "default": false,
           "scope": "resource",
-          "description": "Requires experimental discovery. Before discovering new concerns, run a short read-only investigation (at most 3 lookups) over linked methods and remembered decisions in the project index, then discover with that evidence. Sends only bounded, redacted facts to the loopback Ollama server. Adds up to 3 local model calls per saved file. Cannot create decisions, execute code or read files."
+          "description": "Requires experimental discovery. Before asking about a method, run it on example inputs, compare it with the version last asked about, and let the local model write small analysis functions that look into it and related methods. The functions run in an isolated WebAssembly sandbox over analyzer facts, with no file, network or process access. Questions are then about concrete cases and values. Sends bounded syntax facts with number and text values (values that look like secrets are hidden) to the loopback Ollama server. Takes 2 to 4 local model calls per new or changed method. Cannot create decisions."
         },
         "devrecall.experimentalSemanticVerification": {
           "type": "boolean",

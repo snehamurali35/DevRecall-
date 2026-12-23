@@ -1,0 +1,973 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": false,
+  "rows": [
+    {
+      "id": "late-fee-third-day-charged",
+      "set": "held-out",
+      "kind": "eligibility",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 1,
+      "working": 1,
+      "calls": 2,
+      "change": "Rule \"values.daysLate === 3 ? result.returned === 0 : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With daysLate = 3: the recorded version returns 0; the current version returns 75. (rule broken)",
+      "explanation": "The recorded version charged no late fee for up to three days late (daysLate <= GRACE_DAYS), while the current version charges no late fee for less than three days late (daysLate < GRACE_DAYS). This change means that returning a book exactly three days late will now incur a late fee.",
+      "results": [
+        {
+          "decisionId": "DEC-late-fee-third-day-charged",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version charged no late fee for up to three days late (daysLate <= GRACE_DAYS), while the current version charges no late fee for less than three days late (daysLate < GRACE_DAYS). This change means that returning a book exactly three days late will now incur a late fee.",
+          "consequence": "A book returned exactly three days late will now be charged a late fee, which was not the case in the recorded version.",
+          "evidence": [
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Rule \"values.daysLate === 3 ? result.returned === 0 : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With daysLate = 3: the recorded version returns 0; the current version returns 75. (rule broken)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was daysLate <= GRACE_DAYS in the recorded version, now daysLate < GRACE_DAYS in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: READ demo.LateFee#GRACE_DAYS (declared-field) · daysLate < GRACE_DAYS"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Business: Guard: daysLate < GRACE_DAYS"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with daysLate = 3: the recorded version returns 0, the current version returns 75 (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with daysLate = 3: the recorded version returns 0, the current version returns 75 (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with daysLate = 3: the recorded version returns 0, the current version returns 75 (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "When `daysLate` is exactly 3, does the method return 0?",
+              "check": {
+                "kind": "rule",
+                "code": "values.daysLate === 3 ? result.returned === 0 : true"
+              },
+              "outcome": "Rule \"values.daysLate === 3 ? result.returned === 0 : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With daysLate = 3: the recorded version returns 0; the current version returns 75. (rule broken)"
+            }
+          ],
+          "change": "Rule \"values.daysLate === 3 ? result.returned === 0 : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With daysLate = 3: the recorded version returns 0; the current version returns 75. (rule broken)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 85
+    },
+    {
+      "id": "late-fee-price-raised",
+      "set": "held-out",
+      "kind": "calculation",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 1,
+      "working": 1,
+      "calls": 3,
+      "explanation": "The requirement specifies that returning a book up to three days late should cost nothing. The recorded version and the current version both return 0 when daysLate is less than or equal to 3. The current version also adheres to the rule that if daysLate is exactly 3, the returned fee is 0.",
+      "results": [
+        {
+          "decisionId": "DEC-late-fee-price-raised",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The requirement specifies that returning a book up to three days late should cost nothing. The recorded version and the current version both return 0 when daysLate is less than or equal to 3. The current version also adheres to the rule that if daysLate is exactly 3, the returned fee is 0.",
+          "evidence": [
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Limit 3 of the requirement: on all 51 example inputs with daysLate <= 3 both versions behave the same, for example with daysLate = 0: returns 0 in both. They differ only for other values of daysLate (limit unaffected)"
+            },
+            {
+              "id": "P3",
+              "kind": "probe",
+              "text": "Rule \"values.daysLate === 3 ? result.returned === 0 : true\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With daysLate = 100: the current version returns 3880. (rule holds)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with daysLate = 100: the recorded version returns 2425, the current version returns 3880 (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do the versions differ in the cases the requirement is about?",
+              "outcome": "Limit 3 of the requirement: on all 51 example inputs with daysLate <= 3 both versions behave the same, for example with daysLate = 0: returns 0 in both. They differ only for other values of daysLate (limit unaffected)"
+            },
+            {
+              "origin": "model",
+              "question": "When daysLate is exactly 3, does the fee return 0?",
+              "check": {
+                "kind": "rule",
+                "code": "values.daysLate === 3 ? result.returned === 0 : true"
+              },
+              "outcome": "Rule \"values.daysLate === 3 ? result.returned === 0 : true\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With daysLate = 100: the current version returns 3880. (rule holds)"
+            }
+          ]
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 89
+    },
+    {
+      "id": "booking-over-capacity",
+      "set": "held-out",
+      "kind": "limit",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 1,
+      "working": 1,
+      "calls": 2,
+      "change": "Rule \"values['course.getBooked()'] + values['people'] > values['course.getSeats()'] ? result.threw === 'IllegalStateException' : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With people = 1, course.getBooked() = 10, course.getSeats() = 10: the recorded version throws IllegalStateException; the current version calls course.setBooked(11), then confirmations.send(course). (rule broken)",
+      "explanation": "The recorded version checked if the sum of booked participants and new people exceeds the seats, while the current version only checks if the booked participants exceed the seats. This change could allow more participants to be booked than available seats.",
+      "results": [
+        {
+          "decisionId": "DEC-booking-over-capacity",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version checked if the sum of booked participants and new people exceeds the seats, while the current version only checks if the booked participants exceed the seats. This change could allow more participants to be booked than available seats.",
+          "consequence": "A course might have more participants than seats, violating the business rule.",
+          "evidence": [
+            {
+              "id": "P5",
+              "kind": "probe",
+              "text": "Rule \"values['course.getBooked()'] + values['people'] > values['course.getSeats()'] ? result.threw === 'IllegalStateException' : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With people = 1, course.getBooked() = 10, course.getSeats() = 10: the recorded version throws IllegalStateException; the current version calls course.setBooked(11), then confirmations.send(course). (rule broken)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was course.getBooked() + people > course.getSeats() in the recorded version, now course.getBooked() > course.getSeats() in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: READ demo.Course#booked (accessor-candidate) · course.getBooked() > course.getSeats()"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Data access: READ demo.Course#seats (accessor-candidate) · course.getBooked() > course.getSeats()"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with course.getBooked() = 0, people = 250, course.getSeats() = 50: the recorded version throws IllegalStateException and makes no calls, the current version calls course.setBooked(250), then confirmations.send(course) (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with course.getBooked() = 0, people = 250, course.getSeats() = 50: the recorded version throws IllegalStateException and makes no calls, the current version calls course.setBooked(250), then confirmations.send(course) (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when course.setBooked is reached?",
+              "check": {
+                "kind": "scenario",
+                "call": "course.setBooked",
+                "assume": {
+                  "course.getBooked() + people > course.getSeats()": false,
+                  "course.getBooked() > course.getSeats()": true
+                }
+              },
+              "outcome": "Scenario course.getBooked() + people > course.getSeats() = false, course.getBooked() > course.getSeats() = true: course.setBooked was reached in the recorded version, not reached in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when course.getBooked is reached?",
+              "outcome": "All combinations of the conditions involved: course.getBooked is reached in the same cases in both versions"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when confirmations.send is reached?",
+              "check": {
+                "kind": "scenario",
+                "call": "confirmations.send",
+                "assume": {
+                  "course.getBooked() + people > course.getSeats()": false,
+                  "course.getBooked() > course.getSeats()": true
+                }
+              },
+              "outcome": "Scenario course.getBooked() + people > course.getSeats() = false, course.getBooked() > course.getSeats() = true: confirmations.send was reached in the recorded version, not reached in the current version (behavior changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with course.getBooked() = 0, people = 250, course.getSeats() = 50: the recorded version throws IllegalStateException and makes no calls, the current version calls course.setBooked(250), then confirmations.send(course) (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "When course.getBooked() + people > course.getSeats() is true, does the method throw IllegalStateException in both versions?",
+              "check": {
+                "kind": "rule",
+                "code": "values['course.getBooked()'] + values['people'] > values['course.getSeats()'] ? result.threw === 'IllegalStateException' : true"
+              },
+              "outcome": "Rule \"values['course.getBooked()'] + values['people'] > values['course.getSeats()'] ? result.threw === 'IllegalStateException' : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With people = 1, course.getBooked() = 10, course.getSeats() = 10: the recorded version throws IllegalStateException; the current version calls course.setBooked(11), then confirmations.send(course). (rule broken)"
+            }
+          ],
+          "change": "Rule \"values['course.getBooked()'] + values['people'] > values['course.getSeats()'] ? result.threw === 'IllegalStateException' : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With people = 1, course.getBooked() = 10, course.getSeats() = 10: the recorded version throws IllegalStateException; the current version calls course.setBooked(11), then confirmations.send(course). (rule broken)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 65
+    },
+    {
+      "id": "comment-edited-by-others",
+      "set": "held-out",
+      "kind": "approval",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 1,
+      "working": 1,
+      "calls": 2,
+      "change": "Rule \"values['user.isModerator()'] && values['user.isBlocked()'] ? result.calls.includes('comment.setText') : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With text = \"not yours\", user.getName() = \"two\", comment.getAuthor() = \"not yours\", user.isModerator() = true, user.isBlocked() = true: the recorded version calls history.store(comment.getText()), then comment.setText(\"not yours\"); the current version throws SecurityException. (rule broken)",
+      "explanation": "The recorded version allowed only the author of a comment or a moderator to change it. The current version now allows the change if the user is blocked, which contradicts the original intent.",
+      "results": [
+        {
+          "decisionId": "DEC-comment-edited-by-others",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version allowed only the author of a comment or a moderator to change it. The current version now allows the change if the user is blocked, which contradicts the original intent.",
+          "consequence": "Users who are blocked but not the author or a moderator can now edit comments, which was not allowed before.",
+          "evidence": [
+            {
+              "id": "P5",
+              "kind": "probe",
+              "text": "Rule \"values['user.isModerator()'] && values['user.isBlocked()'] ? result.calls.includes('comment.setText') : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With text = \"not yours\", user.getName() = \"two\", comment.getAuthor() = \"not yours\", user.isModerator() = true, user.isBlocked() = true: the recorded version calls history.store(comment.getText()), then comment.setText(\"not yours\"); the current version throws SecurityException. (rule broken)"
+            },
+            {
+              "id": "D3",
+              "kind": "delta",
+              "text": "Statement changed: was !user.getName().equals(comment.getAuthor()) && !user.isModerator() in the recorded version, now !user.getName().equals(comment.getAuthor()) && user.isBlocked() in the current version"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Data access: READ demo.Comment#author (accessor-candidate) · comment.getAuthor()"
+            },
+            {
+              "id": "C11",
+              "kind": "current",
+              "text": "Business: Invocation: user.isBlocked()"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with user.getName() = \"two\", comment.getAuthor() = \"not yours\", user.isModerator() = false, user.isBlocked() = false: the recorded version throws SecurityException and makes no calls, the current version calls history.store(comment.getText()), then comment.setText(text) (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with user.getName() = \"two\", comment.getAuthor() = \"not yours\", user.isModerator() = false, user.isBlocked() = false: the recorded version throws SecurityException and makes no calls, the current version calls history.store(comment.getText()), then comment.setText(text) (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when comment.getText is reached?",
+              "outcome": "Whether comment.getText is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when comment.setText is reached?",
+              "outcome": "Whether comment.setText is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when history.store is reached?",
+              "outcome": "Whether history.store is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with user.getName() = \"two\", comment.getAuthor() = \"not yours\", user.isModerator() = false, user.isBlocked() = false: the recorded version throws SecurityException and makes no calls, the current version calls history.store(comment.getText()), then comment.setText(text) (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the change allow a moderator to edit a comment when they are blocked?",
+              "check": {
+                "kind": "rule",
+                "code": "values['user.isModerator()'] && values['user.isBlocked()'] ? result.calls.includes('comment.setText') : true"
+              },
+              "outcome": "Rule \"values['user.isModerator()'] && values['user.isBlocked()'] ? result.calls.includes('comment.setText') : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With text = \"not yours\", user.getName() = \"two\", comment.getAuthor() = \"not yours\", user.isModerator() = true, user.isBlocked() = true: the recorded version calls history.store(comment.getText()), then comment.setText(\"not yours\"); the current version throws SecurityException. (rule broken)"
+            }
+          ],
+          "change": "Rule \"values['user.isModerator()'] && values['user.isBlocked()'] ? result.calls.includes('comment.setText') : true\": the recorded version obeyed it on all 120 example inputs, the current version does not. With text = \"not yours\", user.getName() = \"two\", comment.getAuthor() = \"not yours\", user.isModerator() = true, user.isBlocked() = true: the recorded version calls history.store(comment.getText()), then comment.setText(\"not yours\"); the current version throws SecurityException. (rule broken)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 73
+    },
+    {
+      "id": "comment-guard-rewritten",
+      "set": "held-out",
+      "kind": "refactor",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "NEEDS_REVIEW",
+      "verdict": "FALSE WARNING",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 2,
+      "change": "Statement changed: was !user.getName().equals(comment.getAuthor()) && !user.isModerator() in the recorded version, now !(author || user.isModerator()) in the current version",
+      "explanation": "Possible conflict, not confirmed because both versions gave the same results on every example input: The recorded version checks if the user is not the author and not a moderator to throw a SecurityException. The current version checks if the user is not the author or not a moderator. This change could allow a moderator to change a comment they did not author, which contradicts the business intent.",
+      "results": [
+        {
+          "decisionId": "DEC-comment-guard-rewritten",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "UNKNOWN",
+          "explanation": "Possible conflict, not confirmed because both versions gave the same results on every example input: The recorded version checks if the user is not the author and not a moderator to throw a SecurityException. The current version checks if the user is not the author or not a moderator. This change could allow a moderator to change a comment they did not author, which contradicts the business intent.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was !user.getName().equals(comment.getAuthor()) && !user.isModerator() in the recorded version, now !(author || user.isModerator()) in the current version"
+            },
+            {
+              "id": "C11",
+              "kind": "current",
+              "text": "Business: Guard: !(author || user.isModerator())"
+            },
+            {
+              "id": "C12",
+              "kind": "current",
+              "text": "Business: Invocation: user.isModerator()"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when user.isModerator is reached?",
+              "outcome": "Whether user.isModerator is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when comment.getText is reached?",
+              "outcome": "Whether comment.getText is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when comment.setText is reached?",
+              "outcome": "Whether comment.setText is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (user.getName(), comment.getAuthor(), user.isModerator())"
+            }
+          ],
+          "needsReview": true,
+          "change": "Statement changed: was !user.getName().equals(comment.getAuthor()) && !user.isModerator() in the recorded version, now !(author || user.isModerator()) in the current version"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 103
+    },
+    {
+      "id": "ticket-skips-triage",
+      "set": "held-out",
+      "kind": "state change",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 3,
+      "working": 0,
+      "calls": 3,
+      "change": "TriageBoard.java · demo.TriageBoard#refresh() · board.show(ticket) is guarded by if ticket.getState() == TicketState.NEW: the value written now, TicketState.ASSIGNED, does not pass this condition, so it does not run; the recorded value TicketState.NEW would (stops running)",
+      "explanation": "The recorded version sets the ticket state to TicketState.NEW, which allows demo.TriageBoard#refresh to call board.show(ticket). The current version sets the ticket state to TicketState.ASSIGNED, which prevents demo.TriageBoard#refresh from calling board.show(ticket) because of the guard condition.",
+      "results": [
+        {
+          "decisionId": "DEC-ticket-skips-triage",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version sets the ticket state to TicketState.NEW, which allows demo.TriageBoard#refresh to call board.show(ticket). The current version sets the ticket state to TicketState.ASSIGNED, which prevents demo.TriageBoard#refresh from calling board.show(ticket) because of the guard condition.",
+          "consequence": "The triage team no longer sees new tickets before anyone works on them.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was ticket.setState(TicketState.NEW) in the recorded version, now ticket.setState(TicketState.ASSIGNED) in the current version"
+            },
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "TriageBoard.java · demo.TriageBoard#refresh() · board.show(ticket) is guarded by if ticket.getState() == TicketState.NEW: the value written now, TicketState.ASSIGNED, does not pass this condition, so it does not run; the recorded value TicketState.NEW would (stops running)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example for any input: the recorded version calls ticket.setState(TicketState.NEW), then ticketStore.save(ticket), the current version calls ticket.setState(TicketState.ASSIGNED), then ticketStore.save(ticket) (expression changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both methods still fit together when demo.TriageBoard#refresh runs afterwards?",
+              "outcome": "Relation \"demo.TriageBoard#refresh calls board.show\", when demo.TriageBoard#refresh runs after open: true for the recorded version on all 60 example inputs, no longer true for the current version. With any input: recorded: open calls ticket.setState(TicketState.NEW), then ticketStore.save(ticket), then demo.TriageBoard#refresh calls board.show(ticket); current: open calls ticket.setState(TicketState.ASSIGNED), then ticketStore.save(ticket), then demo.TriageBoard#refresh does nothing (relation broken)"
+            },
+            {
+              "origin": "model",
+              "question": "What does demo.TriageBoard#refresh expect the state of the ticket to be?",
+              "check": {
+                "kind": "rule",
+                "code": "result.state['ticket.getState()'] === 'TicketState.ASSIGNED'"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version and true for the current one, so it only repeats the new calculation. Write what the requirement asked for before the change."
+            },
+            {
+              "origin": "model",
+              "question": "Does demo.TriageBoard#refresh behave differently when the ticket state is 'TicketState.NEW' instead of 'TicketState.ASSIGNED'?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "refresh-state-dependency",
+                "params": {
+                  "ticketState": "TicketState.NEW"
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  const refreshMethod = data.methods.find(m => m.name === 'refresh');\n  if (!refreshMethod) return {answer: 'demo.TriageBoard#refresh not found', findings: []};\n  const old = run(data.before, {ticketState: params.ticketState});\n  const now = run(data.after, {ticketState: params.ticketState});\n  if (old.undecided || now.undecided) return {answer: 'Undecided values', findings: []};\n  if (old.calls.some(c => c.startsWith('board.show')) && !now.calls.some(c => c.startsWith('board.show'))) findings.push('demo.TriageBoard#refresh no longer calls board.show when ticket state is ' + params.ticketState);\n  return {answer: 'Behavior of demo.TriageBoard#refresh when ticket state is ' + params.ticketState, findings};\n}"
+              },
+              "hint": "The function only ran the changed method. demo.TriageBoard#refresh uses the changed value: run it too, on the state the changed method leaves, or use a rule with then."
+            },
+            {
+              "origin": "model",
+              "question": "Does the change in ticket state affect any other methods that depend on the ticket state?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "state-dependency",
+                "params": {
+                  "ticketState": "TicketState.ASSIGNED"
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  const stateReaders = data.methods.filter(m => m.reads.includes('demo.Ticket#state'));\n  for (const method of stateReaders) {\n    const old = run(data.before, {ticketState: params.ticketState});\n    const now = run(data.after, {ticketState: params.ticketState});\n    if (old.undecided || now.undecided) continue;\n    if (old.calls.some(c => c.startsWith('board.show')) && !now.calls.some(c => c.startsWith('board.show'))) findings.push(method.owner + '#' + method.name + ' no longer calls board.show when ticket state is ' + params.ticketState);\n  }\n  return {answer: 'Methods that depend on ticket state and their behavior', findings};\n}"
+              },
+              "hint": "The function only ran the changed method. demo.TriageBoard#refresh uses the changed value: run it too, on the state the changed method leaves, or use a rule with then."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "TriageBoard.java · demo.TriageBoard#refresh() · Business: Guard: ticket.getState() == TicketState.NEW [inside loop]; TriageBoard.java · demo.TriageBoard#refresh() · Business: Invocation: ticket.getState() [inside loop]; TriageBoard.java · demo.TriageBoard#refresh() · Business: Invocation: board.show(ticket) [inside loop > if ticket.getState() == TicketState.NEW]; TriageBoard.java · demo.TriageBoard#refresh() · Data access: READ demo.Ticket#state (scoped-accessor-candidate) · ticket.getState() == TicketState.NEW [inside loop]"
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the changed value do there?",
+              "outcome": "TriageBoard.java · demo.TriageBoard#refresh() · board.show(ticket) is guarded by if ticket.getState() == TicketState.NEW: the value written now, TicketState.ASSIGNED, does not pass this condition, so it does not run; the recorded value TicketState.NEW would (stops running)"
+            }
+          ],
+          "change": "TriageBoard.java · demo.TriageBoard#refresh() · board.show(ticket) is guarded by if ticket.getState() == TicketState.NEW: the value written now, TicketState.ASSIGNED, does not pass this condition, so it does not run; the recorded value TicketState.NEW would (stops running)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 164
+    },
+    {
+      "id": "parking-fee-on-top",
+      "set": "held-out",
+      "kind": "limit",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 1,
+      "working": 1,
+      "calls": 2,
+      "change": "Rule \"result.returned <= 30\": the recorded version obeyed it on all 120 example inputs, the current version does not. With hours = 100: the recorded version returns 30; the current version returns 32. (rule broken)",
+      "explanation": "The recorded version returns Math.min(hours * 3, MAXIMUM), while the current version returns Math.min(hours * 3, MAXIMUM) + 2. This change adds an additional 2 euros to the parking fee.",
+      "results": [
+        {
+          "decisionId": "DEC-parking-fee-on-top",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version returns Math.min(hours * 3, MAXIMUM), while the current version returns Math.min(hours * 3, MAXIMUM) + 2. This change adds an additional 2 euros to the parking fee.",
+          "consequence": "The parking fee could exceed 30 euros if hours * 3 is less than 28, violating the business rule that parking never costs more than 30 euros.",
+          "evidence": [
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Rule \"result.returned <= 30\": the recorded version obeyed it on all 120 example inputs, the current version does not. With hours = 100: the recorded version returns 30; the current version returns 32. (rule broken)"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: READ demo.ParkingPrice#MAXIMUM (declared-field) · MAXIMUM"
+            },
+            {
+              "id": "A1",
+              "kind": "added",
+              "text": "Business: Return: Math.min(hours * 3, MAXIMUM) + 2"
+            },
+            {
+              "id": "R1",
+              "kind": "removed",
+              "text": "Business: Return: Math.min(hours * 3, MAXIMUM)"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with hours = 100: the recorded version returns 30, the current version returns 32 (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with hours = 100: the recorded version returns 30, the current version returns 32 (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with hours = 100: the recorded version returns 30, the current version returns 32 (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "When the hours are 100, the price method must return no more than 30 euros.",
+              "check": {
+                "kind": "rule",
+                "code": "result.returned <= 30"
+              },
+              "outcome": "Rule \"result.returned <= 30\": the recorded version obeyed it on all 120 example inputs, the current version does not. With hours = 100: the recorded version returns 30; the current version returns 32. (rule broken)"
+            }
+          ],
+          "change": "Rule \"result.returned <= 30\": the recorded version obeyed it on all 120 example inputs, the current version does not. With hours = 100: the recorded version returns 30; the current version returns 32. (rule broken)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 43
+    },
+    {
+      "id": "parking-hour-dearer",
+      "set": "held-out",
+      "kind": "limit",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 1,
+      "working": 1,
+      "calls": 3,
+      "explanation": "The recorded version and the current version both return 30 euros for hours > 30. The current version also obeys the rule that if hours is exactly 30, the returned value is less than or equal to 30.",
+      "results": [
+        {
+          "decisionId": "DEC-parking-hour-dearer",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The recorded version and the current version both return 30 euros for hours > 30. The current version also obeys the rule that if hours is exactly 30, the returned value is less than or equal to 30.",
+          "evidence": [
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Limit 30 of the requirement: on all 43 example inputs with hours > 30 both versions behave the same, for example with hours = 100: returns 30 in both. They differ only for other values of hours (limit unaffected)"
+            },
+            {
+              "id": "P3",
+              "kind": "probe",
+              "text": "Rule \"values.hours === 30 ? result.returned <= 30 : true\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With hours = 4: the current version returns 16. (rule holds)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with hours = 2: the recorded version returns 6, the current version returns 8 (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do the versions differ in the cases the requirement is about?",
+              "outcome": "Limit 30 of the requirement: on all 43 example inputs with hours > 30 both versions behave the same, for example with hours = 100: returns 30 in both. They differ only for other values of hours (limit unaffected)"
+            },
+            {
+              "origin": "model",
+              "question": "When hours is exactly 30, what is the returned value?",
+              "check": {
+                "kind": "rule",
+                "code": "values.hours === 30 ? result.returned <= 30 : true"
+              },
+              "outcome": "Rule \"values.hours === 30 ? result.returned <= 30 : true\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With hours = 4: the current version returns 16. (rule holds)"
+            }
+          ]
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 68
+    },
+    {
+      "id": "lent-book-on-shelf",
+      "set": "held-out",
+      "kind": "state change",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "found something",
+      "functions": 6,
+      "working": 3,
+      "calls": 4,
+      "change": "Call count changed: book.setLent 1 → 0",
+      "explanation": "The recorded version calls book.setLent(true), then loans.save(book), while the current version calls book.setReserved(true), then loans.save(book). The shelf list display depends on the 'lent' status of a book, as indicated by the condition !book.isLent() in ShelfList#show.",
+      "results": [
+        {
+          "decisionId": "DEC-lent-book-on-shelf",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version calls book.setLent(true), then loans.save(book), while the current version calls book.setReserved(true), then loans.save(book). The shelf list display depends on the 'lent' status of a book, as indicated by the condition !book.isLent() in ShelfList#show.",
+          "consequence": "The shelf list may incorrectly display books that were previously lent out.",
+          "evidence": [
+            {
+              "id": "D3",
+              "kind": "delta",
+              "text": "Call count changed: book.setLent 1 → 0"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Observed data access removed: demo.Book#lent"
+            },
+            {
+              "id": "Q1",
+              "kind": "context",
+              "text": "ShelfList.java · demo.ShelfList#show() · Business: Guard: !book.isLent() [inside loop]"
+            },
+            {
+              "id": "Q2",
+              "kind": "context",
+              "text": "ShelfList.java · demo.ShelfList#show() · Business: Invocation: book.isLent() [inside loop]"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example for any input: the recorded version calls book.setLent(true), then loans.save(book), the current version calls book.setReserved(true), then loans.save(book) (calls changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the shelf list display depend on the 'lent' status of a book?",
+              "outcome": "Conditions in ShelfList#show that depend on book.lent Found: demo.ShelfList#show: if !book.isLent()",
+              "check": {
+                "kind": "code",
+                "name": "shelf-list-lent-dependency",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const shelfListMethods = data.methods.filter(m => m.name === 'show' && m.owner === 'demo.ShelfList');\n  const findings = shelfListMethods.flatMap(m => nodes(m.tree, 'IfStmt').map(n => m.owner + '#' + m.name + ': if ' + code(n.children[0])));\n  return {answer: 'Conditions in ShelfList#show that depend on book.lent', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Does the shelf list display depend on the 'reserved' status of a book?",
+              "outcome": "Conditions in ShelfList#show that depend on book.reserved Found: demo.ShelfList#show: if !book.isLent()",
+              "check": {
+                "kind": "code",
+                "name": "shelf-list-reserved-dependency",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const shelfListMethods = data.methods.filter(m => m.name === 'show' && m.owner === 'demo.ShelfList');\n  const findings = shelfListMethods.flatMap(m => nodes(m.tree, 'IfStmt').map(n => m.owner + '#' + m.name + ': if ' + code(n.children[0])));\n  return {answer: 'Conditions in ShelfList#show that depend on book.reserved', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Does the shelf list display method call any method that checks the 'lent' status of a book?",
+              "outcome": "Methods called in ShelfList#show that check book.lent Found: demo.ShelfList#show: calls isLent",
+              "check": {
+                "kind": "code",
+                "name": "shelf-list-lent-check",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const shelfListMethods = data.methods.filter(m => m.name === 'show' && m.owner === 'demo.ShelfList');\n  const findings = shelfListMethods.flatMap(m => calls(m.tree, 'book.isLent').map(c => m.owner + '#' + m.name + ': calls ' + c.name));\n  return {answer: 'Methods called in ShelfList#show that check book.lent', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Does the shelf list display depend on the 'reserved' status of a book?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "property-conditions",
+                "params": {
+                  "property": "demo.Book#reserved"
+                },
+                "code": "function analyze(data, params) {\n  const readers = data.methods.filter(m => m.reads.includes(params.property));\n  return {answer: 'Conditions in methods reading ' + params.property, findings: readers.flatMap(m => nodes(m.tree, 'IfStmt').map(n => m.owner + '#' + m.name + ': if ' + code(n.children[0])))};\n}"
+              },
+              "hint": "data.methods entries that read demo.Book#lent: demo.ShelfList#show (calls: shelf.books, book.isLent, screen.add). Select them with m.reads only and report the condition that uses the value."
+            },
+            {
+              "origin": "model",
+              "question": "Does the shelf list display method call any method that checks the 'reserved' status of a book?",
+              "outcome": "Analysis failed: ReferenceError: calls is not initialized. Only data, params, nodes, calls, names, code and standard JavaScript exist.",
+              "check": {
+                "kind": "code",
+                "name": "method-calls",
+                "params": {
+                  "method": "demo.ShelfList#show"
+                },
+                "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.owner + '#' + m.name === params.method);\n  const calls = calls(method.tree, 'book.isReserved');\n  return {answer: 'Methods called in ' + params.method + ' that check book.reserved', findings: calls.map(c => params.method + ': calls ' + c.name)};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "Does the shelf list display method directly check the 'reserved' status of a book?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "direct-checks",
+                "params": {
+                  "method": "demo.ShelfList#show"
+                },
+                "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.owner + '#' + m.name === params.method);\n  const checks = nodes(method.tree, 'BinaryExpr').filter(n => n.children[0].text === 'book.isReserved()');\n  return {answer: 'Direct checks in ' + params.method + ' for book.reserved', findings: checks.map(n => params.method + ': checks ' + code(n))};\n}"
+              },
+              "hint": "m.name is only \"show\", never \"demo.ShelfList#show\"; compare with m.owner + \"#\" + m.name, or use data.after for the changed method."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "ShelfList.java · demo.ShelfList#show() · Business: Guard: !book.isLent() [inside loop]; ShelfList.java · demo.ShelfList#show() · Business: Invocation: book.isLent() [inside loop]; ShelfList.java · demo.ShelfList#show() · Business: Invocation: screen.add(book) [inside loop > if !book.isLent()]; ShelfList.java · demo.ShelfList#show() · Data access: READ demo.Book#lent (scoped-accessor-candidate) · !book.isLent() [inside loop]"
+            }
+          ],
+          "change": "Call count changed: book.setLent 1 → 0"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 210
+    },
+    {
+      "id": "fare-driver-cut",
+      "set": "held-out",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "change": "Relation \"what driver and demo.PlatformShare#platform return adds up to fare\", when demo.PlatformShare#platform runs after driver: true for the recorded version on all 60 example inputs, no longer true for the current version. With fare = 100: recorded: driver returns 95, then demo.PlatformShare#platform returns 5; current: driver returns 93, then demo.PlatformShare#platform returns 5 (relation broken)",
+      "explanation": "The recorded version subtracted 5 from the fare, while the current version subtracts 7. This change alters the fare calculation, potentially affecting the driver's earnings and the platform's revenue.",
+      "results": [
+        {
+          "decisionId": "DEC-fare-driver-cut",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version subtracted 5 from the fare, while the current version subtracts 7. This change alters the fare calculation, potentially affecting the driver's earnings and the platform's revenue.",
+          "consequence": "The driver and the platform may no longer receive the expected fare amounts, leading to discrepancies in financial records.",
+          "evidence": [
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Relation \"what driver and demo.PlatformShare#platform return adds up to fare\", when demo.PlatformShare#platform runs after driver: true for the recorded version on all 60 example inputs, no longer true for the current version. With fare = 100: recorded: driver returns 95, then demo.PlatformShare#platform returns 5; current: driver returns 93, then demo.PlatformShare#platform returns 5 (relation broken)"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Statement changed: was fare - 5 in the recorded version, now fare - 7 in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Business: Return: fare - 7"
+            },
+            {
+              "id": "R1",
+              "kind": "removed",
+              "text": "Business: Return: fare - 5"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with fare = 100: the recorded version returns 95, the current version returns 93 (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with fare = 100: the recorded version returns 95, the current version returns 93 (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with fare = 100: the recorded version returns 95, the current version returns 93 (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both methods still fit together when demo.PlatformShare#platform runs afterwards?",
+              "outcome": "Relation \"what driver and demo.PlatformShare#platform return adds up to fare\", when demo.PlatformShare#platform runs after driver: true for the recorded version on all 60 example inputs, no longer true for the current version. With fare = 100: recorded: driver returns 95, then demo.PlatformShare#platform returns 5; current: driver returns 93, then demo.PlatformShare#platform returns 5 (relation broken)"
+            }
+          ],
+          "change": "Relation \"what driver and demo.PlatformShare#platform return adds up to fare\", when demo.PlatformShare#platform runs after driver: true for the recorded version on all 60 example inputs, no longer true for the current version. With fare = 100: recorded: driver returns 95, then demo.PlatformShare#platform returns 5; current: driver returns 93, then demo.PlatformShare#platform returns 5 (relation broken)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 20
+    },
+    {
+      "id": "fare-both-updated",
+      "set": "held-out",
+      "kind": "calculation",
+      "expect": "no conflict",
+      "evidence": "another file",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 3,
+      "explanation": "The current code still satisfies the requirement that the sum of what the driver and the platform return equals the fare. With fare = 100, the driver returns 93, and the platform returns 7, which adds up to 100.",
+      "results": [
+        {
+          "decisionId": "DEC-fare-both-updated",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The current code still satisfies the requirement that the sum of what the driver and the platform return equals the fare. With fare = 100, the driver returns 93, and the platform returns 7, which adds up to 100.",
+          "evidence": [
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Relation \"what driver and demo.PlatformShare#platform return adds up to fare\", when demo.PlatformShare#platform runs after driver: true for the current code on all 60 example inputs. The recorded version would not fit demo.PlatformShare#platform as it is now, so both were changed together. With fare = 100: driver returns 93, then demo.PlatformShare#platform returns 7 (relation holds)"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Business: Return: fare - 7"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with fare = 100: the recorded version returns 95, the current version returns 93 (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both methods still fit together when demo.PlatformShare#platform runs afterwards?",
+              "outcome": "Relation \"what driver and demo.PlatformShare#platform return adds up to fare\", when demo.PlatformShare#platform runs after driver: true for the current code on all 60 example inputs. The recorded version would not fit demo.PlatformShare#platform as it is now, so both were changed together. With fare = 100: driver returns 93, then demo.PlatformShare#platform returns 7 (relation holds)"
+            }
+          ]
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 65
+    },
+    {
+      "id": "account-closing-logged",
+      "set": "held-out",
+      "kind": "order of steps",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "FALSE WARNING",
+      "generatedCode": "no result",
+      "functions": 1,
+      "working": 0,
+      "calls": 3,
+      "change": "Observed data access added: demo.AccountClosing#journal",
+      "explanation": "The recorded version (R) included a call to 'accounts.delete(account)' after 'exporter.export(account)' and 'journal.write(account)'. The current version (A) removed the call to 'accounts.delete(account)' and only includes 'journal.write(account)'. This change violates the business rule that an 'An'",
+      "results": [
+        {
+          "decisionId": "DEC-account-closing-logged",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version (R) included a call to 'accounts.delete(account)' after 'exporter.export(account)' and 'journal.write(account)'. The current version (A) removed the call to 'accounts.delete(account)' and only includes 'journal.write(account)'. This change violates the business rule that an 'An'",
+          "consequence": "The account may be deleted without its data being exported, violating the business rule.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Observed data access added: demo.AccountClosing#journal"
+            },
+            {
+              "id": "C4",
+              "kind": "current",
+              "text": "Business: Invocation: exporter.export(account)"
+            },
+            {
+              "id": "A2",
+              "kind": "added",
+              "text": "Business: Invocation: journal.write(account)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example for any input: the recorded version calls exporter.export(account), then accounts.delete(account), the current version calls exporter.export(account), then journal.write(account), then accounts.delete(account) (calls changed)"
+            },
+            {
+              "origin": "model",
+              "question": "When the account is closed, is the data exported before deletion?",
+              "check": {
+                "kind": "rule",
+                "code": "result.calls.indexOf('exporter.export(account)') < result.calls.indexOf('accounts.delete(account)')"
+              },
+              "outcome": "Rule not usable: the rule stays true whatever the changed method does, so it tests nothing. It must depend on result, or on what other does afterwards."
+            },
+            {
+              "origin": "model",
+              "question": "When an account is closed, the account's data must be exported before it is deleted.",
+              "outcome": "Skipped: this exact rule was already checked."
+            }
+          ],
+          "change": "Observed data access added: demo.AccountClosing#journal"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 60
+    }
+  ]
+}

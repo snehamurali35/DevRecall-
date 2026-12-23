@@ -1,0 +1,56 @@
+import type { AIProvider } from "../ai/AIProvider.js";
+import type { DependencyIndex } from "../dependencies/DependencyIndex.js";
+import type { AnalyzerOutput, SourceFacts } from "../models/Analysis.js";
+import { type AnalysisToolbox } from "../semantic/AnalysisToolbox.js";
+import type { Anchor, ProbedMethod } from "./DiscoveryService.js";
+import type { InvestigatedSource } from "./Provenance.js";
+/**
+ * Looks into one method before a question about it is written, with the means of historical verification:
+ * the interpreter runs it on example inputs, both versions are compared when it just changed, and the model
+ * writes functions that search the project or try inputs. They run in the same sandbox, over analyzer facts only.
+ */
+export interface ProbeOptions {
+    /** The file as it was when the developer was last asked about it. Without it nothing counts as changed. */
+    before?: SourceFacts;
+    /** Methods to ask about; the others were asked about before and did not change. */
+    only?: ReadonlySet<string>;
+    /** Each method takes two to four model calls. Changed methods are taken first. */
+    maxMethods?: number;
+    /** Cheap check that a file still matches the index. */
+    isCurrent?: (file: string) => Promise<boolean>;
+    /** Approved analyses can be used here too, and functions that worked are recorded for reuse. */
+    toolbox?: AnalysisToolbox;
+    /** True when a newer save makes the rest of the work pointless. */
+    superseded?: () => boolean;
+    /** The method was handled, with or without a question. */
+    onAsked?: (symbol: string) => void;
+    onStep?: (step: ProbeStep) => void;
+}
+export interface ProbeStep {
+    method: string;
+    question: string;
+    code?: string;
+    params?: Record<string, string>;
+    outcome: string;
+}
+export interface ProbeResult extends ProbedMethod {
+    findings: {
+        text: string;
+        source: InvestigatedSource | undefined;
+    }[];
+}
+/** Handing back a field, or storing one, holds no decision worth a question. */
+export declare const isAccessor: ({ method }: Anchor) => boolean;
+export declare class MethodProbe {
+    private readonly provider;
+    private readonly index;
+    private readonly options;
+    constructor(provider: AIProvider, index: DependencyIndex, options: ProbeOptions);
+    probe(anchor: Anchor, output: AnalyzerOutput, root: string, file: string, linked: string[]): Promise<ProbeResult>;
+    private report;
+    private investigate;
+    private remember;
+    /** Methods that use the same data, or that the method calls. */
+    private related;
+    private prompt;
+}

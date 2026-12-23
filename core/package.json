@@ -9,6 +9,7 @@
     "test": "npm run build && node --test test/*.test.mjs",
     "build": "tsc",
     "eval": "npm run --silent build && node eval/run.mjs",
+    "questions": "npm run --silent build && node eval/questions.mjs",
     "dev": "tsx src/index.ts"
   },
   "keywords": [],

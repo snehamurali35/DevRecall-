@@ -19,6 +19,30 @@ const __textOf = v => __isConst(v) && __isText(v.constant) ? v.constant.slice(1,
 const __text = value => ({constant: '"' + value + '"'});
 const __constantName = text => /^(?:[A-Z][\w$]*\.)+[A-Z][A-Z0-9_]*$/.test(text);
 
+/** Which ways each condition went, and how the two sides of each number comparison lay, in every tree that ran. */
+const __seen = new Map(), __ran = new Set();
+const __note = (node, what) => { if (!__seen.has(node)) __seen.set(node, new Set()); __seen.get(node).add(what); };
+const __PLAIN = /^(?:(?:Block|Expression|Return|Throw|If|Empty)Stmt|(?:Boolean|Null|Integer|Long|Double|String|Char)LiteralExpr|(?:Enclosed|This|Name|FieldAccess|Unary|Binary|Conditional|Assign|VariableDeclaration|MethodCall|ObjectCreation)Expr|VariableDeclarator|SimpleName|Name|\w*Type)$/;
+/**
+ * True when the examples left nothing untried: every condition was true and false, every number was below, at and above what it
+ * is compared with, and the code has no loop or other construct of which one example shows only a part.
+ */
+const __everythingTried = (before, after) => {
+    const trees = [...__ran];
+    const quiet = m => new Set(calls(m.tree).filter(c => !c.args.length && c.node.parent.type !== "ExpressionStmt" && !/^(?:get|is|has)[A-Z]/.test(c.name) &&
+        !__projectMethods.some(p => p.tree && p.name === c.name)).map(c => c.target + "." + c.name));
+    const [a, b] = [quiet(before), quiet(after)];
+    if ([...a].some(c => !b.has(c)) || [...b].some(c => !a.has(c))) return false;
+    return trees.length > 0 && trees.every(tree => nodes(tree).every(node => {
+        if (!__PLAIN.test(node.type)) return false;
+        const c = node.children, both = n => __seen.has(n) && __seen.get(n).has(true) && __seen.get(n).has(false);
+        if (node.type === "IfStmt" || node.type === "ConditionalExpr" || node.type === "UnaryExpr" && node.text === "!") return both(c[0]);
+        if (node.type !== "BinaryExpr") return true;
+        if (node.text === "&&" || node.text === "||") return both(c[0]) && both(c[1]);
+        return !/^(?:[<>]=?)$/.test(node.text) || [-1, 0, 1].every(side => __seen.has(node) && __seen.get(node).has(side));
+    }));
+};
+
 const __runner = (methods, given, choose) => {
     // In values given by an analysis, "alice" is a text; "Status.NEW" and a name standing for itself are not.
     // A number written as text ("100") is meant as the number.
@@ -65,6 +89,8 @@ const __runner = (methods, given, choose) => {
         }
         // The code compares a text with it, so a number given for it was one after all.
         for (const [x, y] of [[a, b], [b, a]]) if (typeof x === "number" && __textOf(y) !== undefined) return String(x) === __textOf(y);
+        // "Is it the same person?" needs a value for both sides, so that a rule can name them.
+        if (choose && [a, b].every(v => __isSym(v) && !v.made && !v.needs && __textual(methods, v.sym))) return show(force(a, "text")) === show(force(b, "text"));
         if (__isSym(a) || __isSym(b)) return bool({sym: [show(a), show(b)].sort().join(" equals ")});
         return typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-9 : false;
     };
@@ -80,14 +106,17 @@ const __runner = (methods, given, choose) => {
         if (op === "/" || op === "%") { imprecise = true; if (b === 0) __undecided("division by zero"); }
         return op === "+" ? a + b : op === "-" ? a - b : op === "*" ? a * b : op === "/" ? a / b : a % b;
     };
-    const compare = (op, a, b) => {
+    const compare = (op, a, b, node) => {
         a = force(a, "number"); b = force(b, "number");
         if (typeof a !== "number" || typeof b !== "number") __undecided("a comparison is not between numbers");
+        __note(node, Math.sign(a - b));
         return op === "<" ? a < b : op === ">" ? a > b : op === "<=" ? a <= b : a >= b;
     };
     const DECIMAL = {add: "+", subtract: "-", multiply: "*", divide: "/", plus: "+", minus: "-"};
 
     const execute = (tree, scope, calls, depth, literals) => {
+        __ran.add(tree);
+        const test = node => { const value = bool(evaluate(node)); __note(node, value); return value; };
         const assign = (target, value) => {
             const name = code(target).replace(/^this\./, "");
             if (!scope.has(name) || stored.has(name)) { calls.push(name + " = " + show(settle(value))); stored.set(name, value); }
@@ -101,7 +130,15 @@ const __runner = (methods, given, choose) => {
             const args = node.children.slice(at + 1).map(evaluate);
             const written = code(node), owner = own ? "" : show(receiver) + ".";
             const text = owner + name + "(" + args.map(a => show(settle(a))).join(", ") + ")";
-            for (const candidate of [text, written]) if (known.has(key(candidate))) return fromInput(known.get(key(candidate)));
+            // Base64.decode is not a method named decode of some project class.
+            const type = target && /^[A-Z][\w$]*$/.test(code(target)) && !scope.has(code(target)) ? code(target) : undefined;
+            const fits = methods.filter(m => m.tree && m.parameters && m.name === name && m.parameters.length === args.length &&
+                (!own || !scope.owner || m.owner === scope.owner) && (!type || m.owner.split(".").pop() === type));
+            for (const candidate of [text, written]) if (known.has(key(candidate))) {
+                // The call happens, also when an earlier run already chose what it returns.
+                if (fits.length !== 1 && !/^(?:equals|compareTo)$/.test(name) && (args.length || !target || node.parent.type === "ExpressionStmt")) calls.push(text);
+                return fromInput(known.get(key(candidate)));
+            }
             if (args.length === 1 && name === "equals") return equal(receiver, args[0]);
             const ownText = __textOf(receiver), texts = args.map(a => __textOf(settle(a)));
             if (ownText !== undefined && __TEXT_METHODS[name] && texts.every(t => t !== undefined)) {
@@ -133,8 +170,6 @@ const __runner = (methods, given, choose) => {
                 return {sym: text};
             }
             // A helper is followed only when its name and argument count fit exactly one project method.
-            const fits = methods.filter(m => m.tree && m.parameters && m.name === name && m.parameters.length === args.length &&
-                (!own || !scope.owner || m.owner === scope.owner));
             if (fits.length === 1 && depth < 4) {
                 const inner = new Map(fits[0].parameters.map((p, i) => [p, args[i]]));
                 inner.owner = fits[0].owner;
@@ -169,7 +204,7 @@ const __runner = (methods, given, choose) => {
                     return __constantName(text) ? {constant: text} : {sym: name};
                 }
                 case "UnaryExpr": {
-                    if (node.text === "!") return !bool(evaluate(c[0]));
+                    if (node.text === "!") return !test(c[0]);
                     const value = evaluate(c[0]);
                     if (node.text === "-") return arithmetic("-", 0, value);
                     if (node.text === "++" || node.text === "--") {
@@ -180,16 +215,16 @@ const __runner = (methods, given, choose) => {
                     return value;
                 }
                 case "BinaryExpr": {
-                    if (node.text === "&&") return bool(evaluate(c[0])) && bool(evaluate(c[1]));
-                    if (node.text === "||") return bool(evaluate(c[0])) || bool(evaluate(c[1]));
+                    if (node.text === "&&") return test(c[0]) && test(c[1]);
+                    if (node.text === "||") return test(c[0]) || test(c[1]);
                     const a = evaluate(c[0]), b = evaluate(c[1]);
                     if (node.text === "==") return equal(a, b);
                     if (node.text === "!=") return !equal(a, b);
-                    if (["<", ">", "<=", ">="].includes(node.text)) return compare(node.text, a, b);
+                    if (["<", ">", "<=", ">="].includes(node.text)) return compare(node.text, a, b, node);
                     if (["+", "-", "*", "/", "%"].includes(node.text)) return arithmetic(node.text, a, b);
                     return __undecided("operator " + node.text + " is not supported");
                 }
-                case "ConditionalExpr": return evaluate(bool(evaluate(c[0])) ? c[1] : c[2]);
+                case "ConditionalExpr": return evaluate(test(c[0]) ? c[1] : c[2]);
                 case "AssignExpr": {
                     const value = evaluate(c[1]);
                     return assign(c[0], node.text === "=" ? value : arithmetic(node.text[0], evaluate(c[0]), value));
@@ -224,7 +259,7 @@ const __runner = (methods, given, choose) => {
                 case "ExpressionStmt": evaluate(c[0]); return;
                 case "ReturnStmt": throw {__returned: c.length ? settle(evaluate(c[0])) : undefined};
                 case "ThrowStmt": { const made = evaluate(c[0]); throw {__threw: made && made.made || show(made)}; }
-                case "IfStmt": if (bool(evaluate(c[0]))) run(c[1]); else if (c[2]) run(c[2]); return;
+                case "IfStmt": if (test(c[0])) run(c[1]); else if (c[2]) run(c[2]); return;
                 case "WhileStmt": loop(() => bool(evaluate(c[0])), c[1], () => {}); return;
                 case "DoStmt": { let first = true; loop(() => first ? !(first = false) : bool(evaluate(c[1])), c[0], () => {}); return; }
                 case "ForEachStmt": {
@@ -272,6 +307,17 @@ const __runner = (methods, given, choose) => {
         return out;
     }};
 };
+/** An accessor or parameter that is a text as far as the project shows. */
+const __textual = (methods, name) => {
+    if (!__simpleName(name)) return false;
+    const accessor = /\.((?:get|is|has)[A-Z]\w*)\(\)$/.exec(name), types = [];
+    for (const m of methods) {
+        if (accessor) { if (m.name === accessor[1] && !(m.parameters || []).length) types.push(m.returnType); continue; }
+        const at = (m.parameters || []).indexOf(name), all = (/\((.*)\)$/.exec(m.symbol) || ["", ""])[1].split(/,\s*/);
+        if (at >= 0 && all.length === m.parameters.length) types.push(all[at]);
+    }
+    return (accessor || types.length) && types.every(t => /(?:^|\.)(?:String|UUID)$/.test(String(t)));
+};
 const __TEXT_METHODS = {isEmpty: t => t === "", isBlank: t => !t.trim(), length: t => t.length, trim: t => t.trim(), toUpperCase: t => t.toUpperCase(),
     toLowerCase: t => t.toLowerCase(), startsWith: (t, x) => t.startsWith(x), endsWith: (t, x) => t.endsWith(x), contains: (t, x) => t.includes(x),
     equalsIgnoreCase: (t, x) => t.toLowerCase() === x.toLowerCase()};
@@ -306,8 +352,39 @@ const run = (method, given) => {
         __tested.set(inputs, {...__tested.get(inputs), [version]: {returned: returned === undefined ? "nothing" : show(returned), threw, calls: calls.slice(0, 4)}});
     }
     const state = Object.fromEntries([...runner.stored].map(([name, v]) => [name, __plainValue(runner.settle(v), runner.show)]));
-    return {returned, threw, calls, undecided, state};
+    const start = Object.fromEntries(Object.entries(values).map(([name, v]) => [name.replace(/\s+/g, ""), v]));
+    // A property the method left alone still has the value it was given.
+    return {returned, threw, calls: __callList(calls), undecided, state: new Proxy(state, {get: (target, name) => name in target || typeof name !== "string" ? target[name] : start[name]})};
 };
+
+/** "bank.transfer" names the call bank.transfer(payment). */
+const __arguments = call => {
+    const parts = [""], open = call.indexOf("(");
+    let depth = 0, quote = false;
+    for (const c of call.slice(open + 1, -1)) {
+        if (c === '"') quote = !quote;
+        if (!quote) depth += /[([]/.test(c) ? 1 : /[)\]]/.test(c) ? -1 : 0;
+        if (c === "," && !depth && !quote) parts.push(""); else parts[parts.length - 1] += c;
+    }
+    return parts.map(part => part.trim());
+};
+/** setText(text) names the call setText("hello"): a variable stands for the value it had. Values and constants must be equal. */
+const __sameCall = (made, wanted) => {
+    if (!/^[\w$.]+\(.+\)$/.test(wanted) || made.slice(0, made.indexOf("(")) !== wanted.slice(0, wanted.indexOf("("))) return false;
+    const a = __arguments(made), b = __arguments(wanted);
+    return a.length === b.length && a.every((value, i) => value === b[i] || /^(?:".*"|-?\d+(?:\.\d+)?|true|false|null)$/s.test(value) && /^[a-z]\w*(?:\.\w+(?:\(\))?)*$/.test(b[i]) && !/^(?:true|false|null)$/.test(b[i]));
+};
+const __isCall = (made, wanted) => made === wanted || typeof wanted === "string" && __sameCall(made, wanted) || typeof wanted === "string" && /^[\w$]+(?:\.[\w$]+)+(?:\(\))?$/.test(wanted) && made.startsWith(wanted.replace(/\(\)$/, "") + "(");
+const __callList = made => {
+    const list = [...made], define = (name, value) => Object.defineProperty(list, name, {value});
+    define("includes", wanted => made.some(c => __isCall(c, wanted)));
+    define("indexOf", wanted => made.findIndex(c => __isCall(c, wanted)));
+    return list;
+};
+/** The first call comes before the second. A missing first call is no "before"; without the second there is nothing to precede. */
+const __ordered = (made, first, second) => { const a = made.indexOf(first), b = made.indexOf(second); return b < 0 || a >= 0 && a < b; };
+/** result.threw instanceof SomeException: only the name of what was thrown is known. */
+const __instance = (value, type) => typeof value === "string" && (value === type || ["Error", "Exception", "RuntimeException", "Throwable"].includes(type));
 
 /** Values worth trying: what the code compares with, and what lies beside it. */
 const __literals = (versions, extra = []) => {
@@ -322,6 +399,7 @@ const __literals = (versions, extra = []) => {
 const __poolFor = ({constants, texts}, name, kind, other, numbers) => {
     const owner = kind === "constant" ? other.constant.replace(/[^.]*$/, "") : "";
     return kind === "boolean" ? [true, false] : kind === "number" ? numbers : kind === "nullness" ? [null, name]
+        : kind === "text" ? ['"one"', '"two"', ...texts.slice(0, 2)]
         : kind === "constant" && __isText(other.constant) ? [other.constant, ...texts, '"another text"']
         : kind === "constant" ? [other.constant, ...constants.filter(c => c.startsWith(owner)), owner + "ANOTHER_VALUE"] : undefined;
 };
@@ -335,7 +413,9 @@ const __compareVersions = (before, after, rounds, limits = []) => {
     const sameLiterals = literalCount(before.tree) === literalCount(after.tree);
     let seed = 7;
     const random = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
-    const tally = {same: 0, changed: 0, expression: 0, undecided: 0, imprecise: false, hidden: false, inputs: {}, reason: null, example: null, unaffected: []};
+    const tally = {same: 0, changed: 0, expression: 0, undecided: 0, imprecise: false, hidden: false, inputs: {}, reason: null, example: null, unaffected: [], tried: false, added: []};
+    const added = new Set();
+    let onlyAdded = true;
     for (let round = 0; round < rounds; round++) {
         const values = new Map();
         const choose = (name, kind, other) => {
@@ -365,6 +445,12 @@ const __compareVersions = (before, after, rounds, limits = []) => {
         const callsChanged = callNames(a) !== callNames(b);
         const kind = resultChanged || callsChanged ? "changed" : a.result !== b.result || a.calls.join() !== b.calls.join() ? "expression" : "same";
         tally[kind]++;
+        if (kind !== "same") {
+            // The recorded calls, unchanged and in order, with others in between?
+            let next = 0;
+            const extra = b.calls.filter(c => next < a.calls.length && c === a.calls[next] ? (next++, false) : true);
+            if (a.result !== b.result || next < a.calls.length || !extra.length) onlyAdded = false; else extra.forEach(c => added.add(c));
+        }
         const numbers = [...values].filter(([, v]) => typeof v === "number");
         // "Orders of 50 or more": do the versions differ there, or only for the other orders?
         limits.forEach((limit, i) => numbers.forEach(([name, v]) => {
@@ -387,12 +473,15 @@ const __compareVersions = (before, after, rounds, limits = []) => {
         }
     }
     const changes = tally.changed + tally.expression;
+    if (changes && onlyAdded && !tally.undecided && !tally.hidden) tally.added = [...added].slice(0, 4);
+    tally.tried = !changes && !tally.undecided && !tally.imprecise && !tally.hidden && __everythingTried(before, after);
     if (!tally.undecided && !tally.imprecise && !tally.hidden) tally.unaffected = [...sides.values()].filter(s => s.inside >= 10 && !s.insideChanged && s.outsideChanged && s.seenWhenChanged === changes);
     return tally;
 };
 
 /** Equal as money and quantities are: 0.1 + 0.2 is 0.3. */
-const __same = (a, b) => typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a)) : a === b;
+const __same = (a, b) => typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a))
+    : typeof a === "string" && typeof b === "string" ? a === b || /^[\w$.]+\(/.test(a) && __isCall(a, b) || /^[\w$.]+\(/.test(b) && __isCall(b, a) : (a ?? null) === (b ?? null);
 
 /**
  * Runs the changed method and then, on the state it leaves, another method. Each round uses the same
@@ -513,20 +602,32 @@ const __previews = (data, others) => others.map(other => {
  * versions and decides; the rule only says what must be true. A rule that cannot fail, or that the
  * recorded version did not obey either, says nothing about the change and is refused.
  */
-const __checkRule = (data, other, rule, extra, rounds) => {
+const __checkRule = (data, other, rule, extra, rounds, applies, demand) => {
+    // A limit the change moved means the limit the requirement was recorded with.
+    const owner = (__projectMethods.find(m => m.symbol === data.after.symbol) || {}).owner;
+    const constants = Object.assign({}, ...__projectMethods.filter(m => m.owner === owner).map(m => m.constants), other && other.constants, data.after.constants, data.before.constants);
+    const constant = name => {
+        if (!Object.hasOwn(constants, name)) return undefined;
+        return {value: __isText(constants[name]) ? constants[name].slice(1, -1) : Number.isNaN(Number(constants[name])) ? constants[name] : Number(constants[name])};
+    };
+    const fixed = name => {
+        const found = constant(name);
+        if (!found) throw new Error(name + " is not a known constant. " + (Object.keys(constants).length ? "Constants that are: " + Object.keys(constants).slice(0, 8).join(", ") : "Write its value instead"));
+        return found.value;
+    };
     const simulator = __simulator(data, other, extra);
     const known = () => simulator.names().slice(0, 12).map(n => '"' + n + '"').join(", ");
-    const evaluate = (r, run) => {
+    const evaluate = (r, run, rule_ = rule) => {
         const look = (label, get) => new Proxy({}, {get: (_, name) => {
             if (typeof name !== "string") return undefined;
             const found = get(name.replace(/\s+/g, ""));
             if (!found) throw new Error(label + '["' + name + '"] does not exist. Names that do: ' + known());
             return found.value;
         }});
-        const values = look("values", name => { const v = r.initial(name); return v && {value: __plainValue(v.value)}; });
+        const values = look("values", name => { const v = r.initial(name); return v ? {value: __plainValue(v.value)} : constant(name); });
         const view = (label, o) => {
             if (!o) return new Proxy({}, {get: () => { throw new Error('other needs "then": the method to run after the changed one'); }});
-            const shown = {returned: __plainValue(o.returned, o.show), threw: o.threw, calls: o.calls, state: look(label + ".state", name => {
+            const shown = {returned: __plainValue(o.returned, o.show), threw: o.threw, calls: __callList(o.calls), state: look(label + ".state", name => {
                 const canonical = r.canonical(name), v = o.state.has(canonical) ? {value: o.state.get(canonical)} : r.initial(name);
                 return v && {value: __plainValue(v.value, o.show)};
             })};
@@ -535,7 +636,7 @@ const __checkRule = (data, other, rule, extra, rounds) => {
                 return target[name];
             }});
         };
-        const holds = rule(values, view("result", run.result), view("other", run.other));
+        const holds = rule_(values, view("result", run.result), view("other", run.other), fixed);
         if (typeof holds !== "boolean") throw new Error("The rule must give true or false, not " + (typeof holds === "object" ? "an object" : String(holds)));
         return holds;
     };
@@ -543,12 +644,14 @@ const __checkRule = (data, other, rule, extra, rounds) => {
     const tweak = v => typeof v === "number" ? v + 1 : typeof v === "boolean" ? !v : {constant: '"something else"'};
     /** Would the rule notice if the changed method did something else? */
     const notices = (r, run) => {
-        const {result} = run, others = [{...result, threw: result.threw ? null : "Exception"}, {...result, calls: []}, {...result, calls: [...simulator.seenCalls]}, ...(result.returned === undefined ? [] : [{...result, returned: tweak(result.returned)}])];
+        const {result} = run, others = [{...result, threw: result.threw ? null : "Exception"}, {...result, calls: []}, {...result, calls: [...simulator.seenCalls]},
+            // Another order, or one step left out.
+            {...result, calls: [...result.calls].reverse()}, ...result.calls.slice(0, 6).map((_, i) => ({...result, calls: result.calls.filter((_, at) => at !== i)})), ...(result.returned === undefined ? [] : [{...result, returned: tweak(result.returned)}])];
         const changedStates = [...result.state].map(([name, v]) => new Map([...result.state, [name, tweak(v)]]));
         const runs = [...others.map(changed => ({result: changed, other: run.other})), ...changedStates.map(state => ({result: {...result, state}, other: run.other && r.playOther(state)}))];
         return runs.some(changed => { if (changed.other && changed.other.undecided) return false; try { return !evaluate(r, changed); } catch (error) { return true; } });
     };
-    const tally = {inputs: 0, broken: 0, repaired: 0, alreadyBroken: 0, different: 0, undecided: 0, notices: false, reason: null, example: null, already: null, held: null, imprecise: false, error: null};
+    const tally = {inputs: 0, broken: 0, repaired: 0, alreadyBroken: 0, different: 0, undecided: 0, notices: false, reason: null, example: null, already: null, held: null, imprecise: false, error: null, inScope: 0, outside: null, aspects: []};
     const describe = (r, before, now) => ({inputs: __describeValues(r.values), before: __describeRun(before.result), after: __describeRun(now.result),
         ...(other ? {otherBefore: __describeRun(before.other), otherAfter: __describeRun(now.other)} : {})});
     try {
@@ -562,6 +665,14 @@ const __checkRule = (data, other, rule, extra, rounds) => {
             if (held && !holds) { tally.broken++; tally.example = tally.example || describe(r, before, now); }
             else if (!held && holds) tally.repaired++;
             else if (!held) { tally.alreadyBroken++; tally.already = tally.already || describe(r, before, now); }
+            if (differs) {
+                // Where the versions differ: is the rule about that case, and about what changed there?
+                if (!applies || evaluate(r, now, applies)) tally.inScope++;
+                else if (evaluate(r, before, demand) !== evaluate(r, now, demand)) tally.outside = tally.outside || describe(r, before, now);
+                const [a, b] = [before.result, now.result], values = o => JSON.stringify([...o.state].map(([k, v]) => [k, __plainValue(v, o.show)]));
+                for (const [name, changed] of [["threw", a.threw !== b.threw], ["returned", !a.threw && !b.threw && a.show(a.returned) !== b.show(b.returned)], ["calls", a.calls.join() !== b.calls.join()], ["state", values(a) !== values(b)]])
+                    if (changed && !tally.aspects.includes(name)) tally.aspects.push(name);
+            }
             if (holds && differs) tally.held = tally.held || describe(r, before, now);
             if (holds && !tally.notices && i < 20) tally.notices = notices(r, now);
         }

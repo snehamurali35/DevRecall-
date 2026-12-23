@@ -2,6 +2,8 @@ import type { AnalyzerOutput, MethodFacts } from "../models/Analysis.js";
 import type { GeneratedQuestion } from "../ai/QuestionGenerator.js";
 export declare const DISCOVERY_PATTERN = "AI_DISCOVERED_CONCERN";
 export declare function methodFingerprint(method: MethodFacts): string;
+/** Like methodFingerprint, but a new value of a constant or an annotation is a change worth asking about too. */
+export declare const discoveryFingerprint: (method: MethodFacts) => string;
 /** Resolves a linked method as it exists in a fresh project snapshot. */
 export interface InvestigationContext {
     method(file: string, symbol: string): MethodFacts | undefined;

@@ -46,7 +46,9 @@ export class QuestionPresenter {
             .map<IntentItem>(option => ({
                 intentKind: "answer",
                 label: option.label,
-                detail: `AI assessment (not verified): ${option.currentCodeImpact}` + (evidence ? ` | Evidence: ${evidence}` : ""),
+                // A question about a concrete case shows what will be remembered, and what the code does now as computed.
+                detail: option.requirement ? `Saves: ${option.requirement} | ${option.currentCodeImpact}`
+                    : `AI assessment (not verified): ${option.currentCodeImpact}` + (evidence ? ` | Evidence: ${evidence}` : ""),
                 option
             }));
 
@@ -125,7 +127,9 @@ export class QuestionPresenter {
 
         return {
             label: option.label,
-            reason: option.label,
+            reason: option.requirement ?? option.label,
+            ...(option.requirement ? { requirement: option.requirement } : {}),
+            ...(option.expected ? { expected: option.expected } : {}),
             consequence: option.consequence,
             currentCodeImpact: option.currentCodeImpact,
             intentConfirmed: true,

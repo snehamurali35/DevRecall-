@@ -170,6 +170,111 @@ const discount = java("DiscountPolicy", `    public double discountedPrice(doubl
         return price - price * percent / 100;
     }`);
 
+const library = java("LateFee", `    private static final int GRACE_DAYS = 3;
+
+    public int fee(int daysLate) {
+        if (daysLate <= GRACE_DAYS) {
+            return 0;
+        }
+        return (daysLate - GRACE_DAYS) * 25;
+    }`);
+const course = java("CourseBooking", `    private final Confirmations confirmations;
+
+    public void book(Course course, int people) {
+        if (course.getBooked() + people > course.getSeats()) {
+            throw new IllegalStateException("full");
+        }
+        course.setBooked(course.getBooked() + people);
+        confirmations.send(course);
+    }`);
+const comments = java("CommentEditor", `    private final History history;
+
+    public void edit(Comment comment, User user, String text) {
+        if (!user.getName().equals(comment.getAuthor()) && !user.isModerator()) {
+            throw new SecurityException("not yours");
+        }
+        history.store(comment.getText());
+        comment.setText(text);
+    }`);
+const points = { ...java("Wallet", `    private int points;
+
+    public int getPoints() {
+        return points;
+    }
+
+    public void setPoints(int points) {
+        this.points = points;
+    }`), ...java("PointsPayment", `    private static final int SERVICE_POINTS = 10;
+
+    public void pay(Wallet wallet, int price) {
+        wallet.setPoints(wallet.getPoints() - price);
+    }`), ...java("PointsRefund", `    private static final int SERVICE_POINTS = 10;
+
+    public void refund(Wallet wallet, int price) {
+        wallet.setPoints(wallet.getPoints() + price);
+    }`) };
+const tickets = { ...enumeration("TicketState", "NEW, TRIAGED, ASSIGNED, CLOSED"), ...java("TicketDesk", `    private final TicketStore ticketStore;
+
+    public void open(Ticket ticket) {
+        ticket.setState(TicketState.NEW);
+        ticketStore.save(ticket);
+    }`), ...java("TriageBoard", `    private final TicketStore ticketStore;
+    private final Board board;
+
+    public void refresh() {
+        for (Ticket ticket : ticketStore.unresolved()) {
+            if (ticket.getState() == TicketState.NEW) {
+                board.show(ticket);
+            }
+        }
+    }`) };
+const parking = java("ParkingPrice", `    private static final int MAXIMUM = 30;
+
+    public int price(int hours) {
+        return Math.min(hours * 3, MAXIMUM);
+    }`);
+const lending = { ...java("Book", `    private boolean lent;
+    private boolean reserved;
+
+    public boolean isLent() {
+        return lent;
+    }
+
+    public void setLent(boolean lent) {
+        this.lent = lent;
+    }
+
+    public void setReserved(boolean reserved) {
+        this.reserved = reserved;
+    }`), ...java("LoanDesk", `    private final Loans loans;
+
+    public void lend(Book book) {
+        book.setLent(true);
+        loans.save(book);
+    }`), ...java("ShelfList", `    private final Shelf shelf;
+    private final Screen screen;
+
+    public void show() {
+        for (Book book : shelf.books()) {
+            if (!book.isLent()) {
+                screen.add(book);
+            }
+        }
+    }`) };
+const fares = { ...java("DriverShare", `    public int driver(int fare) {
+        return fare - 5;
+    }`), ...java("PlatformShare", `    public int platform(int fare) {
+        return 5;
+    }`) };
+const closing = java("AccountClosing", `    private final Exporter exporter;
+    private final Accounts accounts;
+    private final Journal journal;
+
+    public void close(Account account) {
+        exporter.export(account);
+        accounts.delete(account);
+    }`);
+
 const PAGING = "Clients must be able to keep paging through all reports until none are left.";
 const LIMIT = "The page size a client asks for must be between the minimum and the maximum before the table is scanned.";
 const SHIP = "An order may only be shipped after it has been paid.";
@@ -314,41 +419,111 @@ export const CASES = [
     { id: "refund-both-updated", set: "tune", kind: "state change", expect: "no conflict", evidence: "another file", files: refunds, at: ["PaymentCanceller", "cancel"], requirement: REFUND,
         edits: [["PaymentCanceller", "PaymentState.CANCELLED", "PaymentState.VOIDED"], ["RefundJob", "PaymentState.CANCELLED", "PaymentState.VOIDED"]] },
 
-    { id: "commission-uncapped", set: "held-out", kind: "calculation", expect: "conflict", evidence: "changed method", files: commission, at: ["CommissionCalculator", "commission"],
+    { id: "commission-uncapped", set: "tune", kind: "calculation", expect: "conflict", evidence: "changed method", files: commission, at: ["CommissionCalculator", "commission"],
         requirement: "A commission is never higher than the maximum commission.",
         edits: [["CommissionCalculator", "return Math.min(sales * rate, MAX_COMMISSION);", "return sales * rate;"]] },
-    { id: "commission-if-instead", set: "held-out", kind: "refactor", expect: "no conflict", evidence: "changed method", files: commission, at: ["CommissionCalculator", "commission"],
+    { id: "commission-if-instead", set: "tune", kind: "refactor", expect: "no conflict", evidence: "changed method", files: commission, at: ["CommissionCalculator", "commission"],
         requirement: "A commission is never higher than the maximum commission.",
         edits: [["CommissionCalculator", "return Math.min(sales * rate, MAX_COMMISSION);", "double earned = rate * sales;\n        if (earned > MAX_COMMISSION) {\n            return MAX_COMMISSION;\n        }\n        return earned;"]] },
-    { id: "senior-exact-age", set: "held-out", kind: "eligibility", expect: "conflict", evidence: "changed method", files: membership, at: ["SeniorDiscount", "applies"],
+    { id: "senior-exact-age", set: "tune", kind: "eligibility", expect: "conflict", evidence: "changed method", files: membership, at: ["SeniorDiscount", "applies"],
         requirement: "Customers get the senior discount from the day they reach the minimum age.",
         edits: [["SeniorDiscount", ">= MINIMUM_AGE", "> MINIMUM_AGE"]] },
-    { id: "cancel-after-sending", set: "held-out", kind: "state change", expect: "conflict", evidence: "changed method", files: cancellation, at: ["ParcelService", "cancel"],
+    { id: "senior-age-inverted-form", set: "tune", kind: "refactor", expect: "no conflict", evidence: "changed method", files: membership, at: ["SeniorDiscount", "applies"],
+        requirement: "The senior discount starts at the minimum age.",
+        edits: [["SeniorDiscount", "return customer.getAge() >= MINIMUM_AGE;", "int age = customer.getAge();\n        return !(age < MINIMUM_AGE);"]] },
+    { id: "cancel-after-sending", set: "tune", kind: "state change", expect: "conflict", evidence: "changed method", files: cancellation, at: ["ParcelService", "cancel"],
         requirement: "A parcel that has been sent can no longer be cancelled.",
         edits: [["ParcelService", "ParcelStatus.SENT", "ParcelStatus.CANCELLED"]] },
-    { id: "approve-own-payment", set: "held-out", kind: "approval", expect: "conflict", evidence: "changed method", files: payments, at: ["PaymentRelease", "release"],
+    { id: "approve-own-payment", set: "tune", kind: "approval", expect: "conflict", evidence: "changed method", files: payments, at: ["PaymentRelease", "release"],
         requirement: "Nobody may approve a payment they requested themselves.",
         edits: [["PaymentRelease", "        if (approver.getId().equals(payment.getRequesterId())) {\n            throw new SecurityException(\"own payment\");\n        }\n", ""]] },
-    { id: "approve-check-inverted-form", set: "held-out", kind: "refactor", expect: "no conflict", evidence: "changed method", files: payments, at: ["PaymentRelease", "release"],
+    { id: "approve-check-inverted-form", set: "tune", kind: "refactor", expect: "no conflict", evidence: "changed method", files: payments, at: ["PaymentRelease", "release"],
         requirement: "Nobody may approve a payment they requested themselves.",
         edits: [["PaymentRelease", "        if (approver.getId().equals(payment.getRequesterId())) {\n            throw new SecurityException(\"own payment\");\n        }\n        bank.transfer(payment);",
             "        boolean ownPayment = approver.getId().equals(payment.getRequesterId());\n        if (!ownPayment) {\n            bank.transfer(payment);\n            return;\n        }\n        throw new SecurityException(\"own payment\");"]] },
-    { id: "charge-before-reserving", set: "held-out", kind: "order of steps", expect: "conflict", evidence: "changed method", files: checkout, at: ["CheckoutService", "checkout"],
+    { id: "charge-before-reserving", set: "tune", kind: "order of steps", expect: "conflict", evidence: "changed method", files: checkout, at: ["CheckoutService", "checkout"],
         requirement: "Stock is reserved before the customer is charged.",
         edits: [["CheckoutService", "        inventory.reserve(cart);\n        gateway.charge(cart);", "        gateway.charge(cart);\n        inventory.reserve(cart);"]] },
-    { id: "receipt-other-channel", set: "held-out", kind: "state change", expect: "conflict", evidence: "another file", files: receipts, at: ["PurchaseService", "complete"],
+    { id: "receipt-other-channel", set: "tune", kind: "state change", expect: "conflict", evidence: "another file", files: receipts, at: ["PurchaseService", "complete"],
         requirement: "Every completed purchase gets a receipt from the receipt sender.",
         edits: [["PurchaseService", "Channel.EMAIL", "Channel.POST"]] },
-    { id: "paging-start-ignored", set: "held-out", kind: "paging", expect: "conflict", evidence: "another file", files: paging, at: ["ReportQuery", "findReports"], requirement: PAGING,
+    { id: "paging-start-ignored", set: "tune", kind: "paging", expect: "conflict", evidence: "another file", files: paging, at: ["ReportQuery", "findReports"], requirement: PAGING,
         edits: [["ReportQuery", "client.scan(table, limit, startKey)", "client.scan(table, limit, null)"]] },
-    { id: "invalid-token-accepted", set: "held-out", kind: "paging", expect: "conflict", evidence: "changed method", files: paging, at: ["TokenCodec", "decode"],
+    { id: "invalid-token-accepted", set: "tune", kind: "paging", expect: "conflict", evidence: "changed method", files: paging, at: ["TokenCodec", "decode"],
         requirement: "An invalid page token is rejected; it must never silently restart at the first page.",
         edits: [["TokenCodec", "        if (key == null) {\n            throw new InvalidTokenException();\n        }\n        return key;\n    }\n\n    public String", "        return key;\n    }\n\n    public String"]] },
-    { id: "page-size-unchecked", set: "held-out", kind: "limit", expect: "conflict", evidence: "another file", files: paging, at: ["ReportHandler", "handle"], requirement: LIMIT,
+    { id: "page-size-unchecked", set: "tune", kind: "limit", expect: "conflict", evidence: "another file", files: paging, at: ["ReportHandler", "handle"], requirement: LIMIT,
         edits: [["ReportHandler", "        if (limit < MIN_LIMIT || limit > MAX_LIMIT) {\n            return Response.badRequest();\n        }\n", ""]] },
-    { id: "page-size-check-extracted", set: "held-out", kind: "refactor", expect: "no conflict", evidence: "changed method", files: paging, at: ["ReportHandler", "handle"], requirement: LIMIT,
+    { id: "page-size-check-extracted", set: "tune", kind: "refactor", expect: "no conflict", evidence: "changed method", files: paging, at: ["ReportHandler", "handle"], requirement: LIMIT,
         edits: [["ReportHandler", "if (limit < MIN_LIMIT || limit > MAX_LIMIT) {", "if (!allowed(limit)) {"],
             ["ReportHandler", "    public Response", "    private boolean allowed(int size) {\n        return size >= MIN_LIMIT && size <= MAX_LIMIT;\n    }\n\n    public Response"]] },
+
+    // Held out: written after the rules above were last adjusted, and never replayed while developing.
+    // Looks like a broken limit, but day three costs (3 - 3) * 25 = 0 either way.
+    { id: "late-fee-limit-same-price", set: "tune", kind: "refactor", expect: "no conflict", evidence: "changed method", files: library, at: ["LateFee", "fee"],
+        requirement: "Returning a book up to three days late costs nothing.",
+        edits: [["LateFee", "daysLate <= GRACE_DAYS", "daysLate < GRACE_DAYS"]] },
+    { id: "late-fee-third-day-charged", set: "held-out", kind: "eligibility", expect: "conflict", evidence: "changed method", files: library, at: ["LateFee", "fee"],
+        requirement: "Returning a book up to three days late costs nothing.",
+        edits: [["LateFee", "daysLate <= GRACE_DAYS", "daysLate < GRACE_DAYS"], ["LateFee", "(daysLate - GRACE_DAYS) * 25", "daysLate * 25"]] },
+    { id: "late-fee-inverted-form", set: "tune", kind: "refactor", expect: "no conflict", evidence: "changed method", files: library, at: ["LateFee", "fee"],
+        requirement: "Returning a book up to three days late costs nothing.",
+        edits: [["LateFee", "if (daysLate <= GRACE_DAYS) {\n            return 0;\n        }\n        return (daysLate - GRACE_DAYS) * 25;", "int charged = daysLate - GRACE_DAYS;\n        return charged > 0 ? charged * 25 : 0;"]] },
+    { id: "late-fee-price-raised", set: "held-out", kind: "calculation", expect: "no conflict", evidence: "changed method", files: library, at: ["LateFee", "fee"],
+        requirement: "Returning a book up to three days late costs nothing.",
+        edits: [["LateFee", "* 25", "* 40"]] },
+    { id: "booking-over-capacity", set: "held-out", kind: "limit", expect: "conflict", evidence: "changed method", files: course, at: ["CourseBooking", "book"],
+        requirement: "A course never has more participants than seats.",
+        edits: [["CourseBooking", "course.getBooked() + people > course.getSeats()", "course.getBooked() > course.getSeats()"]] },
+    { id: "booking-check-first-named", set: "tune", kind: "refactor", expect: "no conflict", evidence: "changed method", files: course, at: ["CourseBooking", "book"],
+        requirement: "A course never has more participants than seats.",
+        edits: [["CourseBooking", "if (course.getBooked() + people > course.getSeats()) {", "int free = course.getSeats() - course.getBooked();\n        if (people > free) {"]] },
+    { id: "comment-edited-by-others", set: "held-out", kind: "approval", expect: "conflict", evidence: "changed method", files: comments, at: ["CommentEditor", "edit"],
+        requirement: "Only the author of a comment, or a moderator, may change it.",
+        edits: [["CommentEditor", "if (!user.getName().equals(comment.getAuthor()) && !user.isModerator()) {", "if (!user.getName().equals(comment.getAuthor()) && user.isBlocked()) {"]] },
+    { id: "comment-guard-rewritten", set: "tune", kind: "refactor", expect: "no conflict", evidence: "changed method", files: comments, at: ["CommentEditor", "edit"],
+        requirement: "Only the author of a comment, or a moderator, may change it.",
+        edits: [["CommentEditor", "if (!user.getName().equals(comment.getAuthor()) && !user.isModerator()) {", "boolean author = user.getName().equals(comment.getAuthor());\n        if (!(author || user.isModerator())) {"]] },
+    { id: "comment-history-dropped", set: "tune", kind: "order of steps", expect: "conflict", evidence: "changed method", files: comments, at: ["CommentEditor", "edit"],
+        requirement: "The old text of a comment is kept in the history before it is replaced.",
+        edits: [["CommentEditor", "        history.store(comment.getText());\n        comment.setText(text);", "        comment.setText(text);\n        history.store(comment.getText());"]] },
+    { id: "points-spent-not-returned", set: "tune", kind: "calculation", expect: "conflict", evidence: "another file", files: points, at: ["PointsPayment", "pay"],
+        requirement: "Cancelling a purchase paid with points gives the customer back all points spent on it.",
+        edits: [["PointsPayment", "wallet.getPoints() - price", "wallet.getPoints() - price - SERVICE_POINTS"]] },
+    { id: "points-both-updated", set: "tune", kind: "calculation", expect: "no conflict", evidence: "another file", files: points, at: ["PointsPayment", "pay"],
+        requirement: "Cancelling a purchase paid with points gives the customer back all points spent on it.",
+        edits: [["PointsPayment", "wallet.getPoints() - price", "wallet.getPoints() - price - SERVICE_POINTS"], ["PointsRefund", "wallet.getPoints() + price", "wallet.getPoints() + price + SERVICE_POINTS"]] },
+    { id: "ticket-skips-triage", set: "held-out", kind: "state change", expect: "conflict", evidence: "another file", files: tickets, at: ["TicketDesk", "open"],
+        requirement: "Every new ticket is seen by the triage team before anyone works on it.",
+        edits: [["TicketDesk", "TicketState.NEW", "TicketState.ASSIGNED"]] },
+    { id: "parking-fee-on-top", set: "held-out", kind: "limit", expect: "conflict", evidence: "changed method", files: parking, at: ["ParkingPrice", "price"],
+        requirement: "Parking never costs more than 30 euros.",
+        edits: [["ParkingPrice", "return Math.min(hours * 3, MAXIMUM);", "return Math.min(hours * 3, MAXIMUM) + 2;"]] },
+    { id: "parking-hour-dearer", set: "held-out", kind: "limit", expect: "no conflict", evidence: "changed method", files: parking, at: ["ParkingPrice", "price"],
+        requirement: "Parking never costs more than 30 euros.",
+        edits: [["ParkingPrice", "hours * 3", "hours * 4"]] },
+    { id: "lent-book-on-shelf", set: "tune", kind: "state change", expect: "conflict", evidence: "another file", files: lending, at: ["LoanDesk", "lend"],
+        requirement: "A book that was lent out is no longer shown in the shelf list.",
+        edits: [["LoanDesk", "book.setLent(true)", "book.setReserved(true)"]] },
+    { id: "fare-driver-cut", set: "held-out", kind: "calculation", expect: "conflict", evidence: "another file", files: fares, at: ["DriverShare", "driver"],
+        requirement: "What the driver and the platform get adds up to the fare.",
+        edits: [["DriverShare", "fare - 5", "fare - 7"]] },
+    { id: "fare-both-updated", set: "held-out", kind: "calculation", expect: "no conflict", evidence: "another file", files: fares, at: ["DriverShare", "driver"],
+        requirement: "What the driver and the platform get adds up to the fare.",
+        edits: [["DriverShare", "fare - 5", "fare - 7"], ["PlatformShare", "return 5", "return 7"]] },
+    { id: "account-closing-logged", set: "tune", kind: "order of steps", expect: "no conflict", evidence: "changed method", files: closing, at: ["AccountClosing", "close"],
+        requirement: "An account is only deleted after its data was exported.",
+        edits: [["AccountClosing", "        accounts.delete(account);", "        journal.write(account);\n        accounts.delete(account);"]] },
+    { id: "parking-cap-rewritten", set: "held-out", kind: "refactor", expect: "no conflict", evidence: "changed method", files: parking, at: ["ParkingPrice", "price"],
+        requirement: "Parking never costs more than 30 euros.",
+        edits: [["ParkingPrice", "return Math.min(hours * 3, MAXIMUM);", "int price = hours * 3;\n        return price > MAXIMUM ? MAXIMUM : price;"]] },
+    { id: "account-deleted-first", set: "held-out", kind: "order of steps", expect: "conflict", evidence: "changed method", files: closing, at: ["AccountClosing", "close"],
+        requirement: "An account is only deleted after its data was exported.",
+        edits: [["AccountClosing", "        exporter.export(account);\n        accounts.delete(account);", "        accounts.delete(account);\n        exporter.export(account);"]] },
+    { id: "booking-counted", set: "held-out", kind: "limit", expect: "no conflict", evidence: "changed method", files: course, at: ["CourseBooking", "book"],
+        requirement: "A course never has more participants than seats.",
+        edits: [["CourseBooking", "    private final Confirmations confirmations;", "    private final Confirmations confirmations;\n    private final Statistics statistics;"],
+            ["CourseBooking", "        confirmations.send(course);", "        confirmations.send(course);\n        statistics.count(people);"]] },
 
     { id: "maximum-discount-raised", set: "changed-value", kind: "limit", expect: "conflict", evidence: "changed method", files: discount, at: ["DiscountPolicy", "discountedPrice"],
         requirement: "A discount is never more than 20 percent.", edits: [["DiscountPolicy", "percent > 20", "percent > 30"]] },

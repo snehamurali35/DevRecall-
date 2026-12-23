@@ -2,10 +2,14 @@ import * as vscode from "vscode";
 
 import type {
     AnalyzerOutput,
-    GeneratedQuestion
+    GeneratedQuestion,
+    SourceFacts
 } from "core" with { "resolution-mode": "import" };
 import * as path from "node:path";
 import { SemanticVerificationService } from "./SemanticVerificationService";
+/** The first save of a large file would otherwise keep the local model busy for a long time. The rest follows on later saves. */
+const MAX_METHODS_PER_SAVE = 4;
+
 export class AutomaticQuestionService {
 
     private readonly lastEvidence =
@@ -13,6 +17,9 @@ export class AutomaticQuestionService {
 
     private readonly pendingQuestions =
         new Map<string, GeneratedQuestion[]>();
+
+    /** Per file: the version discovery last asked about, and the methods it finished, by fingerprint. */
+    private readonly discovered = new Map<string, { before?: SourceFacts; asked: Map<string, string> }>();
 
     constructor(
         private readonly knowledgePath: string,
@@ -60,6 +67,11 @@ export class AutomaticQuestionService {
             return;
         }
 
+        // Reviewing remembered intent puts the saved version into the index, so keep the earlier one first.
+        const discovery = this.discovered.get(sourceFile) ??
+            { before: this.semanticVerification.cachedIndex(projectRoot)?.source(sourceFile), asked: new Map<string, string>() };
+        this.discovered.set(sourceFile, discovery);
+
         // Run remembered intent review first even when there are zero new detections.
         // Keep it on the same serial local-AI queue, separate from deterministic verification.
         try {
@@ -76,6 +88,8 @@ export class AutomaticQuestionService {
             AIProviderFactory,
             ReviewService,
             discoveryEligible,
+            isQuestionCurrent,
+            discoveryFingerprint,
             reviewSignature
         } = await import("core");
         const enabled = vscode.workspace.isTrusted &&
@@ -94,7 +108,16 @@ export class AutomaticQuestionService {
             return;
         }
 
-        // Discard questions generated for the old implementation.
+        const agentic = enabled && vscode.workspace.getConfiguration("devrecall", vscode.Uri.file(sourceFile))
+            .get<boolean>("experimentalAgenticDiscovery", false);
+
+        const fingerprints = new Map((result.analysis.sourceFacts?.methods ?? []).map(method => [method.symbol, discoveryFingerprint(method)]));
+
+        // Discard questions generated for the old implementation. Methods that did not change are not asked about
+        // again, so their unanswered questions stay.
+        const unanswered = agentic ? (this.pendingQuestions.get(sourceFile) ?? [])
+            .filter(question => question.discoveryOrigin === "ai-discovered" && isQuestionCurrent(question, result) &&
+                discovery.asked.get(question.detection.symbol) === fingerprints.get(question.detection.symbol)) : [];
         this.pendingQuestions.delete(sourceFile);
 
         const loader =
@@ -103,8 +126,6 @@ export class AutomaticQuestionService {
         const provider =
             AIProviderFactory.create();
 
-        const agentic = enabled && vscode.workspace.getConfiguration("devrecall", vscode.Uri.file(sourceFile))
-            .get<boolean>("experimentalAgenticDiscovery", false);
         const index = agentic ? await this.semanticVerification.projectIndex(projectRoot) : undefined;
 
         const generator =
@@ -114,34 +135,47 @@ export class AutomaticQuestionService {
                     index,
                     maxSteps: 3,
                     isFresh: file => this.semanticVerification.ensureCurrent(projectRoot, index, file),
-                    onStep: step => console.log("DevRecall agent step:", JSON.stringify(step))
+                    onStep: step => console.log("DevRecall agent step:", JSON.stringify(step)),
+                    probe: {
+                        ...await this.semanticVerification.discoveryProbe(projectRoot, index),
+                        before: discovery.before,
+                        maxMethods: MAX_METHODS_PER_SAVE,
+                        only: new Set([...fingerprints].filter(([symbol, print]) => discovery.asked.get(symbol) !== print).map(([symbol]) => symbol)),
+                        superseded: () => this.queued.has(sourceFile),
+                        onAsked: symbol => { discovery.asked.set(symbol, fingerprints.get(symbol)!); }
+                    }
                 } : undefined);
 
-        const questions = await generator.generate(
+        const generated = await generator.generate(
             result,
             projectRoot
         );
+        const questions = [...generated, ...unanswered];
 
         // A newer saved snapshot was received while the model was working.
         // Let the queued job handle it instead of presenting stale questions.
-        if (this.queued.has(sourceFile)) {return;}
-
-        this.lastEvidence.set(sourceFile, signature);
-
-        if (questions.length === 0) {
+        if (this.queued.has(sourceFile)) {
+            // That job skips the methods already handled here, so keep what was found for them.
+            if (agentic) {this.pendingQuestions.set(sourceFile, questions);}
             return;
         }
 
-        this.pendingQuestions.set(sourceFile, questions);
+        this.lastEvidence.set(sourceFile, signature);
+        if (result.analysis.sourceFacts) {discovery.before = result.analysis.sourceFacts;}
+
+        if (questions.length > 0) {this.pendingQuestions.set(sourceFile, questions);}
+        if (generated.length === 0) {
+            return;
+        }
 
         console.log(
             "DevRecall automatically generated questions:",
-            JSON.stringify(questions, null, 2)
+            JSON.stringify(generated, null, 2)
         );
 
         void Promise.resolve(
             vscode.window.showInformationMessage(
-                `DevRecall found ${questions.length} new engineering question(s).`,
+                `DevRecall found ${generated.length} new engineering question(s).`,
                 "Review Questions"
             )
         ).then(async action => {

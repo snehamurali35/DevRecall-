@@ -4,6 +4,10 @@ Optional investigation step before open-ended discovery. Off by default.
 Enable **DevRecall: Experimental Agentic Discovery** (requires Experimental Discovery,
 `AI_PROVIDER=ollama`, and a trusted workspace).
 
+In the editor each method is now probed before a question about it is written. See
+[specific-questions.md](specific-questions.md). The model-selected lookups below run only when
+`AgenticOptions.probe` is not set.
+
 ## What it does
 
 1. Takes the uniquely identified method anchors discovery already uses (M1..Mn, batched).

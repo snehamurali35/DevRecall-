@@ -183,6 +183,31 @@ does, never saw a difference between the versions, uses a name that does not exi
 `other`, repeats the new calculation, or looks only at the changed method while another class uses the written value. Bare names
 such as `quantity` and `item.getPackSize()` are read as `values["..."]`.
 
+"The total is 50 and the fee is 0" is read as "if the total is 50, the fee is 0". A rule with several conditions is also tried
+without each one the requirement does not mention: when the recorded version obeyed the wider rule and the current one does not, the wider rule is reported,
+because the extra condition would have hidden the change.
+
+Constants (`MINIMUM_AGE`), `result.threw instanceof SomeException` and call names without arguments (`"bank.transfer"`) are
+understood. A constant the change moved has its recorded value. Texts that are only compared with each other ("is it the same
+person?") get values, so a rule can name both. When `then` is set and the rule speaks of `result.calls`, it is also tried with
+the calls of that other method.
+
+A rule that holds can still be beside the point, so it is refused when what it demands changed in a case its condition leaves out,
+when it looks at none of the results that changed, or when it accepts a value only the new code uses.
+
+When both versions behave the same on every example input, no rule is asked for. If every condition was also true and false,
+every compared number was below, at and above its limit, and the code has no loop or other construct that one example cannot
+cover, the review ends there as "no conflict", whatever the first review said. Otherwise a review that insists on a conflict is
+asked for an input that differs, and then shown as "not confirmed".
+
+When the current version still makes every recorded call in the same order and only adds others the requirement does not speak
+of, a reported conflict is asked which words forbid the added call. It stands if the review insists. One exception: when the review
+says a recorded call was removed, that is known to be wrong. It ends as "no conflict" if the tested rule holds, otherwise as
+"not confirmed".
+
+A check that failed is corrected in a second, much shorter prompt: the requirement, a case where the versions differ, the failed
+code and the reason. The model first says the requirement in words, "When ..., the method must ...", and then writes it.
+
 - `(rule broken)`: a review that still sees no conflict is asked once more, and then shown as open, never as "no conflict".
 - `(rule holds)`: a review that still sees a conflict is asked once more, and then shown as "not confirmed".
 
@@ -238,6 +263,9 @@ decision in `decisions.json` and sent to the local Ollama. They are left out of 
 verdicts. `-- --quick` runs five, `-- --case <id>` one, `-- --set tune|held-out|changed-value|needs-code` a group, `-- --write-code` makes the model write
 code every time, `-- --repeat 3` shows how stable the answers are, `-- --list` lists the cases. Details, including the generated
 code, are saved in `core/eval/results/`.
+
+`-- --check` needs no model. It shows that each change reaches a review, and points out a case that expects a conflict although
+both versions behave the same.
 
 `-- --compare` runs the cases twice, once without generated functions, and lists which verdicts were right only with or only
 without them. It uses the `needs-code` cases unless told otherwise. Those come in pairs, broken and harmless, where the change

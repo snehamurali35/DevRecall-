@@ -2,9 +2,11 @@ import path from "node:path";
 import type { AIProvider } from "../../ai/AIProvider.js";
 import type { GeneratedQuestion } from "../../ai/QuestionGenerator.js";
 import type { SupportedCheck } from "../../memory/MonitoringCondition.js";
-import type { AnalyzerOutput } from "../../models/Analysis.js";
+import type { AnalyzerOutput, MethodFacts } from "../../models/Analysis.js";
+import { discoveryFingerprint } from "../DiscoveryEvidence.js";
 import type { DependencyIndex } from "../../dependencies/DependencyIndex.js";
 import { DiscoveryService, undecidedAnchors, DISCOVERY_BATCH_SIZE, MAX_BATCH_QUESTIONS, type DiscoveryAugment } from "../DiscoveryService.js";
+import { MethodProbe, isAccessor, type ProbeOptions } from "../MethodProbe.js";
 import { AGENT_TOOLS, AgentWorkspace, type AgentTool, type Lookup } from "./AgentWorkspace.js";
 
 export interface AgentStep {
@@ -24,10 +26,16 @@ export interface AgenticOptions {
     isFresh?: (file: string) => Promise<boolean>;
     /** Visible trace of what the agent looked at, for logging and review. */
     onStep?: (step: AgentStep) => void;
+    /**
+     * Look into every method on its own, by running it and with functions the model writes, and ask only about
+     * concrete cases. Replaces the model-selected lookups.
+     */
+    probe?: ProbeOptions;
 }
 
 const DEFAULT_MAX_STEPS = 3;
 const MAX_INVALID = 2;
+const MAX_QUESTIONS_PER_METHOD = 2;
 
 function stepSchema(anchorIds: string[], symbols: string[], queries: string[]) {
     return {
@@ -59,6 +67,8 @@ export class AgenticDiscoveryService {
         if (!source || limit <= 0) return [];
         const relative = path.relative(root, source.filePath);
         if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) return [];
+
+        if (this.options.probe) return this.probeMethods(this.options.probe, output, root, relative.split(path.sep).join("/"), registeredChecks, catalogQuestions, limit);
 
         const anchors = undecidedAnchors(output,root);
         const results: GeneratedQuestion[] = [];
@@ -93,6 +103,38 @@ export class AgenticDiscoveryService {
                 console.warn("DevRecall: discovery batch failed; continuing",String(error));
             }
         }
+        return results;
+    }
+
+    /** One method at a time: a small model asks about details only when it does not have to divide its attention. */
+    private async probeMethods(options: ProbeOptions, output: AnalyzerOutput, root: string, file: string, registeredChecks: SupportedCheck[],
+                               catalogQuestions: GeneratedQuestion[], limit: number): Promise<GeneratedQuestion[]> {
+        const base = new DiscoveryService(this.provider), probe = new MethodProbe(this.provider, this.options.index, options), results: GeneratedQuestion[] = [];
+        this.options.index.update({ ...output.analysis.sourceFacts!, contentFingerprint: output.analyzedContentFingerprint ?? output.analysis.sourceFacts!.contentFingerprint });
+        const old = new Map(options.before?.methods.map(method => [method.symbol, discoveryFingerprint(method)]));
+        const changed = (anchor: { method: MethodFacts }) => old.size > 0 && old.get(anchor.method.symbol) !== discoveryFingerprint(anchor.method);
+        const anchors = undecidedAnchors(output, root).filter(anchor => !isAccessor(anchor) && (!options.only || options.only.has(anchor.method.symbol)))
+            .sort((a, b) => Number(changed(b)) - Number(changed(a))).slice(0, options.maxMethods);
+        let failure: unknown, failed = 0;
+        for (const anchor of anchors) {
+            if (results.length >= limit || options.superseded?.()) break;
+            try {
+                const workspace = new AgentWorkspace(this.options.index, output.memory.decisions, [{ id: anchor.id, file, symbol: anchor.method.symbol }], this.options.isFresh);
+                await workspace.seedData(); await workspace.seedCallers(); await workspace.seedEmptyReferences();
+                const facts = workspace.extraFacts()[anchor.id] ?? [], sources = workspace.extraSources()[anchor.id] ?? [];
+                const { findings, ...probed } = await probe.probe(anchor, output, root, file, facts);
+                if (options.superseded?.()) break;
+                results.push(...await base.generate(output, root, registeredChecks, catalogQuestions, Math.min(MAX_QUESTIONS_PER_METHOD, limit - results.length), {
+                    facts: { [anchor.id]: [...facts, ...findings.map(finding => finding.text)] }, sources: { [anchor.id]: [...sources, ...findings.map(finding => finding.source)] },
+                    probed: { [anchor.id]: probed } }, [anchor.id]));
+                options.onAsked?.(anchor.method.symbol);
+            } catch (error) {
+                failure = error; failed++;
+                console.warn("DevRecall: discovery of " + anchor.method.symbol + " failed; continuing", String(error));
+            }
+        }
+        // Without this a stopped Ollama would look like "nothing to ask".
+        if (failed && failed === anchors.length) throw failure;
         return results;
     }
 

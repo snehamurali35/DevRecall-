@@ -23,8 +23,12 @@ if (options.list) {
 console.log(`Parsing ${cases.length} case${cases.length === 1 ? "" : "s"}...`);
 const prepared = await prepare(cases);
 if (options.check) {
-    // No model: only shows that each change reaches a review.
-    for (const entry of prepared) console.log(`${entry.item.id.padEnd(30)}${plan(entry).jobs.length} review(s)`);
+    // No model: each change must reach a review, and a "conflict" whose versions behave the same has a wrong expected answer.
+    const { FollowUpInvestigator } = await import("../dist/semantic/FollowUpInvestigation.js");
+    for (const entry of prepared) {
+        const { jobs, index } = plan(entry), same = jobs.length > 0 && (await new FollowUpInvestigator({}, { index }).compare(jobs[0])).equivalent;
+        console.log(`${entry.item.id.padEnd(30)}${jobs.length} review(s)${same && entry.item.expect === "conflict" ? "   WRONG EXPECTATION: both versions behave the same" : ""}`);
+    }
     process.exit();
 }
 

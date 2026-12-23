@@ -16,6 +16,8 @@ export function methodFingerprint(method) {
         facts.dataAccesses = facts.dataAccesses.map(({ contextWithValues: _context, ...access }) => access);
     return "sha256:" + createHash("sha256").update(JSON.stringify(facts)).digest("hex");
 }
+/** Like methodFingerprint, but a new value of a constant or an annotation is a change worth asking about too. */
+export const discoveryFingerprint = (method) => methodFingerprint(method) + JSON.stringify([method.constants ?? [], method.annotationValues ?? []]);
 /**
  * Without `context` only the anchor method is compared (legacy behavior, fine for display).
  * With `context`, every investigated method and remembered decision that supplied evidence
@@ -76,7 +78,7 @@ export function reviewSignature(output, enabled, root, file) {
     return JSON.stringify({
         enabled,
         detections: output.analysis.detections.map(d => [d.symbol, d.patternId, d.evidence]),
-        methodFingerprints: enabled ? output.analysis.sourceFacts?.methods.map(methodFingerprint) : undefined,
+        methodFingerprints: enabled ? output.analysis.sourceFacts?.methods.map(discoveryFingerprint) : undefined,
         // A newly confirmed or dismissed concern changes the review context.
         memory: output.memory.decisions.filter(d => path.resolve(root, d.source.file) === path.resolve(root, file)).map(d => [d.id, d.status, d.considerationId, d.source.fingerprint])
     });

@@ -74,6 +74,12 @@ export class DependencyIndex {
         if (file) this.sources.set(file,source);
     }
 
+    /** The file as it was last indexed. */
+    source(file: string): SourceFacts | undefined {
+        const relative = this.relative(file);
+        return relative ? this.sources.get(relative) : undefined;
+    }
+
     update(source: SourceFacts): void {
         this.add(source);
         this.rebuildMethods();

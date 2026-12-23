@@ -43,6 +43,12 @@ export class DecisionBuilder {
                 }
             }
         }
+        // Kept as evidence, not in the requirement: the exact result also depends on parts of the method this decision is not about.
+        const example = detection.evidence?.example;
+        if (typeof example?.inputs === "string" && typeof example.result === "string") {
+            evidence.push(`Evidence: Example when decided: with ${example.inputs} the method ${example.result}` +
+                (selected.intentConfirmed && selected.expected ? `; agreed outcome: ${selected.expected}` : ""));
+        }
         const discovered = result.discoveryOrigin === "ai-discovered";
         const fingerprint = discovered && typeof detection.evidence?.methodFingerprint === "string"
             ? detection.evidence.methodFingerprint
@@ -62,7 +68,7 @@ export class DecisionBuilder {
             title: question.question,
             reason: selected.reason,
             requirement: selected.intentConfirmed
-                ? `${question.question} — ${selected.reason}`
+                ? selected.requirement ?? `${question.question} — ${selected.reason}`
                 : null,
             // Describe only the monitoring assumption explicitly confirmed by the user.
             assumption: selected.condition ? describeCondition(selected.condition) : null,

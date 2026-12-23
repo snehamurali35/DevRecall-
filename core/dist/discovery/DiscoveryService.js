@@ -3,6 +3,7 @@ import { conditionProblem } from "../memory/MonitoringCondition.js";
 import { businessFacts, dataKeyFromFact } from "../semantic/BusinessFacts.js";
 import { controlContextFacts } from "../semantic/ControlContext.js";
 import { DISCOVERY_PATTERN, isQuestionReviewed, methodFingerprint, summarizeDiscoveryFeedback } from "./DiscoveryEvidence.js";
+import { caseImpact, specificPrompt, specificSchema, unspecific } from "./SpecificQuestions.js";
 export const DISCOVERY_BATCH_SIZE = 3;
 export const MAX_BATCH_QUESTIONS = 5;
 const MAX_FACTS = 28;
@@ -89,10 +90,15 @@ export function buildAnchors(methods) {
         return { id, method, facts };
     });
 }
-function option(value, checks) {
-    const raw = object(value);
-    if (!raw)
+function option(value, checks, specific = false, example) {
+    const given = object(value);
+    if (!given)
         return undefined;
+    const requirement = specific ? string(given.requirement, 400) : undefined, expected = specific && example ? string(given.expected, 200) : undefined;
+    if (specific && !requirement)
+        return undefined;
+    // What the current code does in the case is known, so it is stated instead of estimated by the model.
+    const raw = specific ? { ...given, reason: requirement, currentCodeImpact: caseImpact(example, expected) } : given;
     const label = string(raw.label), reason = string(raw.reason), consequence = string(raw.consequence), currentCodeImpact = string(raw.currentCodeImpact);
     if (!label || !reason || !consequence || !currentCodeImpact)
         return undefined;
@@ -111,7 +117,7 @@ function option(value, checks) {
         if (!conditionProblem(candidate, checks))
             proposedCondition = candidate;
     }
-    return { label, reason, consequence, currentCodeImpact, proposedCondition };
+    return { label, reason, consequence, currentCodeImpact, proposedCondition, ...(requirement ? { requirement } : {}), ...(expected ? { expected } : {}) };
 }
 /** Method anchors that have no accepted, dismissed or unresolved decision for their current snapshot. */
 export function undecidedAnchors(output, _root) {
@@ -138,7 +144,7 @@ function citedProvenance(anchor, ids, augment) {
     }
     // Close the path: a method reached through an intermediate is only as trustworthy as that link,
     // so the intermediate is recorded too, even when the question did not cite it.
-    const all = augment?.sources?.[anchor.id] ?? [];
+    const all = (augment?.sources?.[anchor.id] ?? []).filter(source => source !== undefined);
     for (let round = 0; round < 8; round++) {
         let grew = false;
         for (const source of [...grouped.values()]) {
@@ -161,9 +167,9 @@ function citedProvenance(anchor, ids, augment) {
 function referencesAreCited(anchor, evidenceIds, text, augment) {
     const sources = augment?.sources?.[anchor.id] ?? [];
     const cited = new Set(evidenceIds);
-    const hasCitation = (source) => sources.some((other, i) => other.file === source.file && other.symbol === source.symbol && cited.has(anchor.id + ".T" + (i + 1)));
+    const hasCitation = (source) => sources.some((other, i) => other?.file === source.file && other.symbol === source.symbol && cited.has(anchor.id + ".T" + (i + 1)));
     for (const source of sources) {
-        if (source.kind !== "method")
+        if (source?.kind !== "method")
             continue;
         const [owner, signature] = source.symbol.split("#");
         if (!signature)
@@ -173,7 +179,7 @@ function referencesAreCited(anchor, evidenceIds, text, augment) {
         if (new RegExp("(^|[^\\w$])" + escaped + "(?=$|[^\\w$])").test(text) && !hasCitation(source)) {
             // If the same short name maps to several observed methods, a citation to
             // any of them is sufficient for this narrow check; no dispatch inference.
-            if (!sources.some(other => other.kind === "method" &&
+            if (!sources.some(other => other?.kind === "method" &&
                 other.symbol.split("#")[0].split(".").pop() + "#" + other.symbol.split("#")[1]?.split("(")[0] === short &&
                 hasCitation(other)))
                 return false;
@@ -227,6 +233,11 @@ export class DiscoveryService {
         }
         if (!anchors.length)
             return [];
+        const probed = anchors.length === 1 ? augment?.probed?.[anchors[0].id] : undefined;
+        if (probed) {
+            const [{ id, facts }] = anchors;
+            facts.push(...probed.constants.map((text, i) => ({ id: `${id}.K${i + 1}`, text })), ...probed.changes.map((text, i) => ({ id: `${id}.D${i + 1}`, text: "Changed: " + text.slice(0, 400) })), ...probed.cases.map((item, i) => ({ id: `${id}.C${i + 1}`, text: `Case: with ${item.inputs}: ${item.result} (${item.note})` })));
+        }
         const symbols = new Set(anchors.map(a => a.method.symbol));
         const prior = output.memory.decisions.filter(d => symbols.has(d.source.symbol) &&
             path.resolve(root, d.source.file) === path.resolve(source.filePath))
@@ -329,7 +340,17 @@ ${JSON.stringify(input)}`;
             console.warn("DevRecall: discovery prompt is " + prompt.length +
                 " characters; a local model with a small context window may truncate it.");
         }
-        const raw = object(await this.provider.generate(prompt, DISCOVERY_SCHEMA));
+        if (!probed)
+            return this.ask(prompt, DISCOVERY_SCHEMA, anchors, output, root, checks, catalogQuestions, limit, augment, () => { });
+        // A small model corrects a vague question when told what is missing; it seldom avoids one unprompted.
+        const problems = [];
+        const request = (corrections) => this.ask(specificPrompt(input, probed, limit, corrections), specificSchema(anchors[0].id, probed, checks.length > 0, limit), anchors, output, root, checks, catalogQuestions, limit, augment, problem => problems.push(problem));
+        const first = await request([]);
+        return first.length || !problems.length ? first : request([...problems]);
+    }
+    async ask(prompt, schema, anchors, output, root, checks, catalogQuestions, limit, augment, onProblem) {
+        const source = output.analysis.sourceFacts;
+        const raw = object(await this.provider.generate(prompt, schema));
         console.log("Raw discovery response:", JSON.stringify(raw, null, 2));
         if (!Array.isArray(raw?.questions))
             throw new Error("Invalid discovery response: questions array required.");
@@ -365,6 +386,11 @@ ${JSON.stringify(input)}`;
                 reject("impact is " + String(q.impact), tag);
                 continue;
             }
+            const probed = augment?.probed?.[anchor.id];
+            const example = probed?.cases[Number(new RegExp("^" + anchor.id + "\\.C(\\d+)$").exec(String(q.case))?.[1]) - 1];
+            // The case a question is about is evidence for it, whether or not the model listed it.
+            if (example && Array.isArray(q.evidenceIds) && !q.evidenceIds.includes(q.case))
+                q.evidenceIds = [q.case, ...q.evidenceIds].slice(0, 4);
             if (!Array.isArray(q.evidenceIds) || q.evidenceIds.length < 1 || q.evidenceIds.length > 4) {
                 reject("evidenceIds must hold 1 to 4 ids", tag);
                 continue;
@@ -379,7 +405,7 @@ ${JSON.stringify(input)}`;
             // same-name reference candidate (no matching declared type) cannot carry a question by itself.
             const behavioral = evidence.filter(fact => fact.origin?.referenceMatch !== "same-name-candidate")
                 .map(fact => fact.text);
-            if (!behavioral.some(fact => /^(Call:|Explicit annotation:|Statement kind:|Data access:|Business:|Related (?:callee|caller|method|reference|data) \S+: (?:Data access:|Business:|Call context:|Lexical call \d+:|Explicit annotation:))/.test(fact))) {
+            if (!behavioral.some(fact => /^(Call:|Case:|Changed:|Generated analysis|Explicit annotation:|Statement kind:|Data access:|Business:|Related (?:callee|caller|method|reference|data) \S+: (?:Data access:|Business:|Call context:|Lexical call \d+:|Explicit annotation:))/.test(fact))) {
                 reject("no behavioral evidence (a return type, modifier or same-name candidate alone is not enough)", tag);
                 continue;
             }
@@ -387,7 +413,7 @@ ${JSON.stringify(input)}`;
                 reject("needs two or three options", tag);
                 continue;
             }
-            const options = q.options.map(value => option(value, checks));
+            const options = q.options.map(value => option(value, checks, probed !== undefined, example));
             if (options.some(a => !a)) {
                 reject("an option is malformed", tag);
                 continue;
@@ -396,6 +422,12 @@ ${JSON.stringify(input)}`;
             if (new Set(validOptions.map(a => a.label.toLowerCase())).size !== validOptions.length ||
                 validOptions.some(a => /^(not sure|not relevant)$/i.test(a.label))) {
                 reject("options are duplicated or non-committal", tag);
+                continue;
+            }
+            const vague = probed && unspecific(question, validOptions, anchor.facts.map(f => f.text), evidence.map(f => f.text), anchor.method);
+            if (vague) {
+                reject(vague, tag);
+                onProblem(`"${question.slice(0, 160)}": ${vague}`);
                 continue;
             }
             // Deterministic guard against exact known consideration IDs and repeated question text.
@@ -422,6 +454,7 @@ ${JSON.stringify(input)}`;
                         citedFacts: citationIds.map(id => anchor.facts.find(f => f.id === id)),
                         dataKeys: [...new Set(evidence.map(f => dataKeyFromFact(f.text)).filter((k) => !!k))],
                         impact: q.impact, confidence: q.confidence,
+                        ...(example ? { example: { inputs: example.inputs, result: example.result } } : {}),
                         ...(investigated.length ? { investigated } : {}) } },
                 question: { category, considerationId: "discovery:" + key, question, explanation,
                     options: validOptions }

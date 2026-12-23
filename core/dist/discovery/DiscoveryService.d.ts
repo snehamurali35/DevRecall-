@@ -3,6 +3,7 @@ import type { GeneratedQuestion } from "../ai/QuestionGenerator.js";
 import type { AnalyzerOutput, MethodFacts } from "../models/Analysis.js";
 import type { SupportedCheck } from "../memory/MonitoringCondition.js";
 import type { InvestigatedSource } from "./Provenance.js";
+import type { MethodCase } from "./MethodCases.js";
 type Fact = {
     id: string;
     text: string;
@@ -142,15 +143,26 @@ export declare const DISCOVERY_SCHEMA: {
 export declare function buildAnchors(methods: MethodFacts[]): Anchor[];
 /** Method anchors that have no accepted, dismissed or unresolved decision for their current snapshot. */
 export declare function undecidedAnchors(output: AnalyzerOutput, _root: string): Anchor[];
+export interface ProbedMethod {
+    /** Computed behavior on concrete inputs, citable as M1.C1, M1.C2, ... */
+    cases: MethodCase[];
+    /** Constants the method uses, with their values, citable as M1.K1, ... */
+    constants: string[];
+    /** What changed since the method was last asked about, citable as M1.D1, ... */
+    changes: string[];
+}
 export interface DiscoveryAugment {
     facts?: Record<string, string[]>;
-    /** Provenance aligned index-for-index with `facts`. */
-    sources?: Record<string, InvestigatedSource[]>;
+    /** Provenance aligned index-for-index with `facts`; undefined for a finding about no other method. */
+    sources?: Record<string, (InvestigatedSource | undefined)[]>;
+    /** Set when the method was probed: questions must then be about concrete cases, values and names. */
+    probed?: Record<string, ProbedMethod>;
 }
 export declare class DiscoveryService {
     private readonly provider;
     constructor(provider: AIProvider);
     generate(output: AnalyzerOutput, root: string, registeredChecks: SupportedCheck[], catalogQuestions: GeneratedQuestion[], limit: number, augment?: DiscoveryAugment, anchorIds?: string[]): Promise<GeneratedQuestion[]>;
     private generateBatch;
+    private ask;
 }
 export {};

@@ -21,6 +21,9 @@ export function methodFingerprint(method: MethodFacts): string {
     return "sha256:" + createHash("sha256").update(JSON.stringify(facts)).digest("hex");
 }
 
+/** Like methodFingerprint, but a new value of a constant or an annotation is a change worth asking about too. */
+export const discoveryFingerprint = (method: MethodFacts) => methodFingerprint(method) + JSON.stringify([method.constants ?? [], method.annotationValues ?? []]);
+
 /** Resolves a linked method as it exists in a fresh project snapshot. */
 export interface InvestigationContext {
     method(file: string, symbol: string): MethodFacts | undefined;
@@ -86,7 +89,7 @@ export function reviewSignature(output: AnalyzerOutput, enabled: boolean, root: 
     return JSON.stringify({
         enabled,
         detections: output.analysis.detections.map(d => [d.symbol, d.patternId, d.evidence]),
-        methodFingerprints: enabled ? output.analysis.sourceFacts?.methods.map(methodFingerprint) : undefined,
+        methodFingerprints: enabled ? output.analysis.sourceFacts?.methods.map(discoveryFingerprint) : undefined,
         // A newly confirmed or dismissed concern changes the review context.
         memory: output.memory.decisions.filter(d =>
             path.resolve(root, d.source.file) === path.resolve(root, file)

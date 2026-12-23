@@ -1,0 +1,107 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": false,
+  "rows": [
+    {
+      "id": "commission-uncapped",
+      "set": "held-out",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "changed method",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "found something",
+      "functions": 3,
+      "working": 1,
+      "calls": 3,
+      "change": "Example with sales = 100, rate = 20: the recorded version returns 900, the current version returns 2000 (result changed)",
+      "explanation": "The recorded version used Math.min(sales * rate, MAX_COMMISSION) to ensure the commission never exceeded the maximum. The current version now simply returns sales * rate, removing the check against MAX_COMMISSION.",
+      "results": [
+        {
+          "decisionId": "DEC-commission-uncapped",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version used Math.min(sales * rate, MAX_COMMISSION) to ensure the commission never exceeded the maximum. The current version now simply returns sales * rate, removing the check against MAX_COMMISSION.",
+          "consequence": "The commission calculation may now exceed the maximum allowed commission.",
+          "evidence": [
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Observed data access removed: demo.CommissionCalculator#MAX_COMMISSION"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was Math.min(sales * rate, MAX_COMMISSION) in the recorded version, now sales * rate in the current version"
+            },
+            {
+              "id": "R2",
+              "kind": "removed",
+              "text": "Business: Return: Math.min(sales * rate, MAX_COMMISSION)"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with sales = 100, rate = 20: the recorded version returns 900, the current version returns 2000 (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with sales = 100, rate = 20: the recorded version returns 900, the current version returns 2000 (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with sales = 100, rate = 20: the recorded version returns 900, the current version returns 2000 (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "What is the maximum commission value?",
+              "outcome": "Analysis failed: TypeError: not a function. data.before and any tree can be null, and only the documented fields exist.",
+              "check": {
+                "kind": "code",
+                "name": "max-commission-value",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const maxCommission = data.after.constants.find(c => c.name === 'MAX_COMMISSION');\n  return {answer: 'Maximum commission value', findings: maxCommission ? [maxCommission.value] : []};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the maximum commission value?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "model",
+              "question": "Does the current version of the method use the maximum commission value?",
+              "outcome": "Analysis failed: TypeError: not a function. data.before and any tree can be null, and only the documented fields exist.",
+              "check": {
+                "kind": "code",
+                "name": "uses-max-commission",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const usesMaxCommission = data.after.tree.some(node => node.type === 'MethodCallExpr' && node.name === 'MAX_COMMISSION');\n  return {answer: 'Does the current version use the maximum commission value?', findings: usesMaxCommission ? ['Yes'] : ['No']};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the commission calculated in the current version?",
+              "outcome": "Current commission calculation Found: BlockStmt(ReturnStmt(sales * rate))",
+              "check": {
+                "kind": "code",
+                "name": "current-commission-calculation",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const calculation = code(data.after.tree);\n  return {answer: 'Current commission calculation', findings: [calculation]};\n}"
+              }
+            }
+          ],
+          "change": "Example with sales = 100, rate = 20: the recorded version returns 900, the current version returns 2000 (result changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 156
+    }
+  ]
+}

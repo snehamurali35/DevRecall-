@@ -1,0 +1,131 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": false,
+  "rows": [
+    {
+      "id": "comment-guard-rewritten",
+      "set": "tune",
+      "kind": "refactor",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "explanation": "The code is written differently but does the same. The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (user.getName(), comment.getAuthor(), user.isModerator()). Every condition was tried both ways, and every limit below, at and above its value.",
+      "results": [
+        {
+          "decisionId": "DEC-comment-guard-rewritten",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The code is written differently but does the same. The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (user.getName(), comment.getAuthor(), user.isModerator()). Every condition was tried both ways, and every limit below, at and above its value.",
+          "consequence": "",
+          "evidence": [
+            {
+              "id": "P4",
+              "kind": "probe",
+              "text": "The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (user.getName(), comment.getAuthor(), user.isModerator()). Every condition was tried both ways, and every limit below, at and above its value"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when user.isModerator is reached?",
+              "outcome": "Whether user.isModerator is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when comment.getText is reached?",
+              "outcome": "Whether comment.getText is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Did the change alter when comment.setText is reached?",
+              "outcome": "Whether comment.setText is reached in the same cases as before cannot be determined from the available facts"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "The recorded and the current version gave the same results and made the same calls for all 150 sets of example inputs (user.getName(), comment.getAuthor(), user.isModerator()). Every condition was tried both ways, and every limit below, at and above its value"
+            }
+          ]
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 56
+    },
+    {
+      "id": "account-closing-logged",
+      "set": "tune",
+      "kind": "order of steps",
+      "expect": "no conflict",
+      "evidence": "changed method",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 1,
+      "working": 1,
+      "calls": 3,
+      "explanation": "The recorded version calls exporter.export(account) before accounts.delete(account). The current version also maintains this order by calling exporter.export(account) followed by journal.write(account) and then accounts.delete(account). The rule 'result.calls.indexOf('exporter.export(account)') < 0'",
+      "results": [
+        {
+          "decisionId": "DEC-account-closing-logged",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The recorded version calls exporter.export(account) before accounts.delete(account). The current version also maintains this order by calling exporter.export(account) followed by journal.write(account) and then accounts.delete(account). The rule 'result.calls.indexOf('exporter.export(account)') < 0'",
+          "evidence": [
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Rule \"result.calls.indexOf('exporter.export(account)') < result.calls.indexOf('accounts.delete(account)')\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With any input: the current version calls exporter.export(account), then journal.write(account), then accounts.delete(account). (rule holds)"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: READ demo.AccountClosing#exporter (declared-field) · exporter"
+            },
+            {
+              "id": "C4",
+              "kind": "current",
+              "text": "Business: Invocation: exporter.export(account)"
+            },
+            {
+              "id": "C6",
+              "kind": "current",
+              "text": "Business: Invocation: accounts.delete(account)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example for any input: the recorded version calls exporter.export(account), then accounts.delete(account), the current version calls exporter.export(account), then journal.write(account), then accounts.delete(account) (calls changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Is anything the recorded version did missing or in another order?",
+              "outcome": "On all 150 example inputs the current version still returns the same and makes every call of the recorded version, in the same order. It only makes additional calls: journal.write(account) (only added)"
+            },
+            {
+              "origin": "model",
+              "question": "When the account is deleted, has the data been exported?",
+              "check": {
+                "kind": "rule",
+                "code": "result.calls.indexOf('exporter.export(account)') < result.calls.indexOf('accounts.delete(account)')"
+              },
+              "outcome": "Rule \"result.calls.indexOf('exporter.export(account)') < result.calls.indexOf('accounts.delete(account)')\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With any input: the current version calls exporter.export(account), then journal.write(account), then accounts.delete(account). (rule holds)"
+            }
+          ]
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 101
+    }
+  ]
+}

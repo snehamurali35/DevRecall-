@@ -1,8 +1,11 @@
 import path from "node:path";
+import { discoveryFingerprint } from "../DiscoveryEvidence.js";
 import { DiscoveryService, undecidedAnchors, DISCOVERY_BATCH_SIZE, MAX_BATCH_QUESTIONS } from "../DiscoveryService.js";
+import { MethodProbe, isAccessor } from "../MethodProbe.js";
 import { AGENT_TOOLS, AgentWorkspace } from "./AgentWorkspace.js";
 const DEFAULT_MAX_STEPS = 3;
 const MAX_INVALID = 2;
+const MAX_QUESTIONS_PER_METHOD = 2;
 function stepSchema(anchorIds, symbols, queries) {
     return {
         type: "object", additionalProperties: false, required: ["action", "tool", "anchor", "symbol", "query"],
@@ -37,6 +40,8 @@ export class AgenticDiscoveryService {
         const relative = path.relative(root, source.filePath);
         if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative))
             return [];
+        if (this.options.probe)
+            return this.probeMethods(this.options.probe, output, root, relative.split(path.sep).join("/"), registeredChecks, catalogQuestions, limit);
         const anchors = undecidedAnchors(output, root);
         const results = [];
         for (let i = 0; i < anchors.length && results.length < limit; i += DISCOVERY_BATCH_SIZE) {
@@ -72,6 +77,44 @@ export class AgenticDiscoveryService {
                 console.warn("DevRecall: discovery batch failed; continuing", String(error));
             }
         }
+        return results;
+    }
+    /** One method at a time: a small model asks about details only when it does not have to divide its attention. */
+    async probeMethods(options, output, root, file, registeredChecks, catalogQuestions, limit) {
+        const base = new DiscoveryService(this.provider), probe = new MethodProbe(this.provider, this.options.index, options), results = [];
+        this.options.index.update({ ...output.analysis.sourceFacts, contentFingerprint: output.analyzedContentFingerprint ?? output.analysis.sourceFacts.contentFingerprint });
+        const old = new Map(options.before?.methods.map(method => [method.symbol, discoveryFingerprint(method)]));
+        const changed = (anchor) => old.size > 0 && old.get(anchor.method.symbol) !== discoveryFingerprint(anchor.method);
+        const anchors = undecidedAnchors(output, root).filter(anchor => !isAccessor(anchor) && (!options.only || options.only.has(anchor.method.symbol)))
+            .sort((a, b) => Number(changed(b)) - Number(changed(a))).slice(0, options.maxMethods);
+        let failure, failed = 0;
+        for (const anchor of anchors) {
+            if (results.length >= limit || options.superseded?.())
+                break;
+            try {
+                const workspace = new AgentWorkspace(this.options.index, output.memory.decisions, [{ id: anchor.id, file, symbol: anchor.method.symbol }], this.options.isFresh);
+                await workspace.seedData();
+                await workspace.seedCallers();
+                await workspace.seedEmptyReferences();
+                const facts = workspace.extraFacts()[anchor.id] ?? [], sources = workspace.extraSources()[anchor.id] ?? [];
+                const { findings, ...probed } = await probe.probe(anchor, output, root, file, facts);
+                if (options.superseded?.())
+                    break;
+                results.push(...await base.generate(output, root, registeredChecks, catalogQuestions, Math.min(MAX_QUESTIONS_PER_METHOD, limit - results.length), {
+                    facts: { [anchor.id]: [...facts, ...findings.map(finding => finding.text)] }, sources: { [anchor.id]: [...sources, ...findings.map(finding => finding.source)] },
+                    probed: { [anchor.id]: probed }
+                }, [anchor.id]));
+                options.onAsked?.(anchor.method.symbol);
+            }
+            catch (error) {
+                failure = error;
+                failed++;
+                console.warn("DevRecall: discovery of " + anchor.method.symbol + " failed; continuing", String(error));
+            }
+        }
+        // Without this a stopped Ollama would look like "nothing to ask".
+        if (failed && failed === anchors.length)
+            throw failure;
         return results;
     }
     async investigate(anchors, workspace) {

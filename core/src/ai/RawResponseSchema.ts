@@ -47,10 +47,15 @@ export const RawResponseSchema = z.object({
 }).strict();
 
 export type RawAnswer =
-    z.infer<typeof RawAnswerSchema>;
+    z.infer<typeof RawAnswerSchema> & {
+        /** The whole rule in one sentence, saved as the decision. Only questions about a probed method have it. */
+        requirement?: string;
+        /** What the method should do in the case the question is about, if the developer picks this answer. */
+        expected?: string;
+    };
 
 export type RawQuestion =
-    z.infer<typeof RawQuestionSchema>;
+    Omit<z.infer<typeof RawQuestionSchema>, "options"> & { options: RawAnswer[] };
 
 export type RawResponse =
     z.infer<typeof RawResponseSchema>;

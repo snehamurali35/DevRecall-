@@ -1,24 +1,9 @@
-@@ -1,15 +1,21 @@
- import * as vscode from "vscode";
- import * as path from "node:path";
- import { HistoricalDiagnostics } from "../ui/HistoricalDiagnostics";
--import type { AnalyzerOutput, SemanticReviewResult, DependencyIndex, Decision, DecisionDependency, SemanticReviewJob, HistoricalLocation } from "core" with { "resolution-mode": "import" };
-+import { reviewProposedAnalyses } from "../ui/AnalysisReview";
-+import type { AnalysisToolbox, AnalyzerOutput, SemanticReviewResult, DependencyIndex, Decision, DecisionDependency, SemanticReviewJob, HistoricalLocation } from "core" with { "resolution-mode": "import" };
- 
+@@ -7,7 +7,7 @@
  type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult; policyVersion?: number; model?: string }>;
  const CACHE_KEY = "devrecall.semanticReview.v1";
--const REVIEW_POLICY_VERSION = 4;
-+// 5: results are followed up before being accepted, so earlier "no conflict" results are reviewed again.
-+const REVIEW_POLICY_VERSION = 5;
-+
-+/** Shown to the developer: a conflict, or a changed condition that could not be ruled out. */
-+const isFinding = (result?: SemanticReviewResult) => result?.status === "POTENTIAL_CONFLICT" || result?.needsReview === true;
+ // 6: results are followed up before being accepted, so earlier "no conflict" results are reviewed again.
+-const REVIEW_POLICY_VERSION = 18;
++const REVIEW_POLICY_VERSION = 19;
  
- export class SemanticVerificationService implements vscode.Disposable {
-     private readonly diagnostics = new HistoricalDiagnostics();
-     private disposed = false;
-+    private readonly offered = new Set<string>();
- 
-     dispose(): void {
-         this.disposed = true;
+ /** Shown to the developer: a conflict, or a changed condition that could not be ruled out. */
+ const isFinding = (result?: SemanticReviewResult) => result?.status === "POTENTIAL_CONFLICT" || result?.needsReview === true;

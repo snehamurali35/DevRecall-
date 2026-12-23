@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkRule, limitsIn, normalizeRule, rulePreviews, runGrounded } from "../dist/semantic/AnalysisSandbox.js";
+import { checkRule, compareVersions, conditionsOf, limitsIn, normalizeCode, normalizeRule, rulePreviews, runGrounded } from "../dist/semantic/AnalysisSandbox.js";
 import { SemanticReviewService } from "../dist/semantic/SemanticReviewService.js";
 
 // ---- Small syntax trees, written like Java ----------------------------------------------------
@@ -147,7 +147,27 @@ test("a rule that holds questions a conflict once, and never lets it stand as co
     assert.match(insists.result.explanation, /not confirmed because the current code obeyed the rule/);
 });
 
+test("real run: 'and' between a case and its result means 'if', and an extra condition cannot hide a break", async () => {
+    // qwen's own rules for these two cases. DevRecall refused all of them, or accepted one that looked away from heavy orders.
+    const pays = fee(free, heavyPays), fine = fee(free, smallHeavyPays);
+    assert.equal((await checkRule("values.total === 50 && result.returned === 0", pays)).kind, "broken");
+    assert.equal((await checkRule("values.total === 50 && values.weight > 20 && result.returned === 0", pays)).kind, "broken");
+    const narrow = "values.total >= 50 && values.weight <= 20 ? result.returned === 0 : true";
+    const found = await checkRule(narrow, pays);
+    assert.equal(found.kind, "broken");
+    assert.equal(found.rule, "!(values.total >= 50) || (result.returned === 0)");
+    assert.equal((await checkRule("values.total < 50 || values.weight > 20 || result.returned === 0", pays)).kind, "broken");
+    // When the requirement names the condition, it belongs there.
+    assert.equal((await checkRule(narrow, { ...pays, requirement: "Orders of 50 or more with a weight of at most 20 are free." })).kind, "holds");
+    assert.equal((await checkRule(narrow, fine)).kind, "holds");
+    assert.match((await checkRule("values.total < 50 && result.returned === 0", pays)).why, /false for the recorded version too/);
+    assert.deepEqual(conditionsOf('values["a && b"] === 1 && result.calls.some(c => c === "x")'), { conditions: ['values["a && b"] === 1'], demand: 'result.calls.some(c => c === "x")' });
+    assert.equal(conditionsOf("result.returned + other.returned === values.price"), undefined);
+});
+
 test("limits are read from the requirement in both directions", () => {
+    assert.deepEqual(limitsIn("applies must return true for every customer aged 65 or older"), [{ op: ">=", n: 65 }]);
+    assert.deepEqual(limitsIn("Children of 12 or younger travel free."), [{ op: "<=", n: 12 }]);
     const read = text => limitsIn(text).map(({ op, n }) => op + n).join();
     assert.equal(read("Orders of 50 or more are always delivered free."), ">=50");
     assert.equal(read("A discount is never more than 20 percent."), ">20");
@@ -181,4 +201,109 @@ test("a refused rule is explained, and the corrected one is used", async () => {
     const { result, prompts } = await review(heavyPays, ["values.total >= 0", RULE], [["insufficient-evidence", []], [CONFLICT, ["P1", "P2"]]]);
     assert.equal(result.status, "POTENTIAL_CONFLICT");
     assert.match(prompts.find(prompt => /last round/.test(prompt)), /- rule values\.total >= 0: Rule not usable: the rule stays true/);
+});
+
+// ---- Rules as qwen really wrote them -----------------------------------------------------------
+const get = (target, name) => invoke(target, name);
+const text = value => ["StringLiteralExpr: \"" + value + "\""];
+const fail = type => node("ThrowStmt", node("ObjectCreationExpr", node("ClassOrInterfaceType", ["SimpleName: " + type])));
+
+test("real run: constants, thrown types and call names are understood in a rule", async () => {
+    const age = sign => block(give(op(sign, get("customer", "getAge"), name("MINIMUM_AGE"))));
+    const data = project("demo.Senior#applies(Customer)", ["customer"], age(">="), age(">"), [], "The discount starts at the minimum age.");
+    data.before.constants = data.after.constants = { MINIMUM_AGE: "65" };
+    assert.equal((await checkRule("values['customer.getAge()'] === MINIMUM_AGE && result.returned === true", data)).kind, "broken");
+    assert.match((await checkRule("values['customer.getAge()'] === LOWEST_AGE && result.returned === true", data)).why, /LOWEST_AGE is not a known constant\. Constants that are: MINIMUM_AGE/);
+
+    const guarded = kept => block(...(kept ? [when(op("==", get("order", "getOwner"), ["NullLiteralExpr"]), fail("NoOwnerException"))] : []), act("bank", "transfer", name("order")));
+    const orders = project("demo.Pay#pay(Order)", ["order"], guarded(true), guarded(false), [], "An order without an owner is refused.");
+    assert.equal((await checkRule("order.getOwner() === null ? result.threw instanceof NoOwnerException : true", orders)).kind, "broken");
+    assert.equal((await checkRule("order.getOwner() !== null || !result.calls.includes('bank.transfer')", orders)).kind, "broken");
+});
+
+test("a limit the change moved means the recorded limit", async () => {
+    const cap = block(when(op(">", name("n"), name("MAX")), fail("TooMany")), give(name("n")));
+    const data = project("demo.Page#size(int)", ["n"], cap, cap, [], "A page never holds more than the maximum.");
+    data.before.constants = { MAX: "100" }; data.after.constants = { MAX: "1000" };
+    assert.equal((await checkRule("values.n > MAX ? result.threw !== null : true", data)).kind, "broken");
+});
+
+test("real run: two people are compared, and a rule about the other case clears nothing", async () => {
+    const same = node("MethodCallExpr", get("user", "getId"), ["SimpleName: equals"], get("payment", "getRequester"));
+    const release = kept => block(...(kept ? [when(same, fail("SecurityException"))] : []), act("bank", "transfer", name("payment")));
+    const data = project("demo.Pay#release(Payment, User)", ["payment", "user"], release(true), release(false), [], "Nobody may approve a payment they requested themselves.");
+    const found = await checkRule("user.getId() === payment.getRequester() ? result.threw === 'SecurityException' : true", data);
+    assert.equal(found.kind, "broken");
+    assert.match(found.example.inputs, /user\.getId\(\) = "(\w+)", payment\.getRequester\(\) = "\1"|payment\.getRequester\(\) = "(\w+)", user\.getId\(\) = "\2"/);
+    // True, but it looks away from exactly the case that changed.
+    assert.match((await checkRule("user.getId() !== payment.getRequester() ? result.calls.includes('bank.transfer(payment)') : true", data)).why, /leaves out the cases the change is about.*SecurityException/);
+    assert.match((await checkRule("result.calls.length < 5", data)).why, /tests nothing|does not look at what changed/);
+});
+
+test("the order of calls: a first step that no longer happens is not 'before'", async () => {
+    const steps = (...calls) => block(...calls.map(c => act(c, "run", name("cart"))));
+    const rule = "result.calls.indexOf('stock.run') < result.calls.indexOf('bank.run(cart)')";
+    for (const after of [steps("bank", "stock"), steps("bank")])
+        assert.equal((await checkRule(rule, project("demo.Shop#buy(Cart)", ["cart"], steps("stock", "bank"), after))).kind, "broken");
+});
+
+test("a rule cannot excuse the change with a value only the new code uses", async () => {
+    const set = value => block(act("mail", "setChannel", node("FieldAccessExpr", name("Channel"), ["SimpleName: " + value])), act("log", "write", name("mail")));
+    const outcome = await checkRule("result.state['mail.getChannel()'] === 'Channel.POST' || result.state['mail.getChannel()'] === 'Channel.EMAIL'",
+        project("demo.Send#send(Mail)", ["mail"], set("EMAIL"), set("POST"), [], "Every purchase gets a receipt."));
+    assert.match(outcome.why ?? "", /Channel\.POST, which only the changed code uses/);
+});
+
+test("functions: constants can be searched as a list, and a field a node does not have is an error, not a wrong finding", async () => {
+    const data = fee(free, heavyPays);
+    data.after.constants = { LIMIT: "50" };
+    const run = body => runGrounded(`function analyze(data, params) { return {answer: "x", findings: ${body}}; }`, data, {});
+    assert.deepEqual((await run('[data.after.constants.find(c => c.name === "LIMIT").value]')).result.findings, ["50"]);
+    assert.equal((await run('data.after.tree.some(n => n.type === "IfStmt") ? ["has if"] : []')).kind, "found");
+    assert.match((await run('data.after.tree.some(n => n.name === "Math.min") ? ["uses min"] : ["does not use min"]')).error, /a tree node has no name.*Use calls/);
+    assert.match((await run("[String(values.total)]")).error, /exist only in a rule/);
+});
+
+test("a correction is a small prompt about the code that failed", async () => {
+    const { prompts } = await review(heavyPays, ["values.total >= 0", RULE], [["insufficient-evidence", []], [CONFLICT, ["P1", "P2"]]]);
+    const first = prompts.find(prompt => /Decide whether the facts below are ENOUGH/.test(prompt)), correction = prompts.find(prompt => /it did not work\. Correct it/.test(prompt));
+    assert.match(correction, /REQUIREMENT: /);
+    assert.match(correction, /the recorded version returns \d+; the current version returns \d+/);
+    assert.ok(correction.length < first.length * 0.6, `${correction.length} of ${first.length}`);
+});
+
+test("real run: a variable in a call stands for its value, a constant does not", async () => {
+    const edit = (...order) => block(...order);
+    const store = act("history", "store", invoke("comment", "getText")), set = act("editor", "replace", name("text"));
+    const data = project("demo.Edit#edit(Comment, String)", ["comment", "text"], edit(store, set), edit(set, store), [], "The old text is kept before it is replaced.");
+    assert.equal((await checkRule("result.calls.indexOf('history.store(comment.getText())') < result.calls.indexOf('editor.replace(text)')", data)).kind, "broken");
+    const status = value => block(act("order", "mark", node("FieldAccessExpr", name("Status"), ["SimpleName: " + value])));
+    assert.equal((await checkRule("result.calls.includes('order.mark(Status.PAID)')", project("demo.Pay#pay(Order)", ["order"], status("PAID"), status("OPEN"), [], "Orders are marked paid."))).kind, "broken");
+});
+
+test("real run: a correct rule about the order of calls holds when a call was only added", async () => {
+    const steps = (...calls) => block(...calls.map(c => act(c, "run", name("account"))));
+    const rule = "result.calls.indexOf('exporter.run(account)') < result.calls.indexOf('accounts.run(account)')";
+    const data = after => project("demo.Closing#close(Account)", ["account"], steps("exporter", "accounts"), after, [], "An account is only deleted after its data was exported.");
+    assert.equal((await checkRule(rule, data(steps("exporter", "journal", "accounts")))).kind, "holds");
+    assert.equal((await checkRule(rule, data(steps("accounts", "exporter")))).kind, "broken");
+});
+
+test("a rewrite is settled only when nothing was left untried", async () => {
+    const tried = async (before, after) => (await compareVersions(fee(before, after))).tried;
+    const guard = (sign, limit) => block(when(op(sign, name("total"), num(limit)), give(num(0))), give(num(5)));
+    assert.equal(await tried(guard(">=", 50), guard(">", 49)), true);
+    // The branch that differs needs a total no example reaches.
+    const hidden = value => block(when(op("==", op("*", name("total"), num(7919)), num(55433)), give(num(value))), give(num(5)));
+    assert.notEqual(await tried(hidden(1), hidden(2)), true);
+    // One element cannot show what a loop does with several.
+    const each = (...last) => block(node("ForEachStmt", node("VariableDeclarationExpr", node("VariableDeclarator", ["SimpleName: o"])), invoke("orders", "all"), block(act("mail", "send", name("o")), ...last)));
+    const loops = await compareVersions(fee(each(), each(["BreakStmt"])));
+    assert.equal(loops.changed + loops.expression, 0);
+    assert.equal(loops.tried, false);
+});
+
+test("real run: a variable named like a helper does not hide it", async () => {
+    const outcome = await runGrounded(normalizeCode('function analyze(data, params) { const nodes = nodes(data.after.tree, "IfStmt"); return {answer: "x", findings: nodes.map(n => "nodes: " + code(n.children[0]))}; }'), fee(free, heavyPays), {});
+    assert.deepEqual(outcome.result.findings, ["nodes: weight > 20", "nodes: total >= 50"]);
 });

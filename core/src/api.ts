@@ -31,7 +31,7 @@ export type { MethodFacts, SourceFacts } from "./models/Analysis.js";
 
 export { DiscoveryService } from "./discovery/DiscoveryService.js";
 export { ReviewService } from "./discovery/ReviewService.js";
-export { discoveryEligible, isQuestionCurrent, isQuestionReviewed, reviewSignature, summarizeDiscoveryFeedback } from "./discovery/DiscoveryEvidence.js";
+export { discoveryEligible, discoveryFingerprint, isQuestionCurrent, isQuestionReviewed, reviewSignature, summarizeDiscoveryFeedback } from "./discovery/DiscoveryEvidence.js";
 
 export { SemanticReviewService, partitionSemanticReviews } from "./semantic/SemanticReviewService.js";
 export type { SemanticReviewResult, SemanticBatchOutcome } from "./semantic/SemanticReviewService.js";
@@ -53,3 +53,4 @@ export type { AgenticOptions, AgentStep } from "./discovery/agent/AgenticDiscove
 export { investigatedSources, dependenciesFromInvestigation, mergeDependencies, isInvestigatedDependency } from "./discovery/Provenance.js";
 export type { InvestigatedSource } from "./discovery/Provenance.js";
 export type { InvestigationContext } from "./discovery/DiscoveryEvidence.js";
+export type { ProbeOptions, ProbeStep } from "./discovery/MethodProbe.js";

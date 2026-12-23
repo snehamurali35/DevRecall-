@@ -25,7 +25,8 @@ const MAX_ANSWER = 240;
 
 /** The contract given to the model. Keep in step with PRELUDE in AnalysisWorker and AnalysisData. */
 export const RULE_GUIDE = `Write what the requirement says must be true, as ONE JavaScript expression in code. DevRecall chooses the inputs, runs the recorded and the current version and reports whether the rule still holds.
-Do not write a function, choose inputs or compare versions yourself. Use only these variables, never a parameter or getter by itself: write values["quantity"], not quantity.
+In question, first say it in words: "When <these inputs>, <the method> must <do this>". The code says the same.
+Do not write a function, choose inputs or compare versions yourself. A rule about some cases only is written condition ? demand : true, with no condition the requirement does not name. Use only these variables, never a parameter or getter by itself: write values["quantity"], not quantity. A constant of the class can be used by its name: MAX_AMOUNT.
 values["name"]: the value before anything ran. result: what the changed method did, {returned, threw, calls:["order.setStatus(Status.PAID)"], state}. other: the same for the method named in then, which runs directly after the changed method on the state it left.
 result.state["item.getStock()"] and other.state["item.getStock()"]: the value of a property afterwards. relatedMethods and example in the input show the exact names and one example outcome.
 State the REQUIREMENT, never the old calculation: a rule that repeats the old formula fails for every change. When the requirement is about two methods together, set then to the other method and write what must be true of both; otherwise then is "none".
@@ -63,12 +64,17 @@ export const parameterName = (name: string) => name.trim().replace(/[-\s]+(\w)/g
 
 /** Parameters are strings, so `params.method-name` can only have meant a name, never a subtraction. */
 export function normalizeCode(source: string): string {
-    return source.replace(/\bparams\.([A-Za-z_]\w*(?:-[A-Za-z_]\w*)+)/g, (_, name: string) => "params." + parameterName(name))
+    // "const calls = calls(tree)" hides the helper from its own first use.
+    const shadowed = [...source.matchAll(/\b(?:const|let|var)\s+(nodes|calls|names|code|run)\s*=\s*\1\(/g)].map(match => match[1]);
+    const renamed = shadowed.reduce((text, name) => text.split(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/).map((part, i) =>
+        i % 2 ? part : part.replace(new RegExp(`(?<![\\w.$])${name}\\b(?!\\s*[(:])`, "g"), name + "Found")).join(""), source);
+    return renamed.replace(/\bparams\.([A-Za-z_]\w*(?:-[A-Za-z_]\w*)+)/g, (_, name: string) => "params." + parameterName(name))
         .replace(/\bparams\[\s*(["'])([A-Za-z_][\w-]*)\1\s*\]/g, (_, _quote: string, name: string) => "params." + parameterName(name));
 }
 
 /** Says what to change, not only what broke: the same model has to correct it. */
 function explain(error: string, source: string): string {
+    if (/^ReferenceError.*'(?:values|result|other)'/.test(error)) return error + '. values, result and other exist only in a rule. Send check = "rule" with one expression, or call run(data.before, {...}) and run(data.after, {...}) in the function.';
     if (/^ReferenceError/.test(error)) return error + ". Only data, params, nodes, calls, names, code and standard JavaScript exist.";
     if (/^TypeError/.test(error) && /\bparams\.\w+\.\w+\(/.test(source)) return error + ". params holds texts and numbers, not Java objects, so params.item.getStock() cannot work. " +
         'Run the real method instead: run(data.after, {"item.getStock()": 100, "quantity": 2}).';
@@ -156,6 +162,10 @@ export interface VersionComparison {
     inputs: Record<string, string>;
     reason: string | null;
     example: { before: string; after: string; inputs: string[]; resultChanged: boolean; callsChanged: boolean } | null;
+    /** The versions behaved the same and no condition, limit or construct was left untried. */
+    tried?: boolean;
+    /** The only difference: calls the current version makes in addition. Everything recorded still happens, in the same order. */
+    added?: string[];
     /** Limits the requirement names, on whose side both versions behaved the same although they differ elsewhere. */
     unaffected?: { name: string; op: string; n: number; inside: number; example: { inputs: string; result: string } | null }[];
 }
@@ -166,8 +176,8 @@ const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "sev
 export function limitsIn(requirement: string): { op: string; n: number }[] {
     const N = String.raw`[^\w\d-]{0,3}(\d+(?:\.\d+)?|${NUMBER_WORDS.join("|")})\b`, text = requirement.toLowerCase();
     const patterns: [RegExp, string][] = [
-        [new RegExp(String.raw`\b(?:at least|no less than|minimum of|starting at)${N}`, "g"), ">="], [new RegExp(String.raw`${N} (?:or|and) (?:more|above|over|higher|up)\b`, "g"), ">="],
-        [new RegExp(String.raw`\b(?:at most|up to|(?:no|not) more than|maximum of)${N}`, "g"), "<="], [new RegExp(String.raw`${N} (?:or|and) (?:less|fewer|below|under)\b`, "g"), "<="],
+        [new RegExp(String.raw`\b(?:at least|no less than|minimum of|starting at)${N}`, "g"), ">="], [new RegExp(String.raw`${N} (?:or|and) (?:more|above|over|higher|up|older|longer|later)\b`, "g"), ">="],
+        [new RegExp(String.raw`\b(?:at most|up to|(?:no|not) more than|maximum of)${N}`, "g"), "<="], [new RegExp(String.raw`${N} (?:or|and) (?:less|fewer|below|under|younger|shorter|earlier)\b`, "g"), "<="],
         [new RegExp(String.raw`(?<!\b(?:no|not) )\b(?:more than|above|over|exceed(?:s|ing)?|greater than)${N}`, "g"), ">"], [new RegExp(String.raw`(?<!\bno )\b(?:less than|fewer than|below|under)${N}`, "g"), "<"]];
     return patterns.flatMap(([pattern, op]) => [...text.matchAll(pattern)].map(match => ({ op, n: NUMBER_WORDS.includes(match[1]) ? NUMBER_WORDS.indexOf(match[1]) : Number(match[1]) }))).slice(0, 4);
 }
@@ -190,6 +200,8 @@ interface RuleExample { inputs: string; before: string; after: string; otherBefo
 interface RuleTally {
     inputs: number; broken: number; repaired: number; alreadyBroken: number; different: number; undecided: number; notices: boolean;
     reason: string | null; example: RuleExample | null; already: RuleExample | null; held: RuleExample | null; imprecise: boolean; error: string | null;
+    /** Differing inputs the condition of the rule covers, an example it leaves out although what it demands changed there, and what the change affected. */
+    inScope: number; outside: RuleExample | null; aspects: string[];
 }
 export type RuleOutcome = { kind: "broken" | "holds"; inputs: number; example: RuleExample; imprecise: boolean } | { kind: "unusable"; why: string };
 
@@ -197,7 +209,7 @@ export const MAX_RULE = 400;
 const RULE_ROUNDS = 120;
 const findOther = (symbol: string | undefined) => symbol ? `data.methods.find(m => m.owner + "#" + m.name === ${JSON.stringify(symbol)})` : "undefined";
 
-async function inSandbox<T>(body: string, data: AnalysisData): Promise<{ value?: T; error?: string }> {
+export async function inSandbox<T>(body: string, data: AnalysisData): Promise<{ value?: T; error?: string }> {
     const { text, error } = await runInWorker(`function analyze(data) { return {answer: JSON.stringify(${body}), findings: []}; }`, JSON.stringify({ data, params: {} }), COMPARISON_LIMIT_MS);
     return error !== undefined ? { error } : { value: JSON.parse((JSON.parse(String(text)) as { answer: string }).answer) as T };
 }
@@ -285,6 +297,11 @@ export function normalizeRule(source: string, parameters: string[] = []): string
     // Split again for every step: a rewritten name is a text from then on.
     const outside = (from: string, change: (part: string) => string) => from.split(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/).map((part, i) => i % 2 ? part : change(part)).join("");
     const steps: ((part: string) => string)[] = [
+        // result.threw instanceof InvalidTokenException, result.threw === InvalidTokenException
+        part => part.replace(/\b((?:result|other)(?:\.\w+)?)\s+instanceof\s+(?:\w+\.)*(\w+)/g, '__instance($1, "$2")'),
+        part => part.replace(/(?<![\w.$])([A-Z]\w*(?:Exception|Error))\b(?![\w.(])/g, '"$1"'),
+        // MINIMUM_AGE is a constant of the class.
+        part => part.replace(/(?<![\w.$])([A-Z][A-Z0-9_]+)\b(?![\w.($])/g, '__constant("$1")'),
         // Java habits: values.item.getStock() and Status.NEW.
         part => part.replace(/\b(values|(?:result|other)\.state)\.((?:\w+\.)+(?:get|is|has)[A-Z]\w*\(\))/g, '$1["$2"]'),
         part => part.replace(/(?<![\w.])(?!Math\.|Number\.)((?:[A-Z][\w$]*\.)+[A-Z][A-Z0-9_]+)\b(?!\s*\()/g, '"$1"'),
@@ -293,7 +310,10 @@ export function normalizeRule(source: string, parameters: string[] = []): string
             new RegExp(`\\b${name.split(".")[0]}\\s*=>`).test(source) ? match : `values["${name}"]`),
         part => part.replace(/(?<![\w.$])[A-Za-z_]\w*(?![\w$(:])/g, word => own.includes(word) ? `values["${word}"]` : word)
     ];
-    return tolerant(steps.reduce(outside, text));
+    const call = String.raw`\.calls\.indexOf\(\s*("[^"]*"|'[^']*')\s*\)`;
+    const ordered = text.replace(new RegExp(String.raw`\b(result|other)${call}\s*([<>])\s*\1${call}`, "g"), (_, run: string, a: string, sign: string, b: string) =>
+        `__ordered(${run}.calls, ${sign === "<" ? `${a}, ${b}` : `${b}, ${a}`})`);
+    return tolerant(steps.reduce(outside, ordered));
 }
 
 /** Rewrites a === b as __same(a, b), outside texts. Operands end at the nearest bracket, comma or logical operator. */
@@ -335,8 +355,95 @@ function usersOfWritten(data: AnalysisData, rule: string): string[] {
 const describeExample = (example: RuleExample) => `With ${example.inputs}: the recorded version ${example.before}${example.otherBefore ? `, then ${example.otherBefore}` : ""}; ` +
     `the current version ${example.after}${example.otherAfter ? `, then ${example.otherAfter}` : ""}`;
 
+/** Splits at an operator outside brackets and texts. */
+function splitTop(text: string, operator: string): string[] {
+    const bare = text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, match => "_".repeat(match.length)), parts: string[] = [];
+    let depth = 0, from = 0;
+    for (let i = 0; i < bare.length; i++) {
+        if (/[([{]/.test(bare[i])) depth++;
+        else if (/[)\]}]/.test(bare[i])) depth--;
+        else if (!depth && bare.startsWith(operator, i)) { parts.push(text.slice(from, i)); i += operator.length - 1; from = i + 1; }
+    }
+    return [...parts, text.slice(from)].map(part => part.trim());
+}
+
+/** The cases a rule is about and what it demands of them; undefined when it is not written as such. */
+export function conditionsOf(rule: string, parameters: string[] = []): { conditions: string[]; demand: string } | undefined {
+    const text = rule.trim().replace(/^return\b\s*/, "").replace(/;\s*$/, ""), aboutInputs = (part: string) => (/\bvalues\b|(?<![\w.])[a-z]\w*(?:\.\w+)*\.(?:get|is|has)[A-Z]\w*\(\)/.test(part) || parameters.some(name => new RegExp(`(?<![\\w.$"'])${name}\\b`).test(part))) && !/\b(?:result|other)\b/.test(part);
+    if (/=>\s*[{(]?\s*(?:values|result|other)\b/.test(text) && /^\(?[\w\s,]*\)?\s*=>/.test(text)) return undefined;
+    const [condition, rest, ...more] = splitTop(text, "?");
+    if (rest !== undefined && !more.length) {
+        const [demand, otherwise, ...extra] = splitTop(rest, ":");
+        return otherwise === "true" && !extra.length && splitTop(condition, "||").length === 1 && aboutInputs(condition) ? { conditions: splitTop(condition, "&&"), demand } : undefined;
+    }
+    const either = splitTop(text, "||");
+    if (either.length > 1) {
+        const inputs = either.filter(aboutInputs), demands = either.filter(part => !aboutInputs(part));
+        return inputs.length && demands.length ? { conditions: inputs.map(part => `!(${part})`), demand: demands.join(" || ") } : undefined;
+    }
+    // "total === 50 && fee === 0" is false for every other total, so it can only mean "if".
+    const all = splitTop(text, "&&"), inputs = all.filter(aboutInputs), demands = all.filter(part => !aboutInputs(part));
+    return inputs.length && demands.length ? { conditions: inputs, demand: demands.join(" && ") } : undefined;
+}
+const asRule = (conditions: string[], demand: string) => conditions.length ? `!(${conditions.join(" && ")}) || (${demand})` : demand;
+
+/** Whether the requirement itself mentions the property or the number of a condition; then it belongs in the rule. */
+function namedIn(requirement: string, condition: string): boolean {
+    const stems = (text: string) => (text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().match(/[a-z]{3,}|\d+(?:\.\d+)?/g) ?? []).map(word => word.slice(0, 5));
+    const named = new Set([...stems(requirement), ...limitsIn(requirement).map(limit => String(limit.n))]);
+    return stems(condition.replace(/\b(?:values|get(?=[A-Z])|true|false|null|Math)\b/g, " ")).some(stem => stem !== "get" && named.has(stem));
+}
+
+/** A constant, text or number of the rule that came in with the change: "... || channel is POST" would excuse it. */
+function onlyInNewCode(data: AnalysisData, rule: string): string | undefined {
+    const written = (method: AnalysisMethod | null) => {
+        const lines = method?.shape ?? [], found = new Set<string>();
+        lines.forEach((line, i) => {
+            const literal = /^\s*\w+LiteralExpr: (.+)$/.exec(line)?.[1];
+            if (literal) found.add(literal.replace(/^"(.*)"$/, "$1"));
+            if (/^\s*FieldAccessExpr$/.test(line)) {
+                const parts = lines.slice(i + 1, i + 5).flatMap(next => /^\s*SimpleName: (\w+)$/.exec(next)?.[1] ?? []);
+                if (parts.length > 1 && /^[A-Z][A-Z0-9_]+$/.test(parts[1])) found.add(parts[0] + "." + parts[1]);
+            }
+        });
+        return found;
+    };
+    const before = written(data.before), requirement = data.requirement.toLowerCase();
+    return [...written(data.after)].find(value => !before.has(value) && value.length > 0 && !["0", "1", "true", "false"].includes(value) &&
+        !requirement.includes(value.split(".").pop()!.toLowerCase()) && !limitsIn(requirement).some(limit => String(limit.n) === value) &&
+        new RegExp(`(?<![\\w.])${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.])`).test(rule));
+}
+
+/**
+ * A condition the requirement does not ask for ("and weight is at most 20") can hide exactly the inputs that broke. When the
+ * recorded version also obeyed the rule without it and the current one does not, the wider rule is the finding.
+ */
+export async function checkRule(rule: string, data: AnalysisData, then?: string): Promise<RuleOutcome & { rule?: string }> {
+    const parts = conditionsOf(rule, data.methods.find(m => m.symbol === data.after.symbol)?.parameters), meant = parts && splitTop(rule, "&&").length > 1 && splitTop(rule, "||").length === 1 && splitTop(rule, "?").length === 1 ? asRule(parts.conditions, parts.demand) : rule;
+    let outcome = await checkOneRule(meant, data, then), used = meant;
+    // With a method in then, the calls and the state can mean those after that method. Only a rule that decides something is taken so.
+    if (then && !/\bother\b/.test(meant) && /\bresult\.(?:calls|state)\b/.test(meant)) {
+        const reading = meant.replace(/\bresult\.(calls|state)\b/g, "other.$1"), found = await checkOneRule(reading, data, then);
+        if (found.kind !== "unusable") { outcome = found; used = reading; }
+    }
+    // Without its condition a rule can turn out false for the recorded version; then the condition was needed.
+    if (parts && parts.conditions.length > 1 && parts.conditions.length <= 4 && outcome.kind !== "broken") {
+        for (let i = 0; i < parts.conditions.length; i++) {
+            if (namedIn(data.requirement, parts.conditions[i])) continue;
+            const wider = asRule(parts.conditions.filter((_, at) => at !== i), parts.demand), found = await checkOneRule(wider, data, then);
+            if (found.kind === "broken") return { ...found, rule: wider };
+        }
+    }
+    if (outcome.kind === "holds") {
+        // Extra conditions were tried without above; here it is about what the rule accepts as a result.
+        const excused = onlyInNewCode(data, parts && used === meant ? parts.demand : used);
+        if (excused) return { kind: "unusable", why: `the rule names ${excused}, which only the changed code uses and the requirement does not mention, so it may describe the change instead of the requirement. Write what the requirement asks for.` };
+    }
+    return outcome.kind === "unusable" || used === rule ? outcome : { ...outcome, rule: used };
+}
+
 /** Decides whether a rule the recorded version obeyed still holds. The model supplies only the rule. */
-export async function checkRule(rule: string, data: AnalysisData, then?: string): Promise<RuleOutcome> {
+async function checkOneRule(rule: string, data: AnalysisData, then?: string): Promise<RuleOutcome> {
     const unusable = (why: string): RuleOutcome => ({ kind: "unusable", why });
     if (!then && /\bother\b/.test(rule)) return unusable('the rule uses other, so then must name the method to run after the changed one.');
     if (!data.before?.shape || !data.after.shape) return unusable("the code of one version is not available.");
@@ -346,8 +453,9 @@ export async function checkRule(rule: string, data: AnalysisData, then?: string)
     if (then && !usesOther) return unusable(`then runs ${then}, but the rule does not say what must be true of it. Use other, for example other.state["..."], and compare it with values["..."].`);
     const parameters = data.methods.filter(m => m.symbol === data.after.symbol || then && m.owner + "#" + m.name === then).flatMap(m => m.parameters ?? []);
     const numbers = [...(data.requirement + " " + rule.replace(/"[^"]*"/g, "")).matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].map(match => Number(match[0])).filter(n => n < 1e9).slice(0, 8);
+    const parts = conditionsOf(rule, parameters), scope = parts?.conditions, args = "(values, result, other, __constant) =>";
     const { value: tally, error } = await inSandbox<RuleTally>(
-        `__checkRule(data, ${findOther(then)}, (values, result, other) => (${normalizeRule(rule, parameters)}), ${JSON.stringify(numbers)}, ${RULE_ROUNDS})`, data);
+        `__checkRule(data, ${findOther(then)}, ${args} (${normalizeRule(rule, parameters)}), ${JSON.stringify(numbers)}, ${RULE_ROUNDS}${scope ? `, ${args} (${normalizeRule(scope.map(part => `(${part})`).join(" && "), parameters)}), ${args} (${normalizeRule(parts!.demand, parameters)})` : ""})`, data);
     const failed = error ?? tally?.error;
     if (failed || !tally) return unusable(clean(/^SyntaxError|ReferenceError/.test(failed ?? "") || /is not defined/.test(failed ?? "") ? failed + ". The rule is one expression and can use only values, result, other and Math." : failed + ".", 400));
     if (!tally.inputs) return unusable("the methods could not be run to a result: " + (tally.reason ?? "unknown reason") + ".");
@@ -363,6 +471,14 @@ export async function checkRule(rule: string, data: AnalysisData, then?: string)
     if (tally.broken) return { kind: "broken", inputs: tally.inputs, example: tally.example!, imprecise: tally.imprecise };
     if (!tally.notices) return unusable("the rule stays true whatever the changed method does, so it tests nothing. It must depend on result, or on what other does afterwards.");
     if (!tally.held) return unusable("both versions gave the same results on every input tried, so the rule says nothing about the change.");
+    // "Someone else may approve it" is true and says nothing about a change to who may not. A limit the requirement states
+    // itself is different: then the other side of it is known not to matter.
+    if (!tally.inScope && tally.outside && !limitsIn(data.requirement).some(({ n }) => scope!.some(part => new RegExp(`(?<![\\w.])${n}(?![\\w.])`).test(part)))) {
+        return unusable(clean(`the rule leaves out the cases the change is about. ${describeExample(tally.outside)}. Write what the requirement demands in that case.`, 600));
+    }
+    if (!usesOther && tally.aspects.length && !tally.aspects.some(name => new RegExp(`\\bresult\\s*\\.\\s*${name}\\b`).test(rule))) {
+        return unusable(`the rule does not look at what changed. The change affects ${tally.aspects.map(name => "result." + name).join(" and ")}: write what the requirement demands of it.`);
+    }
     return { kind: "holds", inputs: tally.inputs, example: tally.held, imprecise: tally.imprecise };
 }
 

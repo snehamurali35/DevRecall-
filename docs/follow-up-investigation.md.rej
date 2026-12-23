@@ -1,0 +1,11 @@
+@@ -183,6 +183,10 @@
+ `other`, repeats the new calculation, or looks only at the changed method while another class uses the written value. Bare names
+ such as `quantity` and `item.getPackSize()` are read as `values["..."]`.
+ 
++"The total is 50 and the fee is 0" is read as "if the total is 50, the fee is 0". A rule with several conditions is also tried
++without each one the requirement does not mention: when the recorded version obeyed the wider rule and the current one does not, the wider rule is reported,
++because the extra condition would have hidden the change.
++
+ - `(rule broken)`: a review that still sees no conflict is asked once more, and then shown as open, never as "no conflict".
+ - `(rule holds)`: a review that still sees a conflict is asked once more, and then shown as "not confirmed".
+ 

@@ -63,6 +63,13 @@ export declare const RawResponseSchema: z.ZodObject<{
         }, z.core.$strict>>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
-export type RawAnswer = z.infer<typeof RawAnswerSchema>;
-export type RawQuestion = z.infer<typeof RawQuestionSchema>;
+export type RawAnswer = z.infer<typeof RawAnswerSchema> & {
+    /** The whole rule in one sentence, saved as the decision. Only questions about a probed method have it. */
+    requirement?: string;
+    /** What the method should do in the case the question is about, if the developer picks this answer. */
+    expected?: string;
+};
+export type RawQuestion = Omit<z.infer<typeof RawQuestionSchema>, "options"> & {
+    options: RawAnswer[];
+};
 export type RawResponse = z.infer<typeof RawResponseSchema>;

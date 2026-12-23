@@ -98,6 +98,10 @@ export interface BehaviorCheck {
     /** Every example was decided and identical, and nothing outside the method body changed. */
     equivalent: boolean;
     text?: string;
+    /** Equivalent, and the examples left no condition or limit untried. */
+    settled?: boolean;
+    /** Everything recorded still happens in the same order; the calls that came in are not what the requirement speaks of. */
+    onlyAdded?: string;
     /** The change does not reach the cases a limit in the requirement is about. */
     unaffected?: string;
 }
@@ -146,5 +150,7 @@ export declare class FollowUpInvestigator {
     private rule;
     private analysis;
     private remember;
+    /** Correcting code is a small task. In the full prompt a small model loses the one line that says what was wrong. */
+    private correctionPrompt;
     private prompt;
 }
