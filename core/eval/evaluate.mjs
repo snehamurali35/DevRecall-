@@ -59,7 +59,7 @@ export function plan({ item, root, old, now }) {
         const saved = { ...output(changed), memory: { schemaVersion: 1, decisions: [decision] } };
         return [...planSemanticReviews(saved, root, changed.filePath).jobs, ...planDependencyReviews(saved, index, changed.filePath).jobs];
     });
-    return { jobs, index };
+    return { jobs, index, decision };
 }
 
 const RANK = ["POTENTIAL_CONFLICT", "NEEDS_REVIEW", "FAILED", "UNKNOWN", "NO_CONFLICT_OBSERVED"];

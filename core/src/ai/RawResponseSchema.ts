@@ -52,6 +52,8 @@ export type RawAnswer =
         requirement?: string;
         /** What the method should do in the case the question is about, if the developer picks this answer. */
         expected?: string;
+        /** Picking this answer confirms the earlier decision the question is about. */
+        keepsEarlier?: boolean;
     };
 
 export type RawQuestion =

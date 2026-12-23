@@ -20,7 +20,9 @@ export type DecisionStatus =
     | "accepted"
     | "requires-change"
     | "unresolved"
-    | "dismissed";
+    | "dismissed"
+    /** The developer decided differently later. Kept as history, no longer checked. */
+    | "superseded";
 
 export interface SemanticBaseline {
     methodFingerprint: string;

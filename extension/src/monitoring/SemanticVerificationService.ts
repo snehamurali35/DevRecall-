@@ -94,10 +94,16 @@ export class SemanticVerificationService implements vscode.Disposable {
         setAnalysisWorker(path.join(__dirname,"analysisWorker.js"));
         return {
             toolbox: new AnalysisToolbox(root),
+            conflicting: this.conflicting(),
             isCurrent: file => this.verifyCurrent(root,index,[file]),
             onStep: step => console.log("DevRecall discovery [" + step.method.split(".").pop() + "] " + step.question +
                 (step.code ? "\n  params: " + JSON.stringify(step.params) + "\n--- code ---\n" + step.code + "\n--- end ---" : "") + "\n  result: " + step.outcome)
         };
+    }
+
+    /** Decisions whose last review reported a possible conflict. */
+    conflicting(): Set<string> {
+        return new Set(Object.values(this.state.get<Cache>(CACHE_KEY, {})).flatMap(entry => isFinding(entry.result) ? [entry.result!.decisionId] : []));
     }
 
     /** Cached index, if any; never scans. For display-time checks only. */

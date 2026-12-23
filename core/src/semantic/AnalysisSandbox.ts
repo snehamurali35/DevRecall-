@@ -215,7 +215,7 @@ export async function inSandbox<T>(body: string, data: AnalysisData): Promise<{ 
 }
 
 /** Something two methods did together on every input with the recorded code. */
-export interface Relation { then: string; kind: "broken" | "holds"; text: string }
+export interface Relation { then: string; kind: "broken" | "holds"; text: string; /** The relation in words and one example of it, for a broken one. */ says?: string; example?: { inputs: string; before: string; after: string } }
 const MAX_RELATIONS = 8;
 const RELATION_ROUNDS = 60;
 
@@ -248,7 +248,7 @@ export async function relationsBetween(data: AnalysisData, others: string[]): Pr
         const { then, says } = candidates[i];
         if (tally.error || !tally.inputs || tally.alreadyBroken || tally.imprecise) return [];
         const run = (first: string, second?: string) => `${data.after.name} ${first}, then ${then} ${second}`;
-        if (tally.broken) return [{ then, kind: "broken", text: `Relation "${says}", when ${then} runs after ${data.after.name}: true for the recorded version on all ${tally.inputs} example inputs, no longer true for the current version. ` +
+        if (tally.broken) return [{ then, kind: "broken", says, example: { inputs: tally.example!.inputs, before: tally.example!.otherBefore ?? "", after: tally.example!.otherAfter ?? "" }, text: `Relation "${says}", when ${then} runs after ${data.after.name}: true for the recorded version on all ${tally.inputs} example inputs, no longer true for the current version. ` +
             `With ${tally.example!.inputs}: recorded: ${run(tally.example!.before, tally.example!.otherBefore)}; current: ${run(tally.example!.after, tally.example!.otherAfter)} (relation broken)` }];
         return tally.repaired && tally.held ? [{ then, kind: "holds", text: `Relation "${says}", when ${then} runs after ${data.after.name}: true for the current code on all ${tally.inputs} example inputs. The recorded version would not fit ${then} as it is now, so both were changed together. ` +
             `With ${tally.held.inputs}: ${run(tally.held.after, tally.held.otherAfter)} (relation holds)` }] : [];

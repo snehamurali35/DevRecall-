@@ -7,18 +7,19 @@ import { parseArgs } from "node:util";
 import { AgenticDiscoveryService, DependencyIndex } from "../dist/api.js";
 import { unspecific } from "../dist/discovery/SpecificQuestions.js";
 import { CASES } from "./cases.mjs";
-import { prepare } from "./evaluate.mjs";
+import { plan, prepare } from "./evaluate.mjs";
 
 /** A limit, a condition removed, an order of calls, and a rule shared by two methods. */
 const DEFAULT = ["senior-exact-age", "expense-skips-manager", "charge-before-reserving", "heavy-order-pays", "stock-release-forgotten"];
 
-/** Discovery for the changed method of one case, as after a save in the editor. */
-export async function discover({ item, root, old, now }, provider, { probe = true, onStep = () => {} } = {}) {
+/** Discovery for the changed method of one case, as after a save in the editor. With `probe` the decision of the case is known too, and verification has reported the conflicts it should. */
+export async function discover(prepared, provider, { probe = true, onStep = () => {} } = {}) {
+    const { item, root, old, now } = prepared, { decision } = plan(prepared);
     const source = now.find(entry => entry.filePath === path.join(root, item.at[0] + ".java"));
     const method = source.methods.find(entry => entry.methodName === item.at[1]);
-    const output = { analysis: { detections: [], deploymentContext: null, sourceFacts: { ...source, methods: [method] } }, memory: { schemaVersion: 1, decisions: [] }, verificationResults: [] };
+    const output = { analysis: { detections: [], deploymentContext: null, sourceFacts: { ...source, methods: [method] } }, memory: { schemaVersion: 1, decisions: probe ? [decision] : [] }, verificationResults: [] };
     const service = new AgenticDiscoveryService(provider, { index: new DependencyIndex(root, now), isFresh: async () => true,
-        ...(probe ? { probe: { before: old.find(entry => entry.filePath === source.filePath), isCurrent: async () => true, onStep } } : {}) });
+        ...(probe ? { probe: { before: old.find(entry => entry.filePath === source.filePath), conflicting: new Set(item.expect === "conflict" ? [decision.id] : []), isCurrent: async () => true, onStep } } : {}) });
     return { method, questions: await service.generate(output, root, [], [], 2) };
 }
 
@@ -61,16 +62,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         await writeFile(file, JSON.stringify({ model, rows }, null, 2));
         print(`\n=== ${entry.item.id}${options.compare ? probe ? " (new)" : " (before)" : ""}: ${row.questions} question(s), ${row.seconds}s${error ? "  FAILED: " + error : ""}`);
         for (const step of steps.filter(step => !step.code && /changed since/.test(step.question))) print("  changed: " + step.outcome.split("\n")[0]);
+        for (const step of written) print(`  function: ${step.question}\n     ${step.outcome.replace(/\s+/g, " ").slice(0, 260)}`);
         for (const { question, detection } of found.questions) {
-            print("  Q: " + question.question);
+            print((detection.evidence.writtenBy ? "  Q (written by DevRecall): " : "  Q: ") + question.question);
+            if (detection.evidence.earlier) print("     about the earlier decision: " + detection.evidence.earlier.text);
             if (detection.evidence.example) print(`     case: with ${detection.evidence.example.inputs} the method ${detection.evidence.example.result}`);
             for (const option of question.options) print(`     - ${option.label}${option.requirement ? "\n       saves: " + option.requirement : ""}`);
         }
+        if (!error && !refused.length && found.questions.every(q => q.detection.evidence.writtenBy)) print("  the model itself returned no question");
         for (const text of refused) print("  refused: " + text.replace(/^.*?rejected ?/, ""));
     }
     for (const probe of modes) {
         const own = rows.filter(row => row.probe === probe), sum = key => own.reduce((total, row) => total + row[key], 0);
-        print(`\n${options.compare ? probe ? "new: " : "before: " : ""}${sum("questions")} questions for ${own.length} methods, ${sum("precise")} name an exact value, condition or call in the question and in every answer, ` +
+        print(`\n${options.compare ? probe ? "new: " : "before: " : ""}${sum("questions")} questions for ${own.length} methods, ${sum("precise")} name a concrete detail of the code in the question and in every answer, ` +
             `${sum("withCase")} about a computed case.${probe ? ` Generated functions: ${sum("working")} of ${sum("functions")} gave a result.` : ""}`);
     }
     print(`\nQuestions, generated code and model replies: ${file}`);

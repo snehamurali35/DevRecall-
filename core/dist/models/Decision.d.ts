@@ -16,7 +16,9 @@ export interface DecisionSource {
  * accepted = developer-confirmed intent (not proof that the code satisfies it).
  * requires-change is retained for compatibility with existing decision files.
  */
-export type DecisionStatus = "accepted" | "requires-change" | "unresolved" | "dismissed";
+export type DecisionStatus = "accepted" | "requires-change" | "unresolved" | "dismissed"
+/** The developer decided differently later. Kept as history, no longer checked. */
+ | "superseded";
 export interface SemanticBaseline {
     methodFingerprint: string;
     facts: string[];

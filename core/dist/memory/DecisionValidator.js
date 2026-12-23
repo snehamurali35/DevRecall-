@@ -30,7 +30,7 @@ export class DecisionValidator {
     validate(decision, analysis, checks) {
         if (!decision.reason.trim())
             throw new Error("A developer-confirmed reason is required.");
-        if (!["accepted", "requires-change", "unresolved", "dismissed"].includes(decision.status)) {
+        if (!["accepted", "requires-change", "unresolved", "dismissed", "superseded"].includes(decision.status)) {
             throw new Error("Invalid decision status.");
         }
         if (decision.status !== "accepted" && decision.condition !== null) {

@@ -265,6 +265,19 @@ const monitor = new WorkspaceMonitor(
                         continue;
                     }
                 
+                    if (selected.keepsEarlier) {
+                        // Nothing new to record: the decision stays, and verification keeps checking the code against it.
+                        const example = question.detection.evidence?.example as { inputs: string; result: string } | undefined;
+                        try {
+                            await decisionStore.confirmAgain(selected.keepsEarlier, new Date().toISOString().slice(0, 10) +
+                                (example ? `, when with ${example.inputs} the method ${example.result}` : ""));
+                            vscode.window.showInformationMessage("DevRecall: The earlier decision was confirmed. If the current code breaks it, the warning stays until the code is changed.");
+                        } catch (error) {
+                            vscode.window.showWarningMessage("DevRecall: The confirmation could not be saved. " + String(error));
+                        }
+                        continue;
+                    }
+
                     const decision = decisionBuilder.build(
                         question,
                         selected,
@@ -347,7 +360,7 @@ const monitor = new WorkspaceMonitor(
                             vscode.window.showWarningMessage("DevRecall: Source changed while recording. Save and reanalyze.");
                             continue;
                         }
-                        await decisionStore.save(decision);
+                        await (selected.replaces ? decisionStore.replace(decision, selected.replaces) : decisionStore.save(decision));
                         console.log("DevRecall: Recorded decision:",JSON.stringify(decision,null,2));
                     } catch (error) {
                         vscode.window.showWarningMessage(

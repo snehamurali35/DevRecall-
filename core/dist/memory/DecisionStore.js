@@ -26,6 +26,14 @@ export class DecisionStore {
     async save(decision) {
         await this.queued(() => this.append(decision));
     }
+    /** Records a new intent and retires the one it replaces, in a single write. The old one stays readable as history. */
+    async replace(decision, earlierId) {
+        await this.queued(() => this.append(decision, earlierId));
+    }
+    /** The developer was asked again after a change and decided the same. */
+    async confirmAgain(id, note) {
+        await this.update(decisions => decisions.map(d => d.id === id ? { ...d, evidence: [...(d.evidence ?? []), "Evidence: Confirmed again: " + note] } : d));
+    }
     /** Replaces the decisions with an edited copy of what is stored now. */
     async update(edit) {
         await this.queued(async () => {
@@ -47,8 +55,15 @@ export class DecisionStore {
             }
         }
     }
-    async append(decision) {
+    async append(decision, earlierId) {
         const memory = await this.load();
+        const earlier = earlierId === undefined ? undefined : memory.decisions.find(d => d.id === earlierId);
+        if (earlierId !== undefined && !earlier)
+            throw new Error("The earlier decision no longer exists. Reanalyze before recording.");
+        if (earlier) {
+            earlier.status = "superseded";
+            earlier.evidence = [...(earlier.evidence ?? []), "Replaced by " + decision.id];
+        }
         const root = path.dirname(this.filePath);
         // Do not guess which old records without considerationId are equivalent.
         const duplicate = memory.decisions.some(existing => existing.id === decision.id ||

@@ -10,9 +10,15 @@ export interface MethodCase {
     result: string;
     /** Why this case was picked. */
     note: string;
+    /** What the earlier version did on the same inputs, when the method changed. */
+    before?: string;
 }
+/** `trials` are further runs, to test rules on. They are not shown to the model. */
 export interface MethodCases {
     cases: MethodCase[];
+    trials: MethodCase[];
     undecided: string | null;
 }
+/** The simulator's stand-in for "a value the code does not name". */
+export declare const plainValues: (text: string) => string;
 export declare function methodCases(data: AnalysisData): Promise<MethodCases>;

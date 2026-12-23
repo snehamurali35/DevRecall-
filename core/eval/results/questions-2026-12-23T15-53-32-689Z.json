@@ -1,0 +1,1252 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "rows": [
+    {
+      "id": "expense-skips-manager",
+      "probe": false,
+      "questions": 1,
+      "precise": 0,
+      "withCase": 0,
+      "functions": 0,
+      "working": 0,
+      "seconds": 48,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "state-transitions",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-hGsbC9/after/expense-skips-manager/ExpenseService.java",
+            "className": "demo.ExpenseService",
+            "fieldName": "submit",
+            "symbol": "demo.ExpenseService#submit(Expense)",
+            "lineNumber": 8,
+            "evidence": {
+              "methodFingerprint": "sha256:20e24578e3df1241eef34ca2cf087b52e2523ac4c411b92cdf7a6cd18336e7f6",
+              "citations": [
+                "Call: expense.getAmount",
+                "Call: managerQueue.requestApproval",
+                "Call: payroll.reimburse",
+                "Data access: READ demo.Expense#amount (accessor-candidate) · expense.getAmount() > APPROVAL_THRESHOLD"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.2",
+                "M1.3",
+                "M1.4"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: expense.getAmount"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Call: managerQueue.requestApproval"
+                },
+                {
+                  "id": "M1.3",
+                  "text": "Call: payroll.reimburse"
+                },
+                {
+                  "id": "M1.4",
+                  "text": "Data access: READ demo.Expense#amount (accessor-candidate) · expense.getAmount() > APPROVAL_THRESHOLD"
+                }
+              ],
+              "dataKeys": [
+                "demo.Expense#amount"
+              ],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "state-transitions",
+            "considerationId": "discovery:approval-reimbursement-sequence",
+            "question": "Should reimbursement occur before or after approval, and what happens if approval fails?",
+            "explanation": "The method calls reimbursement before approval if the expense amount exceeds the threshold. This sequence could lead to inconsistent states if approval fails after reimbursement.",
+            "options": [
+              {
+                "label": "Reimbursement after approval",
+                "reason": "Reimbursement should only occur after successful approval to maintain financial integrity.",
+                "consequence": "If approval fails, no reimbursement is processed, preventing financial discrepancies.",
+                "currentCodeImpact": "The current code processes reimbursement before approval, which could lead to reimbursement without approval.",
+                "proposedCondition": null
+              },
+              {
+                "label": "Reimbursement before approval",
+                "reason": "Reimbursement should occur before approval to ensure funds are available for approval processes.",
+                "consequence": "If approval fails, the reimbursement is already processed, which could lead to financial discrepancies.",
+                "currentCodeImpact": "The current code processes reimbursement before approval, which could lead to reimbursement without approval.",
+                "proposedCondition": null
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "evidenceIds": [
+                "M1.1",
+                "M1.2",
+                "M1.3",
+                "M1.4"
+              ],
+              "category": "state-transitions",
+              "concernKey": "approval-reimbursement-sequence",
+              "impact": "high",
+              "confidence": "high",
+              "question": "Should reimbursement occur before or after approval, and what happens if approval fails?",
+              "explanation": "The method calls reimbursement before approval if the expense amount exceeds the threshold. This sequence could lead to inconsistent states if approval fails after reimbursement.",
+              "options": [
+                {
+                  "label": "Reimbursement after approval",
+                  "reason": "Reimbursement should only occur after successful approval to maintain financial integrity.",
+                  "consequence": "If approval fails, no reimbursement is processed, preventing financial discrepancies.",
+                  "currentCodeImpact": "The current code processes reimbursement before approval, which could lead to reimbursement without approval.",
+                  "proposedCondition": null
+                },
+                {
+                  "label": "Reimbursement before approval",
+                  "reason": "Reimbursement should occur before approval to ensure funds are available for approval processes.",
+                  "consequence": "If approval fails, the reimbursement is already processed, which could lead to financial discrepancies.",
+                  "currentCodeImpact": "The current code processes reimbursement before approval, which could lead to reimbursement without approval.",
+                  "proposedCondition": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "expense-skips-manager",
+      "probe": true,
+      "questions": 0,
+      "precise": 0,
+      "withCase": 0,
+      "functions": 2,
+      "working": 0,
+      "seconds": 62,
+      "found": [],
+      "steps": [
+        {
+          "method": "demo.ExpenseService#submit(Expense)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "expense.getAmount() = 1000: calls payroll.reimburse(expense) (last value of expense.getAmount() before the behavior changes)\n    expense.getAmount() = 1001: calls managerQueue.requestApproval(expense), then payroll.reimburse(expense) (first value of expense.getAmount() with the other behavior)\n    expense.getAmount() = 100: calls payroll.reimburse(expense) (example of this outcome)"
+        },
+        {
+          "method": "demo.ExpenseService#submit(Expense)",
+          "question": "What changed since the last questions?",
+          "outcome": "with expense.getAmount() = 1001 the earlier version calls managerQueue.requestApproval(expense), the current version calls managerQueue.requestApproval(expense), then payroll.reimburse(expense)"
+        },
+        {
+          "method": "demo.ExpenseService#submit(Expense)",
+          "question": "Do other methods compare the same property or constant, with the same limit or another one?",
+          "code": "function analyze(data, params) {\n  const property = params.property;\n  const constant = params.constant;\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(property));\n  return {answer: 'Conditions on ' + property + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => text.includes(constant)).map(text => m.owner + '#' + m.name + ': ' + text))};\n}",
+          "params": {
+            "property": "demo.Expense#amount",
+            "constant": "demo.ExpenseService#APPROVAL_THRESHOLD"
+          },
+          "outcome": "Found nothing. That does not show there is nothing."
+        },
+        {
+          "method": "demo.ExpenseService#submit(Expense)",
+          "question": "Which method expects the value this method writes, or undoes what it does?",
+          "code": "function analyze(data, params) {\n  const property = params.property;\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.calls.some(c => c.name === 'payroll.reimburse' || c.name === 'managerQueue.requestApproval'));\n  return {answer: 'Methods that call payroll.reimburse or managerQueue.requestApproval', findings: others.map(m => m.owner + '#' + m.name)};\n}",
+          "params": {
+            "property": "demo.Expense#amount"
+          },
+          "outcome": "Found nothing. That does not show there is nothing."
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "Do other methods compare the same property or constant, with the same limit or another one?",
+              "name": "same-property-conditions",
+              "params": [
+                {
+                  "name": "property",
+                  "value": "demo.Expense#amount"
+                },
+                {
+                  "name": "constant",
+                  "value": "demo.ExpenseService#APPROVAL_THRESHOLD"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const property = params.property;\n  const constant = params.constant;\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(property));\n  return {answer: 'Conditions on ' + property + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => text.includes(constant)).map(text => m.owner + '#' + m.name + ': ' + text))};\n}"
+            },
+            {
+              "question": "Which method expects the value this method writes, or undoes what it does?",
+              "name": "related-methods",
+              "params": [
+                {
+                  "name": "property",
+                  "value": "demo.Expense#amount"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const property = params.property;\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.calls.some(c => c.name === 'payroll.reimburse' || c.name === 'managerQueue.requestApproval'));\n  return {answer: 'Methods that call payroll.reimburse or managerQueue.requestApproval', findings: others.map(m => m.owner + '#' + m.name)};\n}"
+            }
+          ]
+        },
+        {
+          "questions": []
+        }
+      ]
+    },
+    {
+      "id": "senior-exact-age",
+      "probe": false,
+      "questions": 1,
+      "precise": 0,
+      "withCase": 0,
+      "functions": 0,
+      "working": 0,
+      "seconds": 31,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "eligibility",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-hGsbC9/after/senior-exact-age/SeniorDiscount.java",
+            "className": "demo.SeniorDiscount",
+            "fieldName": "applies",
+            "symbol": "demo.SeniorDiscount#applies(Customer)",
+            "lineNumber": 6,
+            "evidence": {
+              "methodFingerprint": "sha256:3e90a2fbd07bf4b632e5f34592a189426a773bd50dbd9d516986e4904ccbd5f1",
+              "citations": [
+                "Call: customer.getAge",
+                "Data access: READ demo.Customer#age (accessor-candidate) · customer.getAge() > MINIMUM_AGE",
+                "Data access: READ demo.SeniorDiscount#MINIMUM_AGE (declared-field) · customer.getAge() > MINIMUM_AGE",
+                "Business: Return: customer.getAge() > MINIMUM_AGE"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.2",
+                "M1.3",
+                "M1.4"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: customer.getAge"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Data access: READ demo.Customer#age (accessor-candidate) · customer.getAge() > MINIMUM_AGE"
+                },
+                {
+                  "id": "M1.3",
+                  "text": "Data access: READ demo.SeniorDiscount#MINIMUM_AGE (declared-field) · customer.getAge() > MINIMUM_AGE"
+                },
+                {
+                  "id": "M1.4",
+                  "text": "Business: Return: customer.getAge() > MINIMUM_AGE"
+                }
+              ],
+              "dataKeys": [
+                "demo.Customer#age",
+                "demo.SeniorDiscount#MINIMUM_AGE"
+              ],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "eligibility",
+            "considerationId": "discovery:age-based-discount-eligibility",
+            "question": "What should be the behavior if the customer's age is exactly equal to the minimum age for senior discounts?",
+            "explanation": "The method checks if the customer's age is greater than the minimum age for senior discounts. The behavior at the boundary (age equal to minimum age) is not specified.",
+            "options": [
+              {
+                "label": "Eligible if age is equal to minimum age",
+                "reason": "This aligns with inclusive eligibility criteria.",
+                "consequence": "Customers at the minimum age threshold are eligible for senior discounts.",
+                "currentCodeImpact": "The current implementation does not handle the boundary case explicitly.",
+                "proposedCondition": null
+              },
+              {
+                "label": "Not eligible if age is exactly minimum age",
+                "reason": "This aligns with exclusive eligibility criteria.",
+                "consequence": "Customers at the minimum age threshold are not eligible for senior discounts.",
+                "currentCodeImpact": "The current implementation does not handle the boundary case explicitly.",
+                "proposedCondition": null
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "evidenceIds": [
+                "M1.1",
+                "M1.2",
+                "M1.3",
+                "M1.4"
+              ],
+              "category": "eligibility",
+              "concernKey": "age-based-discount-eligibility",
+              "impact": "high",
+              "confidence": "high",
+              "question": "What should be the behavior if the customer's age is exactly equal to the minimum age for senior discounts?",
+              "explanation": "The method checks if the customer's age is greater than the minimum age for senior discounts. The behavior at the boundary (age equal to minimum age) is not specified.",
+              "options": [
+                {
+                  "label": "Eligible if age is equal to minimum age",
+                  "reason": "This aligns with inclusive eligibility criteria.",
+                  "consequence": "Customers at the minimum age threshold are eligible for senior discounts.",
+                  "currentCodeImpact": "The current implementation does not handle the boundary case explicitly.",
+                  "proposedCondition": null
+                },
+                {
+                  "label": "Not eligible if age is exactly minimum age",
+                  "reason": "This aligns with exclusive eligibility criteria.",
+                  "consequence": "Customers at the minimum age threshold are not eligible for senior discounts.",
+                  "currentCodeImpact": "The current implementation does not handle the boundary case explicitly.",
+                  "proposedCondition": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "senior-exact-age",
+      "probe": true,
+      "questions": 0,
+      "precise": 0,
+      "withCase": 0,
+      "functions": 2,
+      "working": 1,
+      "seconds": 52,
+      "found": [],
+      "steps": [
+        {
+          "method": "demo.SeniorDiscount#applies(Customer)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "customer.getAge() = 65: returns false (last value of customer.getAge() before the behavior changes)\n    customer.getAge() = 66: returns true (first value of customer.getAge() with the other behavior)\n    customer.getAge() = 100: returns true (example of this outcome)\n    customer.getAge() = 10: returns false (example of this outcome)"
+        },
+        {
+          "method": "demo.SeniorDiscount#applies(Customer)",
+          "question": "What changed since the last questions?",
+          "outcome": "with customer.getAge() = 65 the earlier version returns true, the current version returns false\n    Boolean value changed: returned value: !`customer.getAge() < MINIMUM_AGE` → `customer.getAge() > MINIMUM_AGE`"
+        },
+        {
+          "method": "demo.SeniorDiscount#applies(Customer)",
+          "question": "Do other methods compare the same property or constant, with the same limit or another one?",
+          "code": "function analyze(data, params) {\n  const property = params.property;\n  const constant = params.constant;\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(property) && m.constants.includes(constant));\n  return {answer: 'Conditions on ' + property + ' with ' + constant + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => text.includes(property) && text.includes(constant)).map(text => m.owner + '#' + m.name + ': ' + text))};\n}",
+          "params": {
+            "property": "demo.Customer#age",
+            "constant": "demo.SeniorDiscount#MINIMUM_AGE"
+          },
+          "outcome": "Found nothing. That does not show there is nothing."
+        },
+        {
+          "method": "demo.SeniorDiscount#applies(Customer)",
+          "question": "What happens for inputs the cases leave out: zero, two conditions at once, a value exactly at a limit?",
+          "code": "function analyze(data, params) {\n  const property = params.property;\n  const constant = params.constant;\n  const edgeCases = [0, 65, 100];\n  const findings = [];\n  edgeCases.forEach(age => {\n    const result = run(data.after, {customer: {getAge: () => age}});\n    findings.push(`With ${property} = ${age}: returns ${result.returned}`);\n  });\n  return {answer: 'Behavior for edge cases', findings: findings};\n}",
+          "params": {
+            "property": "demo.Customer#age",
+            "constant": "demo.SeniorDiscount#MINIMUM_AGE"
+          },
+          "outcome": "Behavior for edge cases Found: With demo.Customer#age = 0: returns false; With demo.Customer#age = 65: returns false; With demo.Customer#age = 100: returns true"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "Do other methods compare the same property or constant, with the same limit or another one?",
+              "name": "same-property-conditions",
+              "params": [
+                {
+                  "name": "property",
+                  "value": "demo.Customer#age"
+                },
+                {
+                  "name": "constant",
+                  "value": "demo.SeniorDiscount#MINIMUM_AGE"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const property = params.property;\n  const constant = params.constant;\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(property) && m.constants.includes(constant));\n  return {answer: 'Conditions on ' + property + ' with ' + constant + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => text.includes(property) && text.includes(constant)).map(text => m.owner + '#' + m.name + ': ' + text))};\n}"
+            },
+            {
+              "question": "What happens for inputs the cases leave out: zero, two conditions at once, a value exactly at a limit?",
+              "name": "edge-case-behavior",
+              "params": [
+                {
+                  "name": "property",
+                  "value": "demo.Customer#age"
+                },
+                {
+                  "name": "constant",
+                  "value": "demo.SeniorDiscount#MINIMUM_AGE"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const property = params.property;\n  const constant = params.constant;\n  const edgeCases = [0, 65, 100];\n  const findings = [];\n  edgeCases.forEach(age => {\n    const result = run(data.after, {customer: {getAge: () => age}});\n    findings.push(`With ${property} = ${age}: returns ${result.returned}`);\n  });\n  return {answer: 'Behavior for edge cases', findings: findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": []
+        }
+      ]
+    },
+    {
+      "id": "charge-before-reserving",
+      "probe": false,
+      "questions": 2,
+      "precise": 0,
+      "withCase": 0,
+      "functions": 0,
+      "working": 0,
+      "seconds": 58,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "ordering",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-hGsbC9/after/charge-before-reserving/CheckoutService.java",
+            "className": "demo.CheckoutService",
+            "fieldName": "checkout",
+            "symbol": "demo.CheckoutService#checkout(Cart)",
+            "lineNumber": 7,
+            "evidence": {
+              "methodFingerprint": "sha256:cdb4a240c41365ebb2d2c7c6a58d92faf2984d4c5d271a0f7f39f0e800370597",
+              "citations": [
+                "Call: gateway.charge",
+                "Call: inventory.reserve",
+                "Business: Invocation: gateway.charge(cart)",
+                "Business: Invocation: inventory.reserve(cart)"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.2",
+                "M1.5",
+                "M1.6"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: gateway.charge"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Call: inventory.reserve"
+                },
+                {
+                  "id": "M1.5",
+                  "text": "Business: Invocation: gateway.charge(cart)"
+                },
+                {
+                  "id": "M1.6",
+                  "text": "Business: Invocation: inventory.reserve(cart)"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "ordering",
+            "considerationId": "discovery:charge-before-reserve",
+            "question": "Should the gateway charge occur before the inventory reservation, or can they occur in any order?",
+            "explanation": "The method contains separate calls to gateway.charge and inventory.reserve. The order of these operations is critical for maintaining data integrity and avoiding potential conflicts.",
+            "options": [
+              {
+                "label": "Charge before reserve",
+                "reason": "Charging the customer before reserving inventory prevents double charging if reservation fails.",
+                "consequence": "If reservation fails after charging, a refund process must be implemented to maintain financial integrity.",
+                "currentCodeImpact": "The observed calls do not establish a guarantee that charge occurs before reserve.",
+                "proposedCondition": null
+              },
+              {
+                "label": "Reserve before charge",
+                "reason": "Reserving inventory before charging ensures that the product is available for purchase before any financial transaction.",
+                "consequence": "If charging fails after reservation, the reserved inventory must be released to maintain inventory accuracy.",
+                "currentCodeImpact": "The observed calls do not establish a guarantee that reserve occurs before charge.",
+                "proposedCondition": null
+              }
+            ]
+          }
+        },
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "failure-recovery",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-hGsbC9/after/charge-before-reserving/CheckoutService.java",
+            "className": "demo.CheckoutService",
+            "fieldName": "checkout",
+            "symbol": "demo.CheckoutService#checkout(Cart)",
+            "lineNumber": 7,
+            "evidence": {
+              "methodFingerprint": "sha256:cdb4a240c41365ebb2d2c7c6a58d92faf2984d4c5d271a0f7f39f0e800370597",
+              "citations": [
+                "Call: gateway.charge",
+                "Call: inventory.reserve",
+                "Business: Invocation: gateway.charge(cart)",
+                "Business: Invocation: inventory.reserve(cart)"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.2",
+                "M1.5",
+                "M1.6"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: gateway.charge"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Call: inventory.reserve"
+                },
+                {
+                  "id": "M1.5",
+                  "text": "Business: Invocation: gateway.charge(cart)"
+                },
+                {
+                  "id": "M1.6",
+                  "text": "Business: Invocation: inventory.reserve(cart)"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "failure-recovery",
+            "considerationId": "discovery:independent-charge-reserve",
+            "question": "If one of the charge or reserve operations fails, should the other operation be rolled back, or can they proceed independently?",
+            "explanation": "The method contains separate calls to gateway.charge and inventory.reserve. If these operations can fail independently, the application needs a defined recovery policy to maintain data consistency.",
+            "options": [
+              {
+                "label": "Rollback both operations on failure",
+                "reason": "Ensures that the system remains in a consistent state by reversing both operations if one fails.",
+                "consequence": "Requires implementation of rollback mechanisms for both charge and reserve operations, which can be complex and resource-intensive.",
+                "currentCodeImpact": "The observed calls do not establish a guarantee that operations are rolled back together.",
+                "proposedCondition": null
+              },
+              {
+                "label": "Proceed independently on failure",
+                "reason": "Allows the system to handle failures in a more flexible manner, potentially with separate recovery paths for each operation.",
+                "consequence": "Requires careful handling of partial states and potential conflicts between charge and reserve operations.",
+                "currentCodeImpact": "The observed calls do not establish a guarantee that operations proceed independently on failure.",
+                "proposedCondition": null
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "evidenceIds": [
+                "M1.1",
+                "M1.2",
+                "M1.5",
+                "M1.6"
+              ],
+              "category": "ordering",
+              "concernKey": "charge-before-reserve",
+              "impact": "high",
+              "confidence": "high",
+              "question": "Should the gateway charge occur before the inventory reservation, or can they occur in any order?",
+              "explanation": "The method contains separate calls to gateway.charge and inventory.reserve. The order of these operations is critical for maintaining data integrity and avoiding potential conflicts.",
+              "options": [
+                {
+                  "label": "Charge before reserve",
+                  "reason": "Charging the customer before reserving inventory prevents double charging if reservation fails.",
+                  "consequence": "If reservation fails after charging, a refund process must be implemented to maintain financial integrity.",
+                  "currentCodeImpact": "The observed calls do not establish a guarantee that charge occurs before reserve.",
+                  "proposedCondition": null
+                },
+                {
+                  "label": "Reserve before charge",
+                  "reason": "Reserving inventory before charging ensures that the product is available for purchase before any financial transaction.",
+                  "consequence": "If charging fails after reservation, the reserved inventory must be released to maintain inventory accuracy.",
+                  "currentCodeImpact": "The observed calls do not establish a guarantee that reserve occurs before charge.",
+                  "proposedCondition": null
+                }
+              ]
+            },
+            {
+              "anchor": "M1",
+              "evidenceIds": [
+                "M1.1",
+                "M1.2",
+                "M1.5",
+                "M1.6"
+              ],
+              "category": "failure-recovery",
+              "concernKey": "independent-charge-reserve",
+              "impact": "high",
+              "confidence": "high",
+              "question": "If one of the charge or reserve operations fails, should the other operation be rolled back, or can they proceed independently?",
+              "explanation": "The method contains separate calls to gateway.charge and inventory.reserve. If these operations can fail independently, the application needs a defined recovery policy to maintain data consistency.",
+              "options": [
+                {
+                  "label": "Rollback both operations on failure",
+                  "reason": "Ensures that the system remains in a consistent state by reversing both operations if one fails.",
+                  "consequence": "Requires implementation of rollback mechanisms for both charge and reserve operations, which can be complex and resource-intensive.",
+                  "currentCodeImpact": "The observed calls do not establish a guarantee that operations are rolled back together.",
+                  "proposedCondition": null
+                },
+                {
+                  "label": "Proceed independently on failure",
+                  "reason": "Allows the system to handle failures in a more flexible manner, potentially with separate recovery paths for each operation.",
+                  "consequence": "Requires careful handling of partial states and potential conflicts between charge and reserve operations.",
+                  "currentCodeImpact": "The observed calls do not establish a guarantee that operations proceed independently on failure.",
+                  "proposedCondition": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "charge-before-reserving",
+      "probe": true,
+      "questions": 0,
+      "precise": 0,
+      "withCase": 0,
+      "functions": 3,
+      "working": 0,
+      "seconds": 63,
+      "found": [],
+      "steps": [
+        {
+          "method": "demo.CheckoutService#checkout(Cart)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "any input: calls gateway.charge(cart), then inventory.reserve(cart) (example of this outcome)"
+        },
+        {
+          "method": "demo.CheckoutService#checkout(Cart)",
+          "question": "What changed since the last questions?",
+          "outcome": "with any input the earlier version calls inventory.reserve(cart), then gateway.charge(cart), the current version calls gateway.charge(cart), then inventory.reserve(cart)\n    Lexical first-call order changed: inventory.reserve, gateway.charge → gateway.charge, inventory.reserve"
+        },
+        {
+          "method": "demo.CheckoutService#checkout(Cart)",
+          "question": "Which other methods call the same services in the same order?",
+          "code": "function analyze(data, params) {\n  const service1 = params.service1;\n  const service2 = params.service2;\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol);\n  const findings = others.filter(m => {\n    const callsFound = calls(m.tree);\n    return callsFound.some(c1 => c1.name === service1) && callsFound.some(c2 => c2.name === service2);\n  }).map(m => m.owner + '#' + m.name);\n  return {answer: 'Methods calling ' + service1 + ' followed by ' + service2, findings};\n}",
+          "params": {
+            "service1": "gateway.charge",
+            "service2": "inventory.reserve"
+          },
+          "outcome": "Found nothing. That does not show there is nothing."
+        },
+        {
+          "method": "demo.CheckoutService#checkout(Cart)",
+          "question": "What happens if the input is zero or if both conditions are met at once?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const edgeCases = [\n    {name: 'Zero input', values: {\"amount\": 0}},\n    {name: 'Both conditions met', values: {\"amount\": 100, \"order.isPaid()\": true}}\n  ];\n  edgeCases.forEach(({name, values}) => {\n    const result = run(data.after, values);\n    findings.push(name + ': ' + (result.threw ? 'Throws' : 'Returns ' + result.returned));\n  });\n  return {answer: 'Behavior for edge cases', findings};\n}",
+          "params": {},
+          "outcome": "Failed: The findings are the same without any code to analyze, so they do not come from data."
+        },
+        {
+          "method": "demo.CheckoutService#checkout(Cart)",
+          "question": "What happens if the input is zero or if both conditions are met at once?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const edgeCases = [\n    {name: 'Zero input', values: {\"amount\": 0}},\n    {name: 'Both conditions met', values: {\"amount\": 100, \"order.isPaid()\": true}}\n  ];\n  edgeCases.forEach(({name, values}) => {\n    const result = run(data.after, values);\n    findings.push(name + ': ' + (result.threw ? 'Throws' : 'Returns ' + result.returned));\n  });\n  return {answer: 'Behavior for edge cases', findings};\n}",
+          "params": {},
+          "outcome": "Failed: The findings are the same without any code to analyze, so they do not come from data."
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "Which other methods call the same services in the same order?",
+              "name": "same-service-order",
+              "params": [
+                {
+                  "name": "service1",
+                  "value": "gateway.charge"
+                },
+                {
+                  "name": "service2",
+                  "value": "inventory.reserve"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const service1 = params.service1;\n  const service2 = params.service2;\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol);\n  const findings = others.filter(m => {\n    const calls = calls(m.tree);\n    return calls.some(c1 => c1.name === service1) && calls.some(c2 => c2.name === service2);\n  }).map(m => m.owner + '#' + m.name);\n  return {answer: 'Methods calling ' + service1 + ' followed by ' + service2, findings};\n}"
+            },
+            {
+              "question": "What happens if the input is zero or if both conditions are met at once?",
+              "name": "edge-cases",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const edgeCases = [\n    {name: 'Zero input', values: {\"amount\": 0}},\n    {name: 'Both conditions met', values: {\"amount\": 100, \"order.isPaid()\": true}}\n  ];\n  edgeCases.forEach(({name, values}) => {\n    const result = run(data.after, values);\n    findings.push(name + ': ' + (result.threw ? 'Throws' : 'Returns ' + result.returned));\n  });\n  return {answer: 'Behavior for edge cases', findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "What happens if the input is zero or if both conditions are met at once?",
+              "name": "edge-case-behavior",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const edgeCases = [\n    {name: 'Zero input', values: {\"amount\": 0}},\n    {name: 'Both conditions met', values: {\"amount\": 100, \"order.isPaid()\": true}}\n  ];\n  edgeCases.forEach(({name, values}) => {\n    const result = run(data.after, values);\n    findings.push(name + ': ' + (result.threw ? 'Throws' : 'Returns ' + result.returned));\n  });\n  return {answer: 'Behavior for edge cases', findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": []
+        }
+      ]
+    },
+    {
+      "id": "stock-release-forgotten",
+      "probe": false,
+      "questions": 2,
+      "precise": 0,
+      "withCase": 0,
+      "functions": 0,
+      "working": 0,
+      "seconds": 98,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "data-integrity",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-hGsbC9/after/stock-release-forgotten/ReservationService.java",
+            "className": "demo.ReservationService",
+            "fieldName": "reserve",
+            "symbol": "demo.ReservationService#reserve(Item, int)",
+            "lineNumber": 4,
+            "evidence": {
+              "methodFingerprint": "sha256:c9cfa53c4298c321f42c4f76f2d641c37d9c616659975e97e828b9b64e40046a",
+              "citations": [
+                "Call: item.setAvailable",
+                "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity * item.getPackSize())",
+                "Statement kind: ExpressionStmt",
+                "Return type: void"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.4",
+                "M1.14",
+                "M1.16"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: item.setAvailable"
+                },
+                {
+                  "id": "M1.4",
+                  "text": "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity * item.getPackSize())"
+                },
+                {
+                  "id": "M1.14",
+                  "text": "Statement kind: ExpressionStmt"
+                },
+                {
+                  "id": "M1.16",
+                  "text": "Return type: void"
+                }
+              ],
+              "dataKeys": [
+                "demo.Item#available"
+              ],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "data-integrity",
+            "considerationId": "discovery:atomic-reservation-update",
+            "question": "Should the reservation update to the item's availability be atomic to ensure data integrity?",
+            "explanation": "The method updates the item's availability by reading the current available quantity, calculating the new quantity, and then writing it back. This operation is not atomic, which could lead to race conditions if multiple reservations are processed concurrently.",
+            "options": [
+              {
+                "label": "Atomic update using transactions",
+                "reason": "Ensures that the read, calculation, and write operations are completed without interruption, maintaining data integrity.",
+                "consequence": "Requires database transaction management, which might introduce overhead but guarantees consistency.",
+                "currentCodeImpact": "The current code does not enforce atomicity, which could lead to inconsistent data states.",
+                "proposedCondition": null
+              },
+              {
+                "label": "Non-atomic update",
+                "reason": "Simplifies the implementation without additional overhead, assuming low concurrency or acceptable data inconsistency.",
+                "consequence": "Risk of race conditions leading to incorrect availability calculations, potentially causing over-reservation.",
+                "currentCodeImpact": "The current code does not enforce atomicity, which could lead to inconsistent data states.",
+                "proposedCondition": null
+              }
+            ]
+          }
+        },
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "concurrency",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-hGsbC9/after/stock-release-forgotten/ReservationService.java",
+            "className": "demo.ReservationService",
+            "fieldName": "reserve",
+            "symbol": "demo.ReservationService#reserve(Item, int)",
+            "lineNumber": 4,
+            "evidence": {
+              "methodFingerprint": "sha256:c9cfa53c4298c321f42c4f76f2d641c37d9c616659975e97e828b9b64e40046a",
+              "citations": [
+                "Call: item.setAvailable",
+                "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity * item.getPackSize())",
+                "Statement kind: ExpressionStmt",
+                "Return type: void"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.4",
+                "M1.14",
+                "M1.16"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: item.setAvailable"
+                },
+                {
+                  "id": "M1.4",
+                  "text": "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity * item.getPackSize())"
+                },
+                {
+                  "id": "M1.14",
+                  "text": "Statement kind: ExpressionStmt"
+                },
+                {
+                  "id": "M1.16",
+                  "text": "Return type: void"
+                }
+              ],
+              "dataKeys": [
+                "demo.Item#available"
+              ],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "concurrency",
+            "considerationId": "discovery:concurrent-reservation-handling",
+            "question": "How should concurrent reservation requests be handled to prevent over-reservation?",
+            "explanation": "The method updates the item's availability without any synchronization mechanism, which could lead to over-reservation if multiple requests are processed concurrently.",
+            "options": [
+              {
+                "label": "Use optimistic locking",
+                "reason": "Allows concurrent updates but checks for conflicts before committing changes, ensuring data consistency.",
+                "consequence": "Requires versioning or timestamp fields in the item entity, and additional logic to handle conflicts.",
+                "currentCodeImpact": "The current code does not handle concurrency, which could lead to over-reservation.",
+                "proposedCondition": null
+              },
+              {
+                "label": "Use pessimistic locking",
+                "reason": "Locks the item during the reservation process, preventing other concurrent updates until the lock is released.",
+                "consequence": "Reduces concurrency and may introduce contention, but guarantees data consistency.",
+                "currentCodeImpact": "The current code does not handle concurrency, which could lead to over-reservation.",
+                "proposedCondition": null
+              },
+              {
+                "label": "Allow concurrent updates",
+                "reason": "Simplifies the implementation without additional overhead, assuming low concurrency or acceptable over-reservation.",
+                "consequence": "Risk of over-reservation leading to inventory discrepancies.",
+                "currentCodeImpact": "The current code does not handle concurrency, which could lead to over-reservation.",
+                "proposedCondition": null
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [],
+      "refused": [],
+      "replies": [
+        {
+          "action": "lookup",
+          "tool": "find_references",
+          "anchor": "M1",
+          "symbol": "demo.ReservationService#reserve(Item, int)",
+          "query": "setAvailable"
+        },
+        {
+          "action": "lookup",
+          "tool": "find_references",
+          "anchor": "M1",
+          "symbol": "demo.ReservationService#reserve(Item, int)",
+          "query": "getAvailable"
+        },
+        {
+          "action": "lookup",
+          "tool": "data_readers",
+          "anchor": "M1",
+          "symbol": "demo.Item#setAvailable(int)",
+          "query": "demo.Item#available"
+        },
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "evidenceIds": [
+                "M1.1",
+                "M1.4",
+                "M1.14",
+                "M1.16"
+              ],
+              "category": "data-integrity",
+              "concernKey": "atomic-reservation-update",
+              "impact": "high",
+              "confidence": "high",
+              "question": "Should the reservation update to the item's availability be atomic to ensure data integrity?",
+              "explanation": "The method updates the item's availability by reading the current available quantity, calculating the new quantity, and then writing it back. This operation is not atomic, which could lead to race conditions if multiple reservations are processed concurrently.",
+              "options": [
+                {
+                  "label": "Atomic update using transactions",
+                  "reason": "Ensures that the read, calculation, and write operations are completed without interruption, maintaining data integrity.",
+                  "consequence": "Requires database transaction management, which might introduce overhead but guarantees consistency.",
+                  "currentCodeImpact": "The current code does not enforce atomicity, which could lead to inconsistent data states.",
+                  "proposedCondition": null
+                },
+                {
+                  "label": "Non-atomic update",
+                  "reason": "Simplifies the implementation without additional overhead, assuming low concurrency or acceptable data inconsistency.",
+                  "consequence": "Risk of race conditions leading to incorrect availability calculations, potentially causing over-reservation.",
+                  "currentCodeImpact": "The current code does not enforce atomicity, which could lead to inconsistent data states.",
+                  "proposedCondition": null
+                }
+              ]
+            },
+            {
+              "anchor": "M1",
+              "evidenceIds": [
+                "M1.1",
+                "M1.4",
+                "M1.14",
+                "M1.16"
+              ],
+              "category": "concurrency",
+              "concernKey": "concurrent-reservation-handling",
+              "impact": "high",
+              "confidence": "high",
+              "question": "How should concurrent reservation requests be handled to prevent over-reservation?",
+              "explanation": "The method updates the item's availability without any synchronization mechanism, which could lead to over-reservation if multiple requests are processed concurrently.",
+              "options": [
+                {
+                  "label": "Use optimistic locking",
+                  "reason": "Allows concurrent updates but checks for conflicts before committing changes, ensuring data consistency.",
+                  "consequence": "Requires versioning or timestamp fields in the item entity, and additional logic to handle conflicts.",
+                  "currentCodeImpact": "The current code does not handle concurrency, which could lead to over-reservation.",
+                  "proposedCondition": null
+                },
+                {
+                  "label": "Use pessimistic locking",
+                  "reason": "Locks the item during the reservation process, preventing other concurrent updates until the lock is released.",
+                  "consequence": "Reduces concurrency and may introduce contention, but guarantees data consistency.",
+                  "currentCodeImpact": "The current code does not handle concurrency, which could lead to over-reservation.",
+                  "proposedCondition": null
+                },
+                {
+                  "label": "Allow concurrent updates",
+                  "reason": "Simplifies the implementation without additional overhead, assuming low concurrency or acceptable over-reservation.",
+                  "consequence": "Risk of over-reservation leading to inventory discrepancies.",
+                  "currentCodeImpact": "The current code does not handle concurrency, which could lead to over-reservation.",
+                  "proposedCondition": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stock-release-forgotten",
+      "probe": true,
+      "questions": 0,
+      "precise": 0,
+      "withCase": 0,
+      "functions": 2,
+      "working": 1,
+      "seconds": 45,
+      "found": [],
+      "steps": [
+        {
+          "method": "demo.ReservationService#reserve(Item, int)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: calls item.setAvailable(0) (example of this outcome)"
+        },
+        {
+          "method": "demo.ReservationService#reserve(Item, int)",
+          "question": "What changed since the last questions?",
+          "outcome": "with item.getAvailable() = 100, quantity = 20, item.getPackSize() = 5 the earlier version calls item.setAvailable(80), the current version calls item.setAvailable(0)\n    Observed data access added: demo.Item#packSize\n    Call count changed: item.getPackSize 0 → 1"
+        },
+        {
+          "method": "demo.ReservationService#reserve(Item, int)",
+          "question": "Which other methods modify the same property, and how do they do it?",
+          "code": "function analyze(data, params) {\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.writes.includes(params.property));\n  return {answer: 'Modifications on ' + params.property + ' in other methods', findings: others.map(m => m.owner + '#' + m.name + ': ' + m.calls.filter(c => c.name === 'setAvailable').map(c => code(c.node)).join(', '))};\n}",
+          "params": {
+            "property": "demo.Item#available"
+          },
+          "outcome": "Modifications on demo.Item#available in other methods Found: demo.Item#setAvailable:; demo.ReleaseService#release:"
+        },
+        {
+          "method": "demo.ReservationService#reserve(Item, int)",
+          "question": "What happens if the input values are zero or exceed the available quantity?",
+          "code": "function analyze(data, params) {\n  const result = run(data.after, params);\n  return {answer: 'Behavior with edge case inputs', findings: ['Returned: ' + result.returned, 'Calls: ' + result.calls.join(', ')]};\n}",
+          "params": {
+            "quantity": "10"
+          },
+          "outcome": "Failed: The findings are the same without any code to analyze, so they do not come from data."
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "Which other methods modify the same property, and how do they do it?",
+              "name": "same-property-modifications",
+              "params": [
+                {
+                  "name": "property",
+                  "value": "demo.Item#available"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.writes.includes(params.property));\n  return {answer: 'Modifications on ' + params.property + ' in other methods', findings: others.map(m => m.owner + '#' + m.name + ': ' + m.calls.filter(c => c.name === 'setAvailable').map(c => code(c.node)).join(', '))};\n}"
+            },
+            {
+              "question": "What happens if the input values are zero or exceed the available quantity?",
+              "name": "edge-case-behavior",
+              "params": [
+                {
+                  "name": "item.getAvailable",
+                  "value": "0"
+                },
+                {
+                  "name": "quantity",
+                  "value": "10"
+                },
+                {
+                  "name": "item.getPackSize",
+                  "value": "5"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const result = run(data.after, params);\n  return {answer: 'Behavior with edge case inputs', findings: ['Returned: ' + result.returned, 'Calls: ' + result.calls.join(', ')]};\n}"
+            }
+          ]
+        },
+        {
+          "questions": []
+        }
+      ]
+    },
+    {
+      "id": "heavy-order-pays",
+      "probe": false,
+      "questions": 1,
+      "precise": 1,
+      "withCase": 0,
+      "functions": 0,
+      "working": 0,
+      "seconds": 35,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "eligibility",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-hGsbC9/after/heavy-order-pays/DeliveryFee.java",
+            "className": "demo.DeliveryFee",
+            "fieldName": "fee",
+            "symbol": "demo.DeliveryFee#fee(int, int)",
+            "lineNumber": 4,
+            "evidence": {
+              "methodFingerprint": "sha256:923936841277821b51306214295a8f483df42a0ee06b01818a387f43b4a20675",
+              "citations": [
+                "Business: Guard: weight > 20",
+                "Business: Return: 12 [inside if weight > 20]",
+                "Business: Guard: total >= 50",
+                "Business: Return: 0 [inside if total >= 50]"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.2",
+                "M1.3",
+                "M1.4"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Business: Guard: weight > 20"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Business: Return: 12 [inside if weight > 20]"
+                },
+                {
+                  "id": "M1.3",
+                  "text": "Business: Guard: total >= 50"
+                },
+                {
+                  "id": "M1.4",
+                  "text": "Business: Return: 0 [inside if total >= 50]"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "eligibility",
+            "considerationId": "discovery:weight-and-total-eligibility",
+            "question": "If both weight > 20 and total >= 50, should the fee be 0 or 12?",
+            "explanation": "The method has two separate conditions that could lead to different return values. If both conditions are met, the behavior is ambiguous.",
+            "options": [
+              {
+                "label": "Return 0 if both conditions are met",
+                "reason": "The first condition (weight > 20) leads to a fee of 12, while the second condition (total >= 50) leads to a fee of 0. The more restrictive condition should take precedence.",
+                "consequence": "Ensures that the fee is 0 only when the total is at least 50, regardless of weight.",
+                "currentCodeImpact": "The current code does not specify the behavior when both conditions are met.",
+                "proposedCondition": null
+              },
+              {
+                "label": "Return 12 if both conditions are met",
+                "reason": "The first condition (weight > 20) leads to a fee of 12, which should take precedence over the second condition (total >= 50).",
+                "consequence": "Ensures that the fee is 12 when the weight is more than 20, regardless of the total.",
+                "currentCodeImpact": "The current code does not specify the behavior when both conditions are met.",
+                "proposedCondition": null
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "evidenceIds": [
+                "M1.1",
+                "M1.2",
+                "M1.3",
+                "M1.4"
+              ],
+              "category": "eligibility",
+              "concernKey": "weight-and-total-eligibility",
+              "impact": "high",
+              "confidence": "high",
+              "question": "If both weight > 20 and total >= 50, should the fee be 0 or 12?",
+              "explanation": "The method has two separate conditions that could lead to different return values. If both conditions are met, the behavior is ambiguous.",
+              "options": [
+                {
+                  "label": "Return 0 if both conditions are met",
+                  "reason": "The first condition (weight > 20) leads to a fee of 12, while the second condition (total >= 50) leads to a fee of 0. The more restrictive condition should take precedence.",
+                  "consequence": "Ensures that the fee is 0 only when the total is at least 50, regardless of weight.",
+                  "currentCodeImpact": "The current code does not specify the behavior when both conditions are met.",
+                  "proposedCondition": null
+                },
+                {
+                  "label": "Return 12 if both conditions are met",
+                  "reason": "The first condition (weight > 20) leads to a fee of 12, which should take precedence over the second condition (total >= 50).",
+                  "consequence": "Ensures that the fee is 12 when the weight is more than 20, regardless of the total.",
+                  "currentCodeImpact": "The current code does not specify the behavior when both conditions are met.",
+                  "proposedCondition": null
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "heavy-order-pays",
+      "probe": true,
+      "questions": 0,
+      "precise": 0,
+      "withCase": 0,
+      "functions": 2,
+      "working": 1,
+      "seconds": 47,
+      "found": [],
+      "steps": [
+        {
+          "method": "demo.DeliveryFee#fee(int, int)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "total = 49, weight = 20: returns 5 (last value of total before the behavior changes)\n    total = 50, weight = 20: returns 0 (first value of total with the other behavior)\n    total = 100, weight = 20: returns 0 (last value of weight before the behavior changes)\n    total = 100, weight = 21: returns 12 (first value of weight with the other behavior)"
+        },
+        {
+          "method": "demo.DeliveryFee#fee(int, int)",
+          "question": "What changed since the last questions?",
+          "outcome": "with total = 12, weight = 100 the earlier version returns 5, the current version returns 12\n    Boolean value introduced: if condition: `weight > 20`"
+        },
+        {
+          "method": "demo.DeliveryFee#fee(int, int)",
+          "question": "Which other methods compare the same properties and with which values?",
+          "code": "function analyze(data, params) {\n  const properties = params.properties.split(', ');\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && properties.some(prop => m.reads.includes(prop)));\n  return {answer: 'Conditions on ' + params.properties + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => properties.some(prop => text.toLowerCase().includes(prop.toLowerCase()))).map(text => m.owner + '#' + m.name + ': ' + text))};\n}",
+          "params": {
+            "properties": "demo.DeliveryFee#total, demo.DeliveryFee#weight"
+          },
+          "outcome": "Found nothing. That does not show there is nothing."
+        },
+        {
+          "method": "demo.DeliveryFee#fee(int, int)",
+          "question": "What happens for inputs the cases leave out: zero, two conditions at once, a value exactly at a limit?",
+          "code": "function analyze(data, params) {\n  const untestedCases = [\n    {total: 0, weight: 0},\n    {total: 49, weight: 21},\n    {total: 50, weight: 21},\n    {total: 20, weight: 20},\n    {total: 20, weight: 21}\n  ];\n  const findings = untestedCases.map(({total, weight}) => {\n    const result = run(data.after, {total, weight});\n    return data.after.owner + '#' + data.after.name + ' with total = ' + total + ', weight = ' + weight + ': returns ' + result.returned;\n  });\n  return {answer: 'Results for untested inputs', findings};\n}",
+          "params": {},
+          "outcome": "Results for untested inputs Found: undefined#fee with total = 0, weight = 0: returns 5; undefined#fee with total = 49, weight = 21: returns 12; undefined#fee with total = 50, weight = 21: returns 12; undefined#fee with total = 20, weight = 20: returns 5; undefined#fee with total = 20, weight = 21: returns 12"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "Which other methods compare the same properties and with which values?",
+              "name": "same-property-conditions",
+              "params": [
+                {
+                  "name": "properties",
+                  "value": "demo.DeliveryFee#total, demo.DeliveryFee#weight"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const properties = params.properties.split(', ');\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && properties.some(prop => m.reads.includes(prop)));\n  return {answer: 'Conditions on ' + params.properties + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => properties.some(prop => text.toLowerCase().includes(prop.toLowerCase()))).map(text => m.owner + '#' + m.name + ': ' + text))};\n}"
+            },
+            {
+              "question": "What happens for inputs the cases leave out: zero, two conditions at once, a value exactly at a limit?",
+              "name": "untested-inputs",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const untestedCases = [\n    {total: 0, weight: 0},\n    {total: 49, weight: 21},\n    {total: 50, weight: 21},\n    {total: 20, weight: 20},\n    {total: 20, weight: 21}\n  ];\n  const findings = untestedCases.map(({total, weight}) => {\n    const result = run(data.after, {total, weight});\n    return data.after.owner + '#' + data.after.name + ' with total = ' + total + ', weight = ' + weight + ': returns ' + result.returned;\n  });\n  return {answer: 'Results for untested inputs', findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": []
+        }
+      ]
+    }
+  ]
+}

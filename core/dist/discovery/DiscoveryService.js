@@ -3,7 +3,8 @@ import { conditionProblem } from "../memory/MonitoringCondition.js";
 import { businessFacts, dataKeyFromFact } from "../semantic/BusinessFacts.js";
 import { controlContextFacts } from "../semantic/ControlContext.js";
 import { DISCOVERY_PATTERN, isQuestionReviewed, methodFingerprint, summarizeDiscoveryFeedback } from "./DiscoveryEvidence.js";
-import { caseImpact, specificPrompt, specificSchema, unspecific } from "./SpecificQuestions.js";
+import { affected, sameDecision, untrue } from "./AnswerCheck.js";
+import { caseImpact, changeQuestion, earlierQuestion, specificPrompt, specificSchema, unspecific } from "./SpecificQuestions.js";
 export const DISCOVERY_BATCH_SIZE = 3;
 export const MAX_BATCH_QUESTIONS = 5;
 const MAX_FACTS = 28;
@@ -117,7 +118,7 @@ function option(value, checks, specific = false, example) {
         if (!conditionProblem(candidate, checks))
             proposedCondition = candidate;
     }
-    return { label, reason, consequence, currentCodeImpact, proposedCondition, ...(requirement ? { requirement } : {}), ...(expected ? { expected } : {}) };
+    return { label, reason, consequence, currentCodeImpact, proposedCondition, ...(requirement ? { requirement } : {}), ...(expected ? { expected } : {}), ...(given.keepsEarlier === true ? { keepsEarlier: true } : {}) };
 }
 /** Method anchors that have no accepted, dismissed or unresolved decision for their current snapshot. */
 export function undecidedAnchors(output, _root) {
@@ -236,7 +237,7 @@ export class DiscoveryService {
         const probed = anchors.length === 1 ? augment?.probed?.[anchors[0].id] : undefined;
         if (probed) {
             const [{ id, facts }] = anchors;
-            facts.push(...probed.constants.map((text, i) => ({ id: `${id}.K${i + 1}`, text })), ...probed.changes.map((text, i) => ({ id: `${id}.D${i + 1}`, text: "Changed: " + text.slice(0, 400) })), ...probed.cases.map((item, i) => ({ id: `${id}.C${i + 1}`, text: `Case: with ${item.inputs}: ${item.result} (${item.note})` })));
+            facts.push(...probed.earlier.map((item, i) => ({ id: `${id}.E${i + 1}`, text: "Earlier decision: " + item.text.slice(0, 400) })), ...probed.constants.map((text, i) => ({ id: `${id}.K${i + 1}`, text })), ...probed.changes.map((text, i) => ({ id: `${id}.D${i + 1}`, text: "Changed: " + text.slice(0, 400) })), ...probed.cases.map((item, i) => ({ id: `${id}.C${i + 1}`, text: `Case: with ${item.inputs}: ${item.result} (${item.note})${affected(item) ? `; earlier version: ${item.before}` : affected(item) === false ? "; the same before the change" : ""}` })));
         }
         const symbols = new Set(anchors.map(a => a.method.symbol));
         const prior = output.memory.decisions.filter(d => symbols.has(d.source.symbol) &&
@@ -341,21 +342,42 @@ ${JSON.stringify(input)}`;
                 " characters; a local model with a small context window may truncate it.");
         }
         if (!probed)
-            return this.ask(prompt, DISCOVERY_SCHEMA, anchors, output, root, checks, catalogQuestions, limit, augment, () => { });
+            return this.accept(await this.provider.generate(prompt, DISCOVERY_SCHEMA), anchors, output, root, checks, catalogQuestions, limit, augment, () => { });
         // A small model corrects a vague question when told what is missing; it seldom avoids one unprompted.
-        const problems = [];
-        const request = (corrections) => this.ask(specificPrompt(input, probed, limit, corrections), specificSchema(anchors[0].id, probed, checks.length > 0, limit), anchors, output, root, checks, catalogQuestions, limit, augment, problem => problems.push(problem));
+        const problems = [], refused = [];
+        const request = async (corrections) => this.accept(await this.provider.generate(specificPrompt(input, probed, limit, corrections), specificSchema(anchors[0].id, anchors[0].facts.map(fact => fact.id), probed, checks.length > 0, limit)), anchors, output, root, checks, catalogQuestions, limit, augment, (problem, value) => { problems.push(problem); if (value)
+            refused.push(value); });
         const first = await request([]);
-        return first.length || !problems.length ? first : request([...problems]);
+        let found = first;
+        if (!first.length && problems.length) {
+            found = await request([...problems]);
+            // After a change some question is better than none, unless DevRecall can write a precise one itself.
+            if (!found.length && probed.changes.length && !probed.change && refused.length) {
+                found = this.accept({ questions: refused.slice(-1) }, anchors, output, root, checks, catalogQuestions, limit, augment, () => { }, true);
+            }
+        }
+        // A decision the change seems to break is always brought up, whatever else the model asks.
+        const broken = probed.earlier.flatMap((item, i) => !item.conflict || found.some(q => q.detection.evidence.earlier?.id === item.id) ? [] :
+            this.accept(earlierQuestion(anchors[0].id, anchors[0].method, probed, i, anchors[0].facts.filter(fact => fact.origin && probed.broken?.some(b => fact.origin.symbol.startsWith(b.then + "("))).map(fact => fact.id).slice(0, 1)), anchors, output, root, checks, catalogQuestions, limit, augment, () => { }, true));
+        if (broken.length)
+            return [...broken, ...found];
+        const changedInputs = new Set(probed.cases.filter(item => affected(item)).map(item => item.inputs));
+        if (!probed.change || found.some(q => changedInputs.has(String(q.detection.evidence.example?.inputs))))
+            return found;
+        console.log("DevRecall: the model had no usable question about the change to " + anchors[0].method.symbol + "; asking about the computed difference.");
+        return [...this.accept(changeQuestion(anchors[0].id, anchors[0].method, probed.change, probed), anchors, output, root, checks, catalogQuestions, limit, augment, () => { }, true), ...found].slice(0, limit);
     }
-    async ask(prompt, schema, anchors, output, root, checks, catalogQuestions, limit, augment, onProblem) {
+    accept(reply, anchors, output, root, checks, catalogQuestions, limit, augment, onProblem, builtIn = false) {
         const source = output.analysis.sourceFacts;
-        const raw = object(await this.provider.generate(prompt, schema));
+        const raw = object(reply);
         console.log("Raw discovery response:", JSON.stringify(raw, null, 2));
         if (!Array.isArray(raw?.questions))
             throw new Error("Invalid discovery response: questions array required.");
         const candidates = [];
-        const reject = (why, anchorId) => console.log("DevRecall: discovery question rejected" + (anchorId ? " (" + anchorId + ")" : "") + ": " + why);
+        const reject = (why, anchorId, question, vague) => {
+            console.log("DevRecall: discovery question rejected" + (anchorId ? " (" + anchorId + ")" : "") + ": " + why);
+            onProblem((typeof question === "string" ? `"${question.slice(0, 160)}": ` : "") + why, vague);
+        };
         for (const value of raw.questions.slice(0, MAX_BATCH_QUESTIONS)) {
             const q = object(value);
             if (!q) {
@@ -364,11 +386,18 @@ ${JSON.stringify(input)}`;
             }
             const anchor = anchors.find(a => a.id === q.anchor);
             const tag = String(q.anchor);
-            const key = slug(q.concernKey), category = slug(q.category);
+            // "Eligibility / pricing" is a usable category; only its spelling is not.
+            const tidy = (value) => slug(augment?.probed?.[tag] && typeof value === "string" ? value.replace(/([a-z])([A-Z])/g, "$1-$2").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "") : value);
+            let key = tidy(q.concernKey);
+            const category = tidy(q.category);
             const question = string(q.question), explanation = string(q.explanation);
             if (!anchor) {
                 reject("unknown anchor " + tag);
                 continue;
+            }
+            // After a change the same concern may be decided anew, so it needs a name of its own.
+            if (key && anchor && augment?.probed?.[anchor.id]?.changes.length && output.memory.decisions.some(d => d.status === "accepted" && d.source.symbol === anchor.method.symbol && d.considerationId === "discovery:" + key)) {
+                key = key.slice(0, 55).replace(/-+$/, "") + "-" + methodFingerprint(anchor.method).slice(7, 13);
             }
             if (!key || !category) {
                 reject("invalid concernKey or category", tag);
@@ -388,6 +417,7 @@ ${JSON.stringify(input)}`;
             }
             const probed = augment?.probed?.[anchor.id];
             const example = probed?.cases[Number(new RegExp("^" + anchor.id + "\\.C(\\d+)$").exec(String(q.case))?.[1]) - 1];
+            const earlier = probed?.earlier[Number(new RegExp("^" + anchor.id + "\\.E(\\d+)$").exec(String(q.earlier))?.[1]) - 1];
             // The case a question is about is evidence for it, whether or not the model listed it.
             if (example && Array.isArray(q.evidenceIds) && !q.evidenceIds.includes(q.case))
                 q.evidenceIds = [q.case, ...q.evidenceIds].slice(0, 4);
@@ -424,10 +454,18 @@ ${JSON.stringify(input)}`;
                 reject("options are duplicated or non-committal", tag);
                 continue;
             }
-            const vague = probed && unspecific(question, validOptions, anchor.facts.map(f => f.text), evidence.map(f => f.text), anchor.method);
+            const texts = anchor.facts.map(f => f.text), vague = probed && !builtIn && unspecific(question, validOptions, texts, texts, anchor.method);
             if (vague) {
-                reject(vague, tag);
-                onProblem(`"${question.slice(0, 160)}": ${vague}`);
+                reject(vague, tag, question, value);
+                continue;
+            }
+            const wrong = probed && !builtIn && untrue(question, validOptions, example, earlier !== undefined, probed, anchor.method, anchor.id);
+            if (wrong) {
+                reject(wrong, tag, question);
+                continue;
+            }
+            if (probed && !builtIn && candidates.some(other => sameDecision({ options: other.result.question.options, example: other.result.detection.evidence.example !== undefined }, { options: validOptions, example: example !== undefined }))) {
+                console.log("DevRecall: left out a question that repeats another one: " + question);
                 continue;
             }
             // Deterministic guard against exact known consideration IDs and repeated question text.
@@ -455,6 +493,8 @@ ${JSON.stringify(input)}`;
                         dataKeys: [...new Set(evidence.map(f => dataKeyFromFact(f.text)).filter((k) => !!k))],
                         impact: q.impact, confidence: q.confidence,
                         ...(example ? { example: { inputs: example.inputs, result: example.result } } : {}),
+                        ...(earlier ? { earlier } : {}),
+                        ...(builtIn ? { writtenBy: "devrecall" } : {}),
                         ...(investigated.length ? { investigated } : {}) } },
                 question: { category, considerationId: "discovery:" + key, question, explanation,
                     options: validOptions }

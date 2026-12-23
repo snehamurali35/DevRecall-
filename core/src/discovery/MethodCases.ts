@@ -11,8 +11,11 @@ export interface MethodCase {
     result: string;
     /** Why this case was picked. */
     note: string;
+    /** What the earlier version did on the same inputs, when the method changed. */
+    before?: string;
 }
-export interface MethodCases { cases: MethodCase[]; undecided: string | null }
+/** `trials` are further runs, to test rules on. They are not shown to the model. */
+export interface MethodCases { cases: MethodCase[]; trials: MethodCase[]; undecided: string | null }
 
 const MAX_CASES = 8;
 const MAX_RESULT = 220;
@@ -22,13 +25,14 @@ const EXPLORE = String.raw`(() => {
     // A limit often sits in a helper: verify(account, amount) compares with DAILY_LIMIT.
     const helpers = data.methods.filter(m => m.tree && data.after.calls.some(c => c === m.name || c.endsWith("." + m.name))).slice(0, 6);
     const simulator = __simulator(data, undefined), limits = __literals([data.after, ...helpers]).near.filter((n, i, all) => all.includes(n - 1) && all.includes(n + 1));
-    const cases = [], seen = new Set(), found = new Set();
+    const cases = [], trials = [], tried = new Set(), seen = new Set(), found = new Set();
     let undecided = null, runs = 0;
     const play = r => { runs++; const o = r.play(data.after).result; if (o.undecided) { undecided = undecided || o.undecided; return null; } return o; };
     const text = o => __describeRun(o);
     // Numbers, and texts passed on, differ for almost every input. What the method decides shows in the rest.
     const returned = o => { const shown = o.show(o.returned); return typeof o.returned === "number" ? "number" : /^[\w$.]+$|^"[^"]*"$/.test(shown) ? shown : shown.replace(/"[^"]*"|\b\d+(?:\.\d+)?\b/g, "#"); };
     const kind = o => JSON.stringify([o.threw, returned(o), o.calls.map(c => c.replace(/[(=].*$/s, "").trim())]);
+    const earlier = r => { if (!data.before || !data.before.tree) return undefined; const o = r.play(data.before).result; return o.undecided ? undefined : text(o); };
     /** Runs with some inputs replaced, and puts the originals back. */
     const withInputs = (r, changes, use) => {
         const old = Object.keys(changes).map(name => [name, r.values.get(name)]);
@@ -39,17 +43,18 @@ const EXPLORE = String.raw`(() => {
     const constants = __literals([data.after]).constants;
     const others = v => typeof v === "number" ? [v + 1, v + far, 0] : typeof v === "boolean" ? [!v] : v === null ? [] : __constantName(v) ? [...constants.filter(c => c !== v && c.replace(/[^.]*$/, "") === v.replace(/[^.]*$/, "")).slice(0, 4), v.replace(/[^.]*$/, "ANOTHER_VALUE")] : __isText(v) ? ['"another text"'] : [];
     const relevant = r => {
-        const base = play(r);
-        return base ? [...r.values.keys()].filter(__simpleName).filter(name => others(r.values.get(name)).some(v => withInputs(r, {[name]: v}, o => text(o) !== text(base)))) : [];
+        const base = play(r), before = base && earlier(r);
+        return base ? [...r.values.keys()].filter(__simpleName).filter(name => others(r.values.get(name)).some(v => withInputs(r, {[name]: v}, o => text(o) !== text(base) || earlier(r) !== before))) : [];
     };
     // An input that matters in some run is shown in every run: "any input" would be wrong when two conditions hide each other.
     const matters = new Set();
     for (let i = 0; i < 12; i++) relevant(simulator.round(i === 0)).forEach(name => matters.add(name));
+    const describe = r => [...matters].filter(name => r.values.has(name)).slice(0, 6).map(name => name + " = " + (r.values.get(name) === name ? "present" : String(r.values.get(name)))).join(", ") || "any input";
     const add = (r, note, changes = {}) => withInputs(r, changes, o => {
-        const inputs = [...matters].filter(name => r.values.has(name)).slice(0, 6).map(name => name + " = " + (r.values.get(name) === name ? "present" : String(r.values.get(name)))).join(", ") || "any input";
+        const inputs = describe(r);
         if (seen.has(inputs)) return;
         seen.add(inputs);
-        cases.push({inputs, result: text(o), note});
+        cases.push({inputs, result: text(o), note, before: earlier(r)});
     });
     for (let i = 0; i < 40 && runs < 2000; i++) {
         const r = simulator.round(i === 0), base = play(r);
@@ -84,26 +89,30 @@ const EXPLORE = String.raw`(() => {
             add(r, a + " and " + b + " both true", {[a]: true, [b]: true});
             add(r, "only " + a, {[a]: true, [b]: false});
         }
+        const inputs = describe(r);
+        if (trials.length < 24 && !tried.has(inputs)) { tried.add(inputs); trials.push({inputs, result: text(base), note: "", before: earlier(r)}); }
         const outcome = "outcome " + kind(base);
         if (!found.has(outcome) && found.size < 60) { found.add(outcome); add(r, "example of this outcome"); }
     }
-    return {cases, undecided};
+    return {cases, trials, undecided};
 })()`;
 
 /** Places where the behavior changes first: they carry a decision, an ordinary example does not. */
 const rank = (item: MethodCase) => /^(?:last|first) value/.test(item.note) ? 0 : /both true|^only /.test(item.note) ? 1 : 2;
 
+/** The simulator's stand-in for "a value the code does not name". */
+export const plainValues = (text: string) => text.replace(/\b(?:\w+\.)*?(\w+)\.ANOTHER_VALUE\b/g, "another $1");
+
 export async function methodCases(data: AnalysisData): Promise<MethodCases> {
-    if (!data.after.shape) return { cases: [], undecided: "the code of this method is not available" };
+    if (!data.after.shape) return { cases: [], trials: [], undecided: "the code of this method is not available" };
     try {
         const clip = (text: string) => text.length <= MAX_RESULT ? text : text.slice(0, MAX_RESULT - 1) + "…";
-        // The simulator's stand-in for "a value the code does not name".
-        const plain = (text: string) => text.replace(/\b(?:\w+\.)*?(\w+)\.ANOTHER_VALUE\b/g, "another $1");
         const { value, error } = await inSandbox<MethodCases>(EXPLORE, data);
-        if (!value) return { cases: [], undecided: error ?? "no result" };
+        if (!value) return { cases: [], trials: [], undecided: error ?? "no result" };
+        const clean = (item: MethodCase): MethodCase => ({ inputs: plainValues(item.inputs), result: clip(plainValues(item.result)), note: item.note, ...(item.before === undefined ? {} : { before: clip(plainValues(item.before)) }) });
         const outcomes = value.cases.filter(item => rank(item) === 2).slice(0, 3), decisive = value.cases.filter(item => rank(item) < 2).sort((a, b) => rank(a) - rank(b));
-        return { cases: [...decisive.slice(0, MAX_CASES - outcomes.length), ...outcomes].map(item => ({ ...item, inputs: plain(item.inputs), result: clip(plain(item.result)) })), undecided: value.undecided };
+        return { cases: [...decisive.slice(0, MAX_CASES - outcomes.length), ...outcomes].map(clean), trials: value.trials.map(clean), undecided: value.undecided };
     } catch (error) {
-        return { cases: [], undecided: String(error).slice(0, 200) };
+        return { cases: [], trials: [], undecided: String(error).slice(0, 200) };
     }
 }

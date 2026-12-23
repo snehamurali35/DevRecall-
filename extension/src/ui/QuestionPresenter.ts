@@ -31,8 +31,32 @@ type IntentItem = vscode.QuickPickItem & (
     { intentKind: "dismiss" }
 );
 
+type EarlierDecision = { id: string; text: string };
+
 export class QuestionPresenter {
+    /** Asks the question and, when it is about an earlier decision, whether the answer takes its place. */
     async present(
+        result: GeneratedQuestion,
+        analysis: AnalysisResult,
+        checks: SupportedCheck[],
+        validator: DecisionValidator
+    ): Promise<ConfirmedAnswer | undefined> {
+        const answer = await this.ask(result, analysis, checks, validator);
+        const earlier = result.detection.evidence?.earlier as EarlierDecision | undefined;
+        if (!answer?.intentConfirmed || !earlier || answer.keepsEarlier) {
+            return answer;
+        }
+        const choice = await vscode.window.showQuickPick([
+            { label: "Replace the earlier decision", detail: "It stays in decisions.json as history and is no longer checked.", replace: true },
+            { label: "Keep both", detail: "Later changes are checked against both.", replace: false }
+        ], { title: "You decided earlier: " + earlier.text, placeHolder: "New: " + (answer.requirement ?? answer.reason), ignoreFocusOut: true });
+        if (!choice) {
+            return undefined;
+        }
+        return choice.replace ? { ...answer, replaces: earlier.id } : answer;
+    }
+
+    private async ask(
         result: GeneratedQuestion,
         analysis: AnalysisResult,
         checks: SupportedCheck[],
@@ -47,7 +71,7 @@ export class QuestionPresenter {
                 intentKind: "answer",
                 label: option.label,
                 // A question about a concrete case shows what will be remembered, and what the code does now as computed.
-                detail: option.requirement ? `Saves: ${option.requirement} | ${option.currentCodeImpact}`
+                detail: option.keepsEarlier ? `Keeps: ${option.requirement} | ${option.currentCodeImpact}` : option.requirement ? `Saves: ${option.requirement} | ${option.currentCodeImpact}`
                     : `AI assessment (not verified): ${option.currentCodeImpact}` + (evidence ? ` | Evidence: ${evidence}` : ""),
                 option
             }));
@@ -128,6 +152,7 @@ export class QuestionPresenter {
         return {
             label: option.label,
             reason: option.requirement ?? option.label,
+            ...(option.keepsEarlier ? { keepsEarlier: (result.detection.evidence?.earlier as EarlierDecision | undefined)?.id } : {}),
             ...(option.requirement ? { requirement: option.requirement } : {}),
             ...(option.expected ? { expected: option.expected } : {}),
             consequence: option.consequence,

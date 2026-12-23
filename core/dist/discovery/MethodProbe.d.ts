@@ -14,6 +14,8 @@ export interface ProbeOptions {
     before?: SourceFacts;
     /** Methods to ask about; the others were asked about before and did not change. */
     only?: ReadonlySet<string>;
+    /** Decisions that historical verification reported as possibly broken. */
+    conflicting?: ReadonlySet<string>;
     /** Each method takes two to four model calls. Changed methods are taken first. */
     maxMethods?: number;
     /** Cheap check that a file still matches the index. */
@@ -39,6 +41,7 @@ export interface ProbeResult extends ProbedMethod {
         source: InvestigatedSource | undefined;
     }[];
 }
+export declare const brokenText: ({ then, says, inputs, before, after }: NonNullable<ProbedMethod["broken"]>[number]) => string;
 /** Handing back a field, or storing one, holds no decision worth a question. */
 export declare const isAccessor: ({ method }: Anchor) => boolean;
 export declare class MethodProbe {
@@ -47,6 +50,7 @@ export declare class MethodProbe {
     private readonly options;
     constructor(provider: AIProvider, index: DependencyIndex, options: ProbeOptions);
     probe(anchor: Anchor, output: AnalyzerOutput, root: string, file: string, linked: string[]): Promise<ProbeResult>;
+    private earlier;
     private report;
     private investigate;
     private remember;

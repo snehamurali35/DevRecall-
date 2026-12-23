@@ -186,7 +186,7 @@ export async function relationsBetween(data, others) {
             return [];
         const run = (first, second) => `${data.after.name} ${first}, then ${then} ${second}`;
         if (tally.broken)
-            return [{ then, kind: "broken", text: `Relation "${says}", when ${then} runs after ${data.after.name}: true for the recorded version on all ${tally.inputs} example inputs, no longer true for the current version. ` +
+            return [{ then, kind: "broken", says, example: { inputs: tally.example.inputs, before: tally.example.otherBefore ?? "", after: tally.example.otherAfter ?? "" }, text: `Relation "${says}", when ${then} runs after ${data.after.name}: true for the recorded version on all ${tally.inputs} example inputs, no longer true for the current version. ` +
                         `With ${tally.example.inputs}: recorded: ${run(tally.example.before, tally.example.otherBefore)}; current: ${run(tally.example.after, tally.example.otherAfter)} (relation broken)` }];
         return tally.repaired && tally.held ? [{ then, kind: "holds", text: `Relation "${says}", when ${then} runs after ${data.after.name}: true for the current code on all ${tally.inputs} example inputs. The recorded version would not fit ${then} as it is now, so both were changed together. ` +
                     `With ${tally.held.inputs}: ${run(tally.held.after, tally.held.otherAfter)} (relation holds)` }] : [];

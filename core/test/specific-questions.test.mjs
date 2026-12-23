@@ -79,10 +79,26 @@ test("a method that generated code found becomes a dependency when the question 
 test("a vague question is refused, corrected once, and never shown", async () => {
     const corrected = scripted([[readers]], [vague], [precise]);
     assert.equal((await ask(corrected.provider, {})).length, 1);
-    assert.match(corrected.prompts.final[1], /Your last questions were refused[\s\S]*does not say which value/);
+    assert.match(corrected.prompts.final[1], /Your last questions were refused[\s\S]*names no concrete detail/);
     const stubborn = scripted([[readers]], [vague]);
     assert.deepEqual(await ask(stubborn.provider, {}), []);
     assert.equal(stubborn.prompts.final.length, 2);
+    const unsure = scripted([[readers]], [{ ...precise, confidence: "medium" }], [precise]);
+    assert.equal((await ask(unsure.provider, {})).length, 1);
+});
+
+test("a changed method gets a question about the computed difference when the model asks nothing", async () => {
+    // First run with qwen2.5-coder:14b: it returned an empty list for every method.
+    const { provider, prompts } = scripted([[readers]], []), before = source(file, applies(">="));
+    const [question] = await ask(provider, { before });
+    assert.equal(question.question.question, 'SeniorDiscount#applies now decides with "customer.getAge() > 65" instead of "customer.getAge() >= 65". With customer.getAge() = 65, the earlier version returns true, and the current version returns false. Which behavior is intended?');
+    assert.deepEqual(question.question.options.map(o => o.requirement), ['SeniorDiscount#applies must decide with "customer.getAge() > 65"; with customer.getAge() = 65 it returns false', 'SeniorDiscount#applies must decide with "customer.getAge() >= 65"; with customer.getAge() = 65 it returns true']);
+    assert.match(question.question.options[0].currentCodeImpact, /already does this/);
+    assert.equal(question.detection.evidence.writtenBy, "devrecall");
+    assert.match(prompts.final[0], /Write 1 to 2 questions/);
+    assert.doesNotMatch(prompts.final[0], /"questions":\[\]/);
+    // Nothing changed: silence is accepted.
+    assert.deepEqual(await ask(scripted([[readers]], []).provider, { before: source(file, applies(">")) }), []);
 });
 
 test("a failed function is corrected once; without any the computed cases still carry the question", async () => {
@@ -123,7 +139,7 @@ test("precise and vague wording", () => {
     assert.equal(check("Orders#submit saves an order of exactly 100. Should it?", ...rules), undefined);
     assert.equal(check("Should submit() call store.save before the total is above LIMIT?", ...rules), undefined);
     assert.equal(check("Should an order with a total of 100 be saved?", "Orders with a total of 100 must be saved", rules[1]), undefined);
-    assert.match(check("Should large orders be saved?", ...rules), /does not say which value/);
+    assert.match(check("Should large orders be saved?", ...rules), /names no concrete detail/);
     assert.match(check("Orders#submit saves an order of exactly 100. Should it?", "Orders#submit must handle 100 appropriately", rules[1]), /appropriately/);
     assert.match(check("Orders#submit saves an order of exactly 100. Should it?", "Yes", rules[1]), /cannot be read alone/);
     assert.match(check("Orders#submit saves an order of exactly 100. Should notifyCustomer run?", ...rules), /notifyCustomer/);
@@ -139,4 +155,66 @@ test("expected outcomes are compared with the computed one only when both are cl
     assert.equal(meetsExpectation("calls stock.reserve(cart), then bank.charge(cart)", "calls stock.reserve(cart), then bank.charge(cart)"), true);
     assert.equal(meetsExpectation("calls stock.reserve(cart)", "does not call stock.reserve(cart)"), undefined);
     assert.equal(meetsExpectation("returns true", "the discount applies"), undefined);
+});
+
+const earlier = { id: "DEC-1234", category: "eligibility", considerationId: "discovery:minimum-age", title: "From which age?", reason: "x", requirement: "SeniorDiscount#applies must return true for every customer aged 65 or older",
+    source: { file: "SeniorDiscount.java", symbol: applies(">").symbol, fingerprint: "old", patternId: "AI_DISCOVERED_CONCERN" }, condition: null, consequence: "c", status: "accepted" };
+const askAgain = (provider, probe) => quiet(() => { const saved = output(applies(">")); saved.memory.decisions.push(earlier); return service(provider, { before: source(file, applies(">=")), ...probe }).generate(saved, root, [], [], 5); });
+
+test("a change that breaks an earlier decision asks whether it still holds or there is a new intent", async () => {
+    const { provider, prompts } = scripted([[readers]], [precise]);
+    const [first, second] = await askAgain(provider, { conflicting: new Set(["DEC-1234"]) });
+    assert.match(first.question.question, /^You decided earlier: ".*65 or older"\. SeniorDiscount#applies now decides with "customer\.getAge\(\) > 65" instead of "customer\.getAge\(\) >= 65"\. With customer\.getAge\(\) = 65, .* Does that decision still hold\?$/);
+    assert.deepEqual(first.question.options.map(o => [o.keepsEarlier ?? false, o.requirement]), [[true, earlier.requirement], [false, 'SeniorDiscount#applies must decide with "customer.getAge() > 65"; with customer.getAge() = 65 it returns false']]);
+    assert.equal(first.detection.evidence.earlier.id, "DEC-1234");
+    assert.match(prompts.final[0], /Earlier decision: SeniorDiscount#applies must return true/);
+    // The model reused the concern of the accepted decision. After a change that is a new question.
+    assert.match(second.question.considerationId, /^discovery:minimum-age-[0-9a-f]{6}$/);
+});
+
+test("the model can tie its question to an earlier decision, and one without a conflict is not forced", async () => {
+    const tied = await askAgain(scripted([[readers]], [{ ...precise, earlier: "M1.E1" }]).provider, { conflicting: new Set(["DEC-1234"]) });
+    assert.deepEqual(tied.map(q => q.detection.evidence.earlier?.id), ["DEC-1234"]);
+    const free = await askAgain(scripted([[readers]], [precise]).provider, {});
+    assert.deepEqual(free.map(q => q.detection.evidence.earlier), [undefined]);
+});
+
+test("a new intent retires the earlier decision, the same intent is confirmed", async () => {
+    const { mkdtemp, rm } = await import("node:fs/promises"), { tmpdir } = await import("node:os"), { join } = await import("node:path"), { DecisionStore } = await import("../dist/memory/DecisionStore.js");
+    const folder = await mkdtemp(join(tmpdir(), "devrecall-replace-"));
+    try {
+        const store = new DecisionStore(folder), next = { ...earlier, id: "DEC-2", requirement: "SeniorDiscount#applies must return true only above 65" };
+        await store.save(earlier);
+        await store.confirmAgain("DEC-1234", "2026-12-23");
+        assert.deepEqual((await store.load()).decisions[0].evidence, ["Evidence: Confirmed again: 2026-12-23"]);
+        await store.replace(next, "DEC-1234");
+        const { decisions } = await store.load();
+        assert.deepEqual(decisions.map(d => [d.id, d.status]), [["DEC-1234", "superseded"], ["DEC-2", "accepted"]]);
+        assert.ok(decisions[0].evidence.includes("Replaced by DEC-2"));
+        await assert.rejects(store.replace({ ...next, id: "DEC-3" }, "DEC-missing"), /no longer exists/);
+        assert.equal((await store.load()).decisions.length, 2);
+    } finally { await rm(folder, { recursive: true, force: true }); }
+});
+
+test("a detail in plain words is specific, without any number", () => {
+    const facts = ["Case: with any input: calls gateway.charge(cart), then inventory.reserve(cart) (the case that changed)"];
+    const check = (question, ...rules) => unspecific(question, rules.map((requirement, i) => ({ label: "answer " + i, requirement })), facts, facts, { methodName: "checkout", symbol: "demo.CheckoutService#checkout(Cart)", parameterNames: ["cart"] });
+    const rules = ["Stock must be reserved before the customer is charged, so that nobody pays for something that is sold out", "The customer must be charged before stock is reserved"];
+    assert.equal(check("The customer is charged before the stock is reserved. What is this order meant to protect?", ...rules), undefined);
+    assert.match(check("Is the order of steps right?", ...rules), /names no concrete detail/);
+});
+
+test("a rule is tested on the runs of both versions", async () => {
+    const { untrue } = await import("../dist/discovery/AnswerCheck.js");
+    const cases = [["total = 12, weight = 100", "returns 12", "returns 5"], ["total = 50, weight = 20", "returns 0", "returns 0"], ["total = 100, weight = 21", "returns 12", "returns 0"]].map(([inputs, result, before]) => ({ inputs, result, before, note: "" }));
+    const probed = { cases, changes: ["x"], constants: ["Constant used: HEAVY = 20"], earlier: [], findings: [] };
+    const check = (at, earlier, ...rules) => untrue("DeliveryFee#fee?", rules.map((requirement, i) => ({ label: "answer " + i, requirement })), cases[at], earlier, probed, { methodName: "fee" }, "M1");
+    const free = "DeliveryFee#fee must return 0 for every total of 50 or more", heavy = "DeliveryFee#fee must return 12 for every weight above 20";
+    assert.equal(check(2, true, free, heavy), undefined);
+    assert.match(check(2, true, "DeliveryFee#fee must return 0 for every weight of 21 or more", heavy), /not true for fee: with total = 12, weight = 100 it returns 12, and before the change it returns 5/);
+    assert.match(check(1, true, free, heavy), /same as before the change.*M1\.C1, M1\.C3/);
+    assert.match(check(2, false, "DeliveryFee#fee must return 12", heavy), /Name the condition/);
+    // Conditions in other words cannot be tested, so they are not refused.
+    assert.equal(check(2, false, "DeliveryFee#fee must return 0 when the customer is a member", heavy), undefined);
+    assert.match(untrue("Is this meant exactly at the weight limit?", [{ label: "Yes", requirement: heavy }, { label: "No", requirement: free }], cases[2], false, probed, { methodName: "fee" }, "M1"), /HEAVY = 20/);
 });

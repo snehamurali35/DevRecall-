@@ -150,6 +150,28 @@ export interface ProbedMethod {
     constants: string[];
     /** What changed since the method was last asked about, citable as M1.D1, ... */
     changes: string[];
+    /** What the developer decided about this method before, citable as M1.E1, ... `conflict` when verification saw the change break it. */
+    earlier: {
+        id: string;
+        text: string;
+        conflict: boolean;
+    }[];
+    /** More runs, to test the rules of the answers on. */
+    trials?: MethodCase[];
+    /** Something this and another method did together before the change and no longer do. */
+    broken?: {
+        then: string;
+        says: string;
+        inputs: string;
+        before: string;
+        after: string;
+    }[];
+    /** An input for which the change gave another result. It is also the first case. */
+    change?: {
+        inputs: string;
+        before: string;
+        after: string;
+    };
 }
 export interface DiscoveryAugment {
     facts?: Record<string, string[]>;
@@ -163,6 +185,6 @@ export declare class DiscoveryService {
     constructor(provider: AIProvider);
     generate(output: AnalyzerOutput, root: string, registeredChecks: SupportedCheck[], catalogQuestions: GeneratedQuestion[], limit: number, augment?: DiscoveryAugment, anchorIds?: string[]): Promise<GeneratedQuestion[]>;
     private generateBatch;
-    private ask;
+    private accept;
 }
 export {};

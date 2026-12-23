@@ -1,10 +1,11 @@
+import path from "node:path";
 import { analysisData } from "../semantic/AnalysisData.js";
-import { compareVersions, normalizeCode, parameterName, runGrounded } from "../semantic/AnalysisSandbox.js";
+import { compareVersions, normalizeCode, parameterName, relationsBetween, runGrounded } from "../semantic/AnalysisSandbox.js";
 import { analysisName } from "../semantic/AnalysisToolbox.js";
 import { captureSemanticBaseline, planSemanticReviews, semanticFacts } from "../semantic/SemanticEvidence.js";
 import { constantFact } from "../semantic/ShownValues.js";
 import { DISCOVERY_PATTERN, methodFingerprint } from "./DiscoveryEvidence.js";
-import { methodCases } from "./MethodCases.js";
+import { methodCases, plainValues } from "./MethodCases.js";
 const MAX_ROUNDS = 2;
 const MAX_FUNCTIONS = 2;
 const MAX_FINDINGS = 4;
@@ -12,10 +13,10 @@ const MAX_TOOLS = 8;
 /** Contract for the functions the model writes here. Same helpers as ANALYSIS_GUIDE in AnalysisSandbox, other purpose. */
 const PROBE_GUIDE = `Write plain JavaScript: function analyze(data, params) { ...; return {answer: "one sentence", findings: ["Class#method: detail", ...]}; }
 data.after: the method under review, {symbol, name, calls:["payments.refund"], constants, tree}.
-data.methods: all methods of the project, [{owner, name, annotations, calls:["store.save"], returnType, constants, tree, reads, writes}]. calls are strings; reads and writes list properties such as "demo.Order#status"; tree is null for interface methods. The method under review is one of them: leave it out with m.symbol !== data.after.symbol.
+data.methods: all methods of the project, [{owner, name, annotations, calls:["store.save"], returnType, constants, tree, reads, writes}]. m.calls holds strings, so m.calls.filter(c => c.name) finds nothing: use calls(m.tree) for objects with name and args; reads and writes list properties such as "demo.Order#status"; tree is null for interface methods. The method under review is one of them: leave it out with m.symbol !== data.after.symbol.
 A tree node is {type, text, children, parent}; type is a JavaParser class such as IfStmt (children[0] is the condition), BinaryExpr, MethodCallExpr, ReturnStmt, ThrowStmt, TryStmt.
-Helpers: nodes(tree, "IfStmt") all nodes of a type; calls(tree) -> [{name, target, args, node}]; names(node) identifiers inside; code(node) short text such as total > 100.
-run(method, values) runs a method on example values and returns {returned, threw, calls, state, undecided}. values maps parameters and getters to values: {"amount": 100, "order.isPaid()": false}.
+Helpers: nodes(tree, "IfStmt") all nodes of a type; calls(tree) -> [{name, target, args, node}]; names(node) identifiers inside; code(node) the source text, such as customer.getAge() > MINIMUM_AGE. It never contains "demo.Customer#age": search it for getAge or the name of the constant.
+run(method, values) runs a method on example values and returns {returned, threw, calls, state, undecided}. values maps parameters and getters to values: {"amount": 100, "order.isPaid()": false}. Use exactly the names in inputsForRun; other names have no effect.
 params: {name: string} values you supply. Every params.x in the code must be listed in params with a value. There is no file, network, import, require or console.
 findings must come from data and name the method they are about; return [] when nothing was found.`;
 const EXAMPLE = {
@@ -23,6 +24,13 @@ const EXAMPLE = {
     params: [{ name: "property", value: "demo.Order#total" }],
     code: "function analyze(data, params) {\n  const word = params.property.split('#')[1].toLowerCase();\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(params.property));\n" +
         "  return {answer: 'Conditions on ' + params.property + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => text.toLowerCase().includes(word)).map(text => m.owner + '#' + m.name + ': ' + text))};\n}"
+};
+/** "with order.getTotal() = 100, vip = true: returns ..." holds the exact names run() needs. */
+const inputNames = (cases) => [...new Set(cases.flatMap(text => [...text.replace(/: (?:returns|throws|calls|makes|does) .*$/s, "").matchAll(/(?:^with |, )([\w$.]+(?:\(\))?) = /g)].map(match => match[1])))];
+const RUN_EXAMPLE = {
+    question: "What does the method return for an amount of zero, with and without a coupon?", name: "zero-amount", params: [],
+    code: "function analyze(data, params) {\n  const findings = [];\n  for (const amount of [0, 1]) for (const coupon of [true, false]) {\n    const out = run(data.after, {'order.getAmount()': amount, 'order.hasCoupon()': coupon});\n" +
+        "    if (!out.undecided) findings.push(data.after.name + ': amount ' + amount + ', coupon ' + coupon + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  }\n  return {answer: 'Results for small amounts', findings};\n}"
 };
 const SCHEMA = { type: "object", additionalProperties: false, required: ["questions"], properties: { questions: { type: "array", minItems: 1, maxItems: MAX_FUNCTIONS, items: {
                 type: "object", additionalProperties: false, required: ["question", "name", "params", "code"], properties: {
@@ -46,17 +54,28 @@ function changeJob(anchor, output, root, file, before) {
 }
 /** An annotation or modifier can matter although the body behaves the same. */
 const declarationChanged = (job) => job.evidence.some(fact => (fact.kind === "added" || fact.kind === "removed") && /(?:annotation|Annotation value|Modifier): /.test(fact.text));
+const changeText = (change) => `with ${change.inputs} the earlier version ${change.before}, the current version ${change.after}`;
+export const brokenText = ({ then, says, inputs, before, after }) => `when ${then} runs afterwards, ${says}: true before the change, no longer true. With ${inputs}, ${then} ${before} before and ${after} now`;
+/** With 100 in stock and 20 packs of 5, "takes everything" and "takes 20 * 5" both leave 0. An example without a 0 tells them apart. */
+function telling(change, trials) {
+    const form = (text) => text.replace(/-?\d+(?:\.\d+)?/g, "#"), plain = (text) => !/(?<![\w.])(?:-\d|0(?![\w.]))/.test(text);
+    if (plain(change.after) || !/\.set\w+\(-?\d/.test(change.after))
+        return change;
+    const better = trials.find(item => item.before !== undefined && item.before !== item.result && form(item.result) === form(change.after) && form(item.before) === form(change.before) && plain(item.result) && plain(item.before) && plain(item.inputs));
+    return better ? { inputs: better.inputs, before: better.before, after: better.result } : change;
+}
 async function describeChange(job, data) {
     const comparison = await compareVersions(data), example = comparison?.example;
     // Rewritten without another result: the old question about it, if any, still stands and there is no new one.
     if (comparison?.tried && !declarationChanged(job))
-        return [];
+        return { texts: [] };
     const texts = job.evidence.filter(fact => fact.kind === "delta" && !/Syntax|Statement/.test(fact.text)).map(fact => fact.text).slice(0, 4);
     // A changed query or setting is not visible in what the body does.
     texts.push(...["removed", "added"].flatMap(kind => job.evidence.filter(fact => fact.kind === kind && /^(?:Explicit annotation|Annotation value): /.test(fact.text)).slice(0, 2).map(fact => `${kind}: ${fact.text}`)));
     if (!example)
-        return texts;
-    return [`with ${example.inputs.slice(0, 6).join(", ") || "any input"} the earlier version ${example.before || "returned nothing"}, the current version ${example.after || "returns nothing"}`, ...texts];
+        return { texts };
+    const change = { inputs: plainValues(example.inputs.slice(0, 6).join(", ")) || "any input", before: plainValues(example.before) || "returns nothing", after: plainValues(example.after) || "returns nothing" };
+    return { change, texts: [changeText(change), ...texts] };
 }
 /** The first other method a finding names, so that the decision can depend on it. */
 function mentioned(finding, index, anchor) {
@@ -81,14 +100,37 @@ export class MethodProbe {
     }
     async probe(anchor, output, root, file, linked) {
         const { job, changed } = changeJob(anchor, output, root, file, this.options.before);
-        const data = { ...await analysisData(job, this.index, this.options.isCurrent), requirement: "" };
-        const [{ cases, undecided }, changes] = await Promise.all([methodCases(data), changed ? describeChange(job, data) : []]);
+        const facts = await analysisData(job, this.index, this.options.isCurrent);
+        // Models write data.after.owner as they do for the entries of data.methods.
+        const data = { ...facts, requirement: "", after: { ...facts.after, owner: anchor.method.className } };
+        const others = changed ? this.related(data).map(item => item.method).slice(0, 3) : [];
+        const [examples, { texts: changes, change: found }, relations] = await Promise.all([methodCases(changed ? data : { ...data, before: null }), changed ? describeChange(job, data) : { texts: [], change: undefined },
+            others.length ? relationsBetween(data, others).catch(() => []) : []]);
+        const change = found && telling(found, examples.trials);
+        if (change !== found && changes.length)
+            changes[0] = changeText(change);
+        // What the change did to another method says more about an earlier decision than the changed value itself.
+        const broken = relations.flatMap(({ then, says, example }) => says && example ? [{ then, says, ...example }] : []).slice(0, 2);
+        if (changes.length)
+            changes.push(...broken.map(brokenText));
+        const { undecided } = examples;
+        // The input on which the versions differ is the case the developer has to decide.
+        const cases = change ? [{ inputs: change.inputs, result: change.after, note: "the case that changed", before: change.before }, ...examples.cases.filter(item => item.inputs !== change.inputs)].slice(0, 8) : examples.cases;
         this.report({ method: anchor.method.symbol, question: "What does the method do on example inputs?",
             outcome: cases.length ? cases.map(item => `${item.inputs}: ${item.result} (${item.note})`).join("\n    ") : "No example could be computed: " + undecided });
         if (changes.length)
             this.report({ method: anchor.method.symbol, question: "What changed since the last questions?", outcome: changes.join("\n    ") });
         const findings = await this.investigate(anchor, job, data, cases.map(item => `with ${item.inputs}: ${item.result} (${item.note})`), changes, linked);
-        return { cases, changes, findings, constants: Object.entries(data.after.constants ?? {}).slice(0, 6).map(([name, value]) => constantFact(name, value)) };
+        return { cases, trials: examples.trials, broken, changes, earlier: this.earlier(anchor, output, root, changed), ...(change ? { change } : {}), findings, constants: Object.entries(data.after.constants ?? {}).slice(0, 6).map(([name, value]) => constantFact(name, value)) };
+    }
+    earlier(anchor, output, root, changed) {
+        if (!changed)
+            return [];
+        const file = path.resolve(output.analysis.sourceFacts.filePath), here = (d) => path.resolve(root, d.file) === file && d.symbol === anchor.method.symbol;
+        const conflict = (d) => this.options.conflicting?.has(d.id) ?? false;
+        // A decision about another method counts when this change was reported to break it.
+        return output.memory.decisions.filter(d => d.status === "accepted" && (here(d.source) || conflict(d) && d.dependencies?.some(here)))
+            .sort((a, b) => Number(conflict(b)) - Number(conflict(a))).slice(0, 4).map(d => ({ id: d.id, text: d.requirement ?? d.reason, conflict: conflict(d) }));
     }
     report(step) {
         try {
@@ -97,8 +139,11 @@ export class MethodProbe {
         catch { /* logging only */ }
     }
     async investigate(anchor, job, data, cases, changes, linked) {
-        const found = [], failures = [], method = anchor.method.symbol;
-        const related = this.related(data);
+        const found = [], failures = [], tried = new Set(), method = anchor.method.symbol;
+        const related = this.related(data), inputs = inputNames(cases);
+        // Nothing to search, and no input that changes the result: a function could only repeat the cases.
+        if (!related.length && !linked.length && !inputs.length)
+            return found;
         let tools = [];
         try {
             tools = (await this.options.toolbox?.approved() ?? []).slice(-MAX_TOOLS);
@@ -129,6 +174,10 @@ export class MethodProbe {
                 }
                 const saved = row.code.trim() ? undefined : tools.find(tool => tool.name === row.name);
                 const draft = saved ? { ...saved, params } : { name: analysisName(String(row.name ?? "")), description: row.question.slice(0, 240), params, code: normalizeCode(row.code) };
+                const id = JSON.stringify([draft.code, params]);
+                if (tried.has(id))
+                    continue;
+                tried.add(id);
                 const run = await runGrounded(draft.code, data, params);
                 const outcome = run.kind === "error" ? "Failed: " + run.error : run.kind === "nothing" ? "Found nothing. That does not show there is nothing." : run.result.answer + " Found: " + run.result.findings.join("; ");
                 this.report({ method, question: row.question, code: draft.code, params, outcome });
@@ -167,21 +216,24 @@ export class MethodProbe {
     prompt(anchor, data, related, cases, changes, linked, tools, failures) {
         const own = data.methods.find(m => m.symbol === data.after.symbol), keys = [...new Set([...(own?.reads ?? []), ...(own?.writes ?? [])])];
         const input = { method: anchor.method.symbol, facts: anchor.facts.map(fact => fact.text).filter(text => /^(?:Call|Data access|Business|Call context): /.test(text)).slice(0, 16),
-            properties: keys, constants: data.after.constants, cases, ...(changes.length ? { changes } : {}), ...(linked.length ? { linkedMethods: linked.slice(0, 8) } : {}), relatedMethods: related,
+            properties: keys, constants: data.after.constants, inputsForRun: inputNames(cases), cases, ...(changes.length ? { changes } : {}), ...(linked.length ? { linkedMethods: linked.slice(0, 8) } : {}), relatedMethods: related,
             ...(tools.length ? { approvedAnalyses: tools.map(tool => ({ name: tool.name, use: tool.description, params: Object.keys(tool.params) })) } : {}) };
-        return `DevRecall will ask a developer about the business decisions inside the Java method below. Find out what makes such a question precise.
+        const alone = !related.length && !linked.length;
+        return `DevRecall will ask a developer about the business decisions inside the Java method below. Such a question asks for the intent behind an
+implementation detail: an order of steps, a condition, a call, or how this method and another one fit together. Find the evidence for it.
 The cases show what the method does on example inputs. They do not show how the rest of the project treats the same data.
-Write 1 or ${MAX_FUNCTIONS} questions about the code, each with one function that finds the answer. Useful questions are, for example:
-- Do other methods compare the same property or constant, with the same limit or another one?
-- Which method expects the value this method writes, or undoes what it does?
-- Do all callers make the same check first, or only some?
-- What happens for inputs the cases leave out: zero, two conditions at once, a value exactly at a limit?
+Write 1 or ${MAX_FUNCTIONS} questions about the code, each with one function that finds the answer. ${alone ? `No other method of the project uses this data, so do not search for one:
+run data.after on inputs the cases leave out, such as zero, two conditions at once or a value exactly at a limit, and report the results that may surprise the developer.` : `Useful questions are, for example:
+- Which method relies on the value this method writes, or undoes what it does?
+- Do all callers make the same check first, or is this method the only one responsible for it?
+- Do other methods treat the same property in the same way, or with another condition?
+- What happens for inputs the cases leave out, such as two conditions at once?`}
 Ask only what the cases do not show already, and only about names in the input.${tools.length ? " To use an approved analysis give its name and params, and leave code empty." : ""}
 
 ${PROBE_GUIDE}
 
 Complete example of one question:
-${JSON.stringify(EXAMPLE)}
+${JSON.stringify(alone ? RUN_EXAMPLE : EXAMPLE)}
 ${failures.length ? `
 Your functions gave no result. Read why, then send corrected ones or look at something else:
 ${failures.slice(-MAX_FUNCTIONS).join("\n\n").slice(0, 3500)}

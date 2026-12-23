@@ -150,7 +150,13 @@ export declare function inSandbox<T>(body: string, data: AnalysisData): Promise<
 export interface Relation {
     then: string;
     kind: "broken" | "holds";
-    text: string;
+    text: string; /** The relation in words and one example of it, for a broken one. */
+    says?: string;
+    example?: {
+        inputs: string;
+        before: string;
+        after: string;
+    };
 }
 /**
  * Relations between the changed method and another one, tried without a model: a value ends where it started, two
