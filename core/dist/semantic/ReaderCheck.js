@@ -76,10 +76,12 @@ export function readerEffects(job, readers) {
                 if (was === undefined || is === undefined)
                     continue;
                 const effect = was === is ? "same" : is ? "starts" : "stops";
-                const runs = (value) => value ? "can run" : "does not run";
-                out.push({ effect, text: `${file} · ${method.symbol} · ${m[1]} is guarded by ${guards.filter(g => g !== "loop").join(" and ")}: ` +
-                        `with the recorded value ${before} it ${runs(was)}, with the current value ${after} it ${runs(is)}` +
-                        (effect === "stops" ? " (stops running)" : effect === "starts" ? " (starts running)" : "") });
+                const where = `${file} · ${method.symbol} · ${m[1]} is guarded by ${guards.filter(g => g !== "loop").join(" and ")}: `;
+                // Only this code's current condition is known. It may have changed together with the value, so "the recorded value
+                // did not run here" would describe a combination that never existed.
+                out.push({ effect, text: where + (effect === "starts" ? `the value written now, ${after}, passes this condition, so it can run (works with the current code)`
+                        : effect === "stops" ? `the value written now, ${after}, does not pass this condition, so it does not run; the recorded value ${before} would (stops running)`
+                            : `the recorded value ${before} and the value written now, ${after}, are treated the same: it ${is ? "can run" : "does not run"} with both`) });
             }
         }
     }

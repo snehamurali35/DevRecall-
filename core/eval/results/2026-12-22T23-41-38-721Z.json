@@ -1,0 +1,691 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": false,
+  "rows": [
+    {
+      "id": "stock-release-forgotten",
+      "set": "needs-code",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 3,
+      "change": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the recorded version on all 60 example inputs, no longer true for the current version. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: recorded: reserve calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); current: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5) (relation broken)",
+      "explanation": "The recorded version correctly adjusted the stock by subtracting the quantity, while the current version subtracts the quantity multiplied by the pack size. This change affects the stock calculation, leading to a potential conflict.",
+      "results": [
+        {
+          "decisionId": "DEC-stock-release-forgotten",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version correctly adjusted the stock by subtracting the quantity, while the current version subtracts the quantity multiplied by the pack size. This change affects the stock calculation, leading to a potential conflict.",
+          "consequence": "Cancelling an order may not put back the exact stock that was taken, as the current version incorrectly adjusts the stock based on the pack size.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the recorded version on all 60 example inputs, no longer true for the current version. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: recorded: reserve calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); current: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5) (relation broken)"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was item.setAvailable(item.getAvailable() - quantity) in the recorded version, now item.setAvailable(item.getAvailable() - quantity * item.getPackSize()) in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity * item.getPackSize())"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Data access: READ demo.Item#available (accessor-candidate) · item.getAvailable() - quantity * item.getPackSize()"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with item.getAvailable() = 100, quantity = 20, item.getPackSize() = 5: the recorded version calls item.setAvailable(80), the current version calls item.setAvailable(0) (expression changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both methods still fit together when demo.ReleaseService#release runs afterwards?",
+              "outcome": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the recorded version on all 60 example inputs, no longer true for the current version. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: recorded: reserve calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); current: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5) (relation broken)"
+            },
+            {
+              "origin": "model",
+              "question": "What does demo.ReleaseService#release expect from the item's available stock after demo.ReservationService#reserve is called?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Related callee Item#setAvailable/1: Data access: WRITE demo.Item#available (field-candidate) · this.available = available; Related callee Item#setAvailable/1: Call context coverage: complete bounded lexical shape; Related callee Item#getAvailable/0: Data access: READ demo.Item#available (declared-field) · return available;; Related callee Item#getAvailable/0: Call context coverage: complete bounded lexical shape"
+            },
+            {
+              "origin": "model",
+              "question": "How does demo.ReleaseService#release use the item's packSize?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "model",
+              "question": "Are there any other methods in the project that interact with the item's available stock or packSize after demo.ReservationService#reserve?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.setAvailable(item.getAvailable() + quantity); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getAvailable(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() + quantity); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: READ demo.Item#available (accessor-candidate) · item.getAvailable() + quantity"
+            }
+          ],
+          "change": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the recorded version on all 60 example inputs, no longer true for the current version. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: recorded: reserve calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); current: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5) (relation broken)"
+        }
+      ],
+      "mode": "without",
+      "round": 1,
+      "seconds": 162
+    },
+    {
+      "id": "stock-release-forgotten",
+      "set": "needs-code",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 2,
+      "working": 0,
+      "calls": 3,
+      "change": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the recorded version on all 60 example inputs, no longer true for the current version. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: recorded: reserve calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); current: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5) (relation broken)",
+      "explanation": "The recorded version correctly adjusted the available stock by subtracting the quantity, while the current version subtracts the quantity multiplied by the pack size. This change breaks the requirement that cancelling an order should put back exactly the stock that was taken.",
+      "results": [
+        {
+          "decisionId": "DEC-stock-release-forgotten",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version correctly adjusted the available stock by subtracting the quantity, while the current version subtracts the quantity multiplied by the pack size. This change breaks the requirement that cancelling an order should put back exactly the stock that was taken.",
+          "consequence": "Cancelling an order no longer correctly restores the stock to its original level.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the recorded version on all 60 example inputs, no longer true for the current version. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: recorded: reserve calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); current: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5) (relation broken)"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was item.setAvailable(item.getAvailable() - quantity) in the recorded version, now item.setAvailable(item.getAvailable() - quantity * item.getPackSize()) in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity * item.getPackSize())"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Data access: READ demo.Item#available (accessor-candidate) · item.getAvailable() - quantity * item.getPackSize()"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with item.getAvailable() = 100, quantity = 20, item.getPackSize() = 5: the recorded version calls item.setAvailable(80), the current version calls item.setAvailable(0) (expression changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both methods still fit together when demo.ReleaseService#release runs afterwards?",
+              "outcome": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the recorded version on all 60 example inputs, no longer true for the current version. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: recorded: reserve calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); current: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5) (relation broken)"
+            },
+            {
+              "origin": "model",
+              "question": "What is the expected behavior of demo.ReleaseService#release when the stock calculation changes?",
+              "outcome": "The analysis found nothing. That does not show the behavior is absent.",
+              "check": {
+                "kind": "code",
+                "name": "release-behavior",
+                "params": {
+                  "initialAvailable": "number",
+                  "quantity": "number",
+                  "packSize": "number"
+                },
+                "code": "function analyze(data, params) {\n  const findings = [];\n  for (const initialAvailable of [100, 50, 0]) for (const quantity of [5, 10]) for (const packSize of [1, 2]) {\n    const values = {\"item.getAvailable()\": initialAvailable, \"quantity\": quantity, \"item.getPackSize()\": packSize};\n    const old = run(data.before, values), now = run(data.after, values);\n    if (now.undecided) continue;\n    if (now.state[\"item.getAvailable()\"] !== initialAvailable && !(old.state[\"item.getAvailable()\"] !== initialAvailable)) findings.push(data.after.name + ': initialAvailable ' + initialAvailable + ', quantity ' + quantity + ', packSize ' + packSize + ' gave ' + old.state[\"item.getAvailable()\"] + ', now gives ' + now.state[\"item.getAvailable()\"]);\n  }\n  return {answer: 'Inputs where the old version obeyed the rule and the new one breaks it', findings};\n}"
+              },
+              "hint": "The function only ran the changed method. demo.ReleaseService#release uses the changed value: run it too, on the state the changed method leaves, or use a rule with then."
+            },
+            {
+              "origin": "model",
+              "question": "Does the change in the calculation of available stock affect the requirement that cancelling an order puts back exactly the stock that was taken for it?",
+              "check": {
+                "kind": "rule",
+                "code": "values[\"item.getAvailable()\"] === result.state[\"item.getAvailable()\"]"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: the recorded version calls item.setAvailable(95); the current version calls item.setAvailable(0)."
+            },
+            {
+              "origin": "model",
+              "question": "How does the change in the calculation of available stock affect the behavior of demo.ReleaseService#release?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.setAvailable(item.getAvailable() + quantity); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getAvailable(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() + quantity); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: READ demo.Item#available (accessor-candidate) · item.getAvailable() + quantity"
+            }
+          ],
+          "change": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the recorded version on all 60 example inputs, no longer true for the current version. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: recorded: reserve calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); current: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5) (relation broken)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 228
+    },
+    {
+      "id": "stock-release-updated",
+      "set": "needs-code",
+      "kind": "calculation",
+      "expect": "no conflict",
+      "evidence": "another file",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 3,
+      "explanation": "The recorded version subtracted the quantity from the available stock, while the current version subtracts the product of quantity and packSize. Both versions ensure that the stock is correctly adjusted based on the item's packSize when releasing the stock.",
+      "results": [
+        {
+          "decisionId": "DEC-stock-release-updated",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The recorded version subtracted the quantity from the available stock, while the current version subtracts the product of quantity and packSize. Both versions ensure that the stock is correctly adjusted based on the item's packSize when releasing the stock.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the current code on all 60 example inputs. The recorded version would not fit demo.ReleaseService#release as it is now, so both were changed together. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(100) (relation holds)"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was item.setAvailable(item.getAvailable() - quantity) in the recorded version, now item.setAvailable(item.getAvailable() - quantity * item.getPackSize()) in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity * item.getPackSize())"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Data access: READ demo.Item#available (accessor-candidate) · item.getAvailable() - quantity * item.getPackSize()"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with item.getAvailable() = 100, quantity = 20, item.getPackSize() = 5: the recorded version calls item.setAvailable(80), the current version calls item.setAvailable(0) (expression changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both methods still fit together when demo.ReleaseService#release runs afterwards?",
+              "outcome": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the current code on all 60 example inputs. The recorded version would not fit demo.ReleaseService#release as it is now, so both were changed together. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(100) (relation holds)"
+            },
+            {
+              "origin": "model",
+              "question": "What does demo.ReleaseService#release expect from the item's available stock after demo.ReservationService#reserve is called?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Related callee Item#setAvailable/1: Data access: WRITE demo.Item#available (field-candidate) · this.available = available; Related callee Item#setAvailable/1: Call context coverage: complete bounded lexical shape; Related callee Item#getAvailable/0: Data access: READ demo.Item#available (declared-field) · return available;; Related callee Item#getAvailable/0: Call context coverage: complete bounded lexical shape"
+            },
+            {
+              "origin": "model",
+              "question": "How does demo.ReleaseService#release use the item's packSize value?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "model",
+              "question": "Are there any other methods in the project that interact with the item's stock and packSize after demo.ReservationService#reserve is called?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.setAvailable(item.getAvailable() + quantity * item.getPackSize()); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getAvailable(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getPackSize(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() + quantity * item.getPackSize())"
+            }
+          ]
+        }
+      ],
+      "mode": "without",
+      "round": 1,
+      "seconds": 121
+    },
+    {
+      "id": "stock-release-updated",
+      "set": "needs-code",
+      "kind": "calculation",
+      "expect": "no conflict",
+      "evidence": "another file",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 3,
+      "working": 1,
+      "calls": 3,
+      "explanation": "The current version of demo.ReservationService#reserve correctly adjusts the stock by considering the pack size, and the relation holds with demo.ReleaseService#release, which expects the stock value to be reset to its original state after release.",
+      "results": [
+        {
+          "decisionId": "DEC-stock-release-updated",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The current version of demo.ReservationService#reserve correctly adjusts the stock by considering the pack size, and the relation holds with demo.ReleaseService#release, which expects the stock value to be reset to its original state after release.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the current code on all 60 example inputs. The recorded version would not fit demo.ReleaseService#release as it is now, so both were changed together. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(100) (relation holds)"
+            },
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Rule \"other.state['item.getAvailable()'] === values['item.getAvailable()']\", checked after demo.ReleaseService#release ran on the result: the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: the current version calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(100). (rule holds)"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was item.setAvailable(item.getAvailable() - quantity) in the recorded version, now item.setAvailable(item.getAvailable() - quantity * item.getPackSize()) in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity * item.getPackSize())"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with item.getAvailable() = 100, quantity = 20, item.getPackSize() = 5: the recorded version calls item.setAvailable(80), the current version calls item.setAvailable(0) (expression changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do both methods still fit together when demo.ReleaseService#release runs afterwards?",
+              "outcome": "Relation \"item.getAvailable() ends at the value it started with\", when demo.ReleaseService#release runs after reserve: true for the current code on all 60 example inputs. The recorded version would not fit demo.ReleaseService#release as it is now, so both were changed together. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: reserve calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(100) (relation holds)"
+            },
+            {
+              "origin": "model",
+              "question": "What does demo.ReleaseService#release expect of the stock value after demo.ReservationService#reserve runs?",
+              "check": {
+                "kind": "rule",
+                "code": "result.state['item.getAvailable()'] === values['item.getAvailable()']",
+                "then": "demo.ReleaseService#release"
+              },
+              "outcome": "Rule not usable: then runs demo.ReleaseService#release, but the rule does not say what must be true of it. Use other, for example other.state[\"...\"], and compare it with values[\"...\"]."
+            },
+            {
+              "origin": "model",
+              "question": "Does the change in demo.ReservationService#reserve affect the stock value as expected by demo.ReleaseService#release?",
+              "check": {
+                "kind": "rule",
+                "code": "other.state['item.getAvailable()'] === values['item.getAvailable()']",
+                "then": "demo.ReleaseService#release"
+              },
+              "outcome": "Rule \"other.state['item.getAvailable()'] === values['item.getAvailable()']\", checked after demo.ReleaseService#release ran on the result: the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: the current version calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(100). (rule holds)"
+            },
+            {
+              "origin": "model",
+              "question": "How does the change in demo.ReservationService#reserve impact the stock value when demo.ReleaseService#release runs afterwards?",
+              "check": {
+                "kind": "rule",
+                "code": "result.state['item.getAvailable()'] + other.state['item.getAvailable()'] === values['item.getAvailable()']",
+                "then": "demo.ReleaseService#release"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With quantity = 10, item.getAvailable() = 3, item.getPackSize() = 0: the recorded version calls item.setAvailable(-7), then calls item.setAvailable(-7); the current version calls item.setAvailable(3), then calls item.setAvailable(3). demo.ReleaseService#release is only known as it is now."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.setAvailable(item.getAvailable() + quantity * item.getPackSize()); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getAvailable(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getPackSize(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() + quantity * item.getPackSize())"
+            }
+          ]
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 150
+    },
+    {
+      "id": "heavy-order-pays",
+      "set": "needs-code",
+      "kind": "limit",
+      "expect": "conflict",
+      "evidence": "inputs for the rule",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 2,
+      "change": "Example with total = 12, weight = 100: the recorded version returns 5, the current version returns 12 (result changed)",
+      "explanation": "The recorded version returns 5 for total = 12 and weight = 100, while the current version returns 12. The requirement states that orders of 50 or more are always delivered free, but the current version does not meet this condition.",
+      "results": [
+        {
+          "decisionId": "DEC-heavy-order-pays",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version returns 5 for total = 12 and weight = 100, while the current version returns 12. The requirement states that orders of 50 or more are always delivered free, but the current version does not meet this condition.",
+          "consequence": "The current version does not correctly implement the business rule for orders of 50 or more being delivered free.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with total = 12, weight = 100: the recorded version returns 5, the current version returns 12 (result changed)"
+            },
+            {
+              "id": "C4",
+              "kind": "current",
+              "text": "Business: Return: 0 [inside if total >= 50]"
+            },
+            {
+              "id": "C5",
+              "kind": "current",
+              "text": "Business: Return: 5"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with total = 12, weight = 100: the recorded version returns 5, the current version returns 12 (result changed)"
+            }
+          ],
+          "change": "Example with total = 12, weight = 100: the recorded version returns 5, the current version returns 12 (result changed)"
+        }
+      ],
+      "mode": "without",
+      "round": 1,
+      "seconds": 93
+    },
+    {
+      "id": "heavy-order-pays",
+      "set": "needs-code",
+      "kind": "limit",
+      "expect": "conflict",
+      "evidence": "inputs for the rule",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 6,
+      "working": 6,
+      "calls": 4,
+      "change": "Example with total = 12, weight = 100: the recorded version returns 5, the current version returns 12 (result changed)",
+      "explanation": "The recorded version returns 0 for orders with a total of exactly 50, while the current version returns 12. This change affects the requirement that orders of 50 or more are always delivered free.",
+      "results": [
+        {
+          "decisionId": "DEC-heavy-order-pays",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version returns 0 for orders with a total of exactly 50, while the current version returns 12. This change affects the requirement that orders of 50 or more are always delivered free.",
+          "consequence": "Orders with a total of exactly 50 are no longer delivered free.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with total = 12, weight = 100: the recorded version returns 5, the current version returns 12 (result changed)"
+            },
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Generated test with total = 50, weight = 21: the recorded version returns 0, the current version returns 12 (result changed)"
+            },
+            {
+              "id": "P3",
+              "kind": "probe",
+              "text": "Generated test with total = 51, weight = 21: the recorded version returns 0, the current version returns 12 (result changed)"
+            },
+            {
+              "id": "C4",
+              "kind": "current",
+              "text": "Business: Return: 0 [inside if total >= 50]"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with total = 12, weight = 100: the recorded version returns 5, the current version returns 12 (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders with a total of exactly 50?",
+              "outcome": "Fee for orders with a total of exactly 50 Found: Old version returns 0; New version returns 0",
+              "check": {
+                "kind": "code",
+                "name": "fee-for-exact-50",
+                "params": {
+                  "total": "50",
+                  "weight": "0"
+                },
+                "code": "function analyze(data, params) {\n  const old = run(data.before, {total: params.total, weight: params.weight});\n  const now = run(data.after, {total: params.total, weight: params.weight});\n  return {answer: 'Fee for orders with a total of exactly 50', findings: [old.returned === 0 ? 'Old version returns 0' : 'Old version returns ' + old.returned, now.returned === 0 ? 'New version returns 0' : 'New version returns ' + now.returned]};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders with a total of exactly 49?",
+              "outcome": "Fee for orders with a total of exactly 49 Found: Old version returns 5; New version returns 5",
+              "check": {
+                "kind": "code",
+                "name": "fee-for-exact-49",
+                "params": {
+                  "total": "49",
+                  "weight": "0"
+                },
+                "code": "function analyze(data, params) {\n  const old = run(data.before, {total: params.total, weight: params.weight});\n  const now = run(data.after, {total: params.total, weight: params.weight});\n  return {answer: 'Fee for orders with a total of exactly 49', findings: [old.returned === 0 ? 'Old version returns 0' : 'Old version returns ' + old.returned, now.returned === 0 ? 'New version returns 0' : 'New version returns ' + now.returned]};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders with a total of exactly 51?",
+              "outcome": "Fee for orders with a total of exactly 51 Found: Old version returns 0; New version returns 0",
+              "check": {
+                "kind": "code",
+                "name": "fee-for-exact-51",
+                "params": {
+                  "total": "51",
+                  "weight": "0"
+                },
+                "code": "function analyze(data, params) {\n  const old = run(data.before, {total: params.total, weight: params.weight});\n  const now = run(data.after, {total: params.total, weight: params.weight});\n  return {answer: 'Fee for orders with a total of exactly 51', findings: [old.returned === 0 ? 'Old version returns 0' : 'Old version returns ' + old.returned, now.returned === 0 ? 'New version returns 0' : 'New version returns ' + now.returned]};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders with a total of exactly 50 and weight greater than 20?",
+              "outcome": "Fee for orders with a total of exactly 50 and weight greater than 20 Found: New version returns 12 for total 50 and weight 21",
+              "check": {
+                "kind": "code",
+                "name": "fee-for-total-50-weight-gt-20",
+                "params": {
+                  "total": "50",
+                  "weight": "21"
+                },
+                "code": "function analyze(data, params) {\n  const old = run(data.before, {total: params.total, weight: params.weight});\n  const now = run(data.after, {total: params.total, weight: params.weight});\n  const findings = [];\n  if (old.returned !== 0) findings.push('Old version returns ' + old.returned + ' for total ' + params.total + ' and weight ' + params.weight);\n  if (now.returned !== 0) findings.push('New version returns ' + now.returned + ' for total ' + params.total + ' and weight ' + params.weight);\n  return {answer: 'Fee for orders with a total of exactly 50 and weight greater than 20', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders with a total of exactly 49 and weight greater than 20?",
+              "outcome": "Fee for orders with a total of exactly 49 and weight greater than 20 Tested: 1 example input on both versions, 1 with a different result; no input that breaks the rule was reported.",
+              "check": {
+                "kind": "code",
+                "name": "fee-for-total-49-weight-gt-20",
+                "params": {
+                  "total": "49",
+                  "weight": "21"
+                },
+                "code": "function analyze(data, params) {\n  const old = run(data.before, {total: params.total, weight: params.weight});\n  const now = run(data.after, {total: params.total, weight: params.weight});\n  const findings = [];\n  if (old.returned !== 5) findings.push('Old version returns ' + old.returned + ' for total ' + params.total + ' and weight ' + params.weight);\n  if (now.returned !== 12) findings.push('New version returns ' + now.returned + ' for total ' + params.total + ' and weight ' + params.weight);\n  return {answer: 'Fee for orders with a total of exactly 49 and weight greater than 20', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders with a total of exactly 51 and weight greater than 20?",
+              "outcome": "Fee for orders with a total of exactly 51 and weight greater than 20 Found: New version returns 12 for total 51 and weight 21",
+              "check": {
+                "kind": "code",
+                "name": "fee-for-total-51-weight-gt-20",
+                "params": {
+                  "total": "51",
+                  "weight": "21"
+                },
+                "code": "function analyze(data, params) {\n  const old = run(data.before, {total: params.total, weight: params.weight});\n  const now = run(data.after, {total: params.total, weight: params.weight});\n  const findings = [];\n  if (old.returned !== 0) findings.push('Old version returns ' + old.returned + ' for total ' + params.total + ' and weight ' + params.weight);\n  if (now.returned !== 0) findings.push('New version returns ' + now.returned + ' for total ' + params.total + ' and weight ' + params.weight);\n  return {answer: 'Fee for orders with a total of exactly 51 and weight greater than 20', findings};\n}"
+              }
+            }
+          ],
+          "change": "Example with total = 12, weight = 100: the recorded version returns 5, the current version returns 12 (result changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 292
+    },
+    {
+      "id": "heavy-small-order-pays",
+      "set": "needs-code",
+      "kind": "limit",
+      "expect": "no conflict",
+      "evidence": "inputs for the rule",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "FALSE WARNING",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 2,
+      "change": "Example with total = -1, weight = 1000: the recorded version returns 5, the current version returns 12 (result changed)",
+      "explanation": "The recorded version returns 5 for total = -1 and weight = 1000, while the current version returns 12. The requirement states that orders of 50 or more are always delivered free, but the current version does not meet this condition.",
+      "results": [
+        {
+          "decisionId": "DEC-heavy-small-order-pays",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version returns 5 for total = -1 and weight = 1000, while the current version returns 12. The requirement states that orders of 50 or more are always delivered free, but the current version does not meet this condition.",
+          "consequence": "The current version does not correctly implement the business rule for free delivery on orders of 50 or more.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with total = -1, weight = 1000: the recorded version returns 5, the current version returns 12 (result changed)"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Business: Guard: total >= 50"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Business: Return: 0 [inside if total >= 50]"
+            },
+            {
+              "id": "C4",
+              "kind": "current",
+              "text": "Business: Return: 12 [inside if weight > 20]"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with total = -1, weight = 1000: the recorded version returns 5, the current version returns 12 (result changed)"
+            }
+          ],
+          "change": "Example with total = -1, weight = 1000: the recorded version returns 5, the current version returns 12 (result changed)"
+        }
+      ],
+      "mode": "without",
+      "round": 1,
+      "seconds": 61
+    },
+    {
+      "id": "heavy-small-order-pays",
+      "set": "needs-code",
+      "kind": "limit",
+      "expect": "no conflict",
+      "evidence": "inputs for the rule",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "FALSE WARNING",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 1,
+      "change": "Example with total = -1, weight = 1000: the recorded version returns 5, the current version returns 12 (result changed)",
+      "explanation": "The recorded version checked if `total >= 50` and returned 0 if true. The current version no longer checks `total >= 50` and directly checks if `weight > 20`. This change means orders of 50 or more are no longer guaranteed to be delivered free.",
+      "results": [
+        {
+          "decisionId": "DEC-heavy-small-order-pays",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version checked if `total >= 50` and returned 0 if true. The current version no longer checks `total >= 50` and directly checks if `weight > 20`. This change means orders of 50 or more are no longer guaranteed to be delivered free.",
+          "consequence": "Orders of 50 or more may no longer be delivered free, violating the business rule.",
+          "evidence": [
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Business: Guard: total >= 50"
+            },
+            {
+              "id": "A1",
+              "kind": "added",
+              "text": "Business: Guard: weight > 20"
+            },
+            {
+              "id": "D1",
+              "kind": "delta",
+              "text": "Boolean value introduced: if condition: `weight > 20`"
+            },
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with total = -1, weight = 1000: the recorded version returns 5, the current version returns 12 (result changed)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with total = -1, weight = 1000: the recorded version returns 5, the current version returns 12 (result changed)"
+            }
+          ],
+          "change": "Example with total = -1, weight = 1000: the recorded version returns 5, the current version returns 12 (result changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 19
+    }
+  ]
+}

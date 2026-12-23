@@ -22,6 +22,10 @@ export interface SemanticBatchOutcome {
     job: SemanticReviewJob;
     result?: SemanticReviewResult;
     failure?: string;
+    /** Second look: the model itself said the other code agrees with what is written now. */
+    dependentCodeFits?: boolean;
+    /** Second look: no conflict, because the change does not concern the decision at all. */
+    offTopic?: boolean;
     /** The model said its conflict depends on code it was not shown. */
     needsOtherCode?: boolean;
 }

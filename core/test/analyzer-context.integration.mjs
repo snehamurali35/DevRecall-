@@ -13,7 +13,7 @@ import { compareFacts, deltaFacts } from "../dist/semantic/DeltaFacts.js";
 import { compareExpr } from "../dist/semantic/LogicModel.js";
 import { planSemanticReviews } from "../dist/semantic/SemanticEvidence.js";
 import { analysisData } from "../dist/semantic/AnalysisData.js";
-import { runGrounded } from "../dist/semantic/AnalysisSandbox.js";
+import { runGrounded, checkRule, rulePreviews } from "../dist/semantic/AnalysisSandbox.js";
 import { planDependencyReviews } from "../dist/dependencies/DependencyReview.js";
 import { SemanticReviewService } from "../dist/semantic/SemanticReviewService.js";
 import { FollowUpInvestigator } from "../dist/semantic/FollowUpInvestigation.js";
@@ -355,7 +355,7 @@ test("hidden-dependency-demo: the archive conflict is settled whatever form the 
     try {
         await cp(fileURLToPath(new URL("../../examples/hidden-dependency-demo/",import.meta.url)),root,{recursive:true});
         await set("OrderCloser.java","SETTLED");
-        for (const [phase,mark] of [["CLOSED","stops running"],["SETTLED","starts running"]]) {
+        for (const [phase,mark] of [["CLOSED","stops running"],["SETTLED","works with the current code"]]) {
             await set("ArchiveJob.java",phase);
             const file = path.join(root,"OrderCloser.java");
             const output = {...await client.analyze(file,root),memory:await new DecisionStore(root).load()};
@@ -478,4 +478,115 @@ test("needs-code cases: the change looks the same, only a function tells broken 
         assert.equal(row.generatedCode,"used");
         assert.equal((await runCase(entry,provider(entry.item),{withoutCode:true})).functions,0);
     }
+});
+
+test("needs-code pairs: one rule per pair tells broken from harmless, and the verdict follows it", {timeout:180000}, async () => {
+    const rules = {stock:['other.state["item.getAvailable()"] === values["item.getAvailable()"]',"demo.ReleaseService#release"],reminder:['other.calls.some(c => c.startsWith("mailer.remind"))',"demo.DueSweep#sweep"],
+        shares:["result.returned + other.returned === values.price","demo.PlatformFee#amount"],heavy:["values.total < 50 || result.returned === 0","none"]};
+    const entries = await prepare(CASES.filter(item => item.set === "needs-code"));
+    // Like the real model: a conflict whatever the change, unless it is told what the check showed.
+    const provider = ([code,then],prompts) => ({generate:async (prompt,schema) => {
+        prompts.push(prompt);
+        if (schema.properties.enough) return {enough:false,missing:"whether the rule holds",questions:[{question:"Does it still hold?",check:"rule",call:"none",assume:[],name:"",params:[],then,code}]};
+        const {facts,decisionId} = JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0], id = test => Object.keys(facts).find(key => test(facts[key]));
+        const held = id(text => text.endsWith("(rule holds)")), told = /YOUR PREVIOUS ANSWER WAS REJECTED: you reported a conflict/.test(prompt);
+        return {results:[{reviewId:"J1",decisionId,confidence:"high",needsOtherCode:"yes",requirementTopic:"t",changeAffectsTopic:"yes",explanation:"x",consequence:"y",
+            status:told ? "no-conflict-observed" : "potential-conflict",evidenceIds:[told ? held : id(text => text.startsWith("Data access:") || text.startsWith("Business:")),Object.keys(facts).find(key => /(?:^|\.)A\d/.test(key))].filter(Boolean)}]};
+    }});
+    for (const entry of entries) {
+        const prompts = [], row = await runCase(entry,provider(rules[Object.keys(rules).find(name => entry.item.id.startsWith(name))],prompts));
+        assert.equal(row.verdict,"correct",entry.item.id + JSON.stringify(row.results));
+        const step = row.results[0].followUp.find(item => item.check?.kind === "rule");
+        assert.match(step.outcome,entry.item.expect === "conflict" ? /\(rule broken\)$/ : /\(rule holds\)$/,entry.item.id);
+    }
+});
+
+test("real run: a broken relation cannot be reviewed away, and one that holds clears the harmless twin", {timeout:180000}, async () => {
+    const pairs = ["stock-release-forgotten","stock-release-updated","reminder-misses-issued","reminder-follows-issued","shares-lose-money","shares-both-updated","refund-other-state","refund-both-updated"];
+    for (const entry of await prepare(CASES.filter(item => pairs.includes(item.id)))) {
+        // Like qwen: a conflict at first, then "no conflict" whatever the numbers say; its rule is never usable.
+        const answers = second => ({generate:async (prompt,schema) => {
+            if (schema.properties.enough) return {enough:false,missing:"m",questions:[]};
+            const {facts,decisionId} = JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0], pick = letter => Object.keys(facts).find(id => new RegExp("(?:^|\\.)" + letter + "\\d").test(id));
+            const followUp = Boolean(schema.properties.results.items.properties.requirementTopic);
+            return {results:[{reviewId:"J1",decisionId,confidence:"high",needsOtherCode:"yes",requirementTopic:"t",changeAffectsTopic:"yes",dependentCode:"fits",explanation:"x",consequence:"y",
+                status:followUp ? second : "potential-conflict",evidenceIds:[pick("C"),pick("A"),pick("Q")].filter(Boolean)}]};
+        }});
+        const row = await runCase(entry,answers("no-conflict-observed"),{withoutCode:true});
+        assert.equal(row.verdict,"correct",entry.item.id + JSON.stringify(row.results));
+        // And the other way round: insisting on a conflict in harmless code never confirms it.
+        if (entry.item.expect !== "conflict") assert.equal((await runCase(entry,answers("potential-conflict"),{withoutCode:true})).status,"NEEDS_REVIEW",entry.item.id);
+    }
+});
+
+test("real run: heavy-small-order-pays is cleared and heavy-order-pays stays a conflict, with and without generated code", {timeout:180000}, async () => {
+    for (const entry of await prepare(CASES.filter(item => ["heavy-order-pays","heavy-small-order-pays","page-size-raised","page-size-lowered"].includes(item.id)))) for (const withoutCode of [true,false]) {
+        const provider = {generate:async (prompt,schema) => {
+            if (schema.properties.enough) return {enough:false,missing:"m",questions:[{question:"Q",check:"rule",call:"none",assume:[],name:"",params:[],then:"none",
+                code:entry.item.id.startsWith("heavy-") ? "values.total < 50 || result.returned === 0" : 'values["request.getLimit()"] <= 100 || result.returned === "Response.badRequest()"'}]};
+            const {facts,decisionId} = JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0], at = test => Object.keys(facts).find(id => test(facts[id],id));
+            const limit = at(text => text.endsWith("(limit unaffected)"));
+            return {results:[{reviewId:"J1",decisionId,confidence:"high",needsOtherCode:"no",requirementTopic:"t",changeAffectsTopic:"yes",explanation:"x",consequence:"y",
+                status:limit ? "no-conflict-observed" : "potential-conflict",evidenceIds:[limit,at((_,id) => /(?:^|\.)C\d/.test(id)),at((_,id) => /(?:^|\.)[AD]\d/.test(id))].filter(Boolean)}]};
+        }};
+        const row = await runCase(entry,provider,{withoutCode});
+        assert.equal(row.verdict,"correct",entry.item.id + withoutCode + JSON.stringify(row.results));
+    }
+});
+
+test("without a usable rule, the review still sees the stock before and after both methods", {timeout:180000}, async () => {
+    const entries = await prepare(CASES.filter(item => item.id.startsWith("stock-release")));
+    for (const withoutCode of [true,false]) for (const entry of entries) {
+        // Judges only by the run it is shown, and never writes a rule that can be used.
+        const provider = {generate:async (prompt,schema) => {
+            if (schema.properties.enough) return {enough:withoutCode,missing:"",questions:withoutCode ? [] : [{question:"Q",check:"rule",call:"none",assume:[],name:"",params:[],then:"none",code:"values.stock === 1"}]};
+            const {facts,decisionId} = JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0], ids = Object.keys(facts), at = test => ids.find(id => test(facts[id]));
+            const run = at(text => /\(relation (?:holds|broken)\)$/.test(text)), start = /item\.getAvailable\(\) = (\d+)/.exec(facts[run] ?? "")?.[1], end = /item\.setAvailable\((\d+)\) \(relation/.exec(facts[run] ?? "")?.[1];
+            return {results:[{reviewId:"J1",decisionId,confidence:"high",needsOtherCode:"yes",requirementTopic:"t",changeAffectsTopic:"yes",explanation:"x",consequence:"y",
+                status:run && start === end ? "no-conflict-observed" : "potential-conflict",evidenceIds:[at(text => text.startsWith("Business:")),at(text => text.startsWith("Statement changed")),run].filter(Boolean)}]};
+        }};
+        const row = await runCase(entry,provider,{withoutCode});
+        assert.equal(row.verdict,"correct",entry.item.id + JSON.stringify(row.results));
+    }
+});
+
+test("a rule that only repeats the old calculation is refused when another method uses the value", {timeout:180000}, async () => {
+    const [entry] = await prepare(CASES.filter(item => item.id === "stock-release-updated")), {jobs,index} = planCase(entry);
+    const {data} = await new FollowUpInvestigator({},{index}).compare(jobs[0]);
+    const old = await checkRule('result.state["item.getAvailable()"] === values["item.getAvailable()"] - values.quantity',data);
+    assert.match(old.why,/repeats what the recorded version did.*demo\.ReleaseService#release/);
+    // The way the real model writes Java names in JavaScript.
+    assert.equal((await checkRule("return other.state.item.getAvailable() == values.item.getAvailable();",data,"demo.ReleaseService#release")).kind,"holds");
+    const [,shown] = await rulePreviews(data,[undefined,"demo.ReleaseService#release"]);
+    assert.equal(shown.other.state["item.getAvailable()"],shown.values["item.getAvailable()"]);
+});
+
+test("real run: refund-both-updated states what the job does now, and a contradicting conflict is questioned once", {timeout:180000}, async () => {
+    const [both,broken] = await prepare(CASES.filter(item => ["refund-both-updated","refund-other-state"].includes(item.id)).sort((a,b) => a.id < b.id ? -1 : 1));
+    const run = async (entry,verdicts) => {
+        const prompts = [];
+        const provider = {generate:async (prompt,schema) => {
+            if (schema.properties.enough) return {enough:true,missing:"",questions:[]};
+            prompts.push(prompt);
+            const {facts,decisionId} = JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0];
+            const pick = letter => Object.keys(facts).find(id => id.replace(/^J1\./,"").startsWith(letter));
+            const status = verdicts[Math.min(prompts.length,verdicts.length) - 1];
+            return {results:[{reviewId:"J1",decisionId,confidence:"high",needsOtherCode:"no",requirementTopic:"t",changeAffectsTopic:"yes",explanation:"x",consequence:"y",
+                status,evidenceIds:[pick("C"),pick("D"),pick("P")].filter(Boolean)}]};
+        }};
+        return {row:await runCase(entry,provider),prompts};
+    };
+    const C = "potential-conflict", N = "no-conflict-observed";
+    const corrected = await run(both,[C,C,N]);
+    assert.equal(corrected.row.verdict,"correct",JSON.stringify(corrected.row.results));
+    const text = corrected.prompts[1];
+    assert.match(text,/the value written now, PaymentState\.VOIDED, passes this condition, so it can run \(works with the current code\)/);
+    assert.doesNotMatch(text,/recorded value PaymentState\.CANCELLED it does not run/);
+    assert.match(corrected.prompts[2],/REJECTED: you reported a conflict, but the executed check P\d/);
+    const insisted = await run(both,[C]);
+    assert.equal(insisted.row.status,"NEEDS_REVIEW","Computed evidence speaks against it, so it is shown as open; it is not asked forever");
+    assert.equal(insisted.prompts.length,3);
+    const real = await run(broken,[C]);
+    assert.equal(real.row.verdict,"correct");
+    assert.equal(real.prompts.length,2,"A real break is not questioned");
 });

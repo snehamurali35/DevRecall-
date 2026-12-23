@@ -218,13 +218,14 @@ test("test mode investigates after a first-pass conflict and never hides it", as
         return { ...outcome, schemas, log };
     };
     const normal = await run(false);
-    assert.equal(normal.schemas.length, 1);
-    assert.match(normal.log[0], /no follow-up is needed/);
+    assert.ok(normal.schemas.length <= 3, "Only the test of the conflict, no second review");
+    assert.equal(normal.result.status, "POTENTIAL_CONFLICT");
+    assert.match(normal.log[0], /The facts already show it/);
 
     const forced = await run(true);
     const first = forced.schemas[1].properties;
     assert.deepEqual(first.enough, { enum: [false] });
-    assert.deepEqual(first.questions.items.properties.check.enum, ["code"]);
+    assert.deepEqual(first.questions.items.properties.check.enum, ["rule", "code"]);
     assert.equal(first.questions.items.properties.code.maxLength, undefined);
     assert.ok(forced.result.followUp.some(step => step.check?.kind === "code" && /findByStatus/.test(step.outcome)));
 
@@ -258,10 +259,17 @@ test("real run: params.method-name works once a value is given, and a missing va
     assert.equal(normalizeCode(FIELD_USE), FIELD_USE);
 });
 
+test("real run: a refused rule still gets its correction when a function beside it found nothing", async () => {
+    // Before this, the empty function counted as the answer and the investigation ended after one round.
+    const { suspected, prompts } = await refusedRule();
+    assert.equal(suspected.filter(step => step.check?.kind === "rule").length, 2);
+    assert.match(prompts.at(-2), /- rule values\.price >= 0: Rule not usable/);
+});
+
 test("real run: the second round is told what failed, and an unchanged function is not run again", async () => {
     const wrong = codeQuestion(REAL_CODE, []);
     const { result, prompts } = await review(makeJob(), [[wrong], [wrong, codeQuestion(REAL_CODE, [{ name: "method-name", value: "pending" }])]], { index });
-    assert.match(prompts[2], /These functions FAILED[\s\S]*params\.methodName but params gave no value/);
+    assert.match(prompts[2], /These checks FAILED[\s\S]*params\.methodName but params gave no value/);
     assert.match(modelSteps(result)[1].outcome, /already gave no result/);
     assert.match(modelSteps(result)[2].outcome, /RefundJob\.java/);
 });
@@ -349,7 +357,8 @@ test("a guess that cannot be confirmed stays visible as unconfirmed", async () =
 
 test("the model can say itself that its conflict needs other code", async () => {
     const quiet = await firstConflict(makeJob(), { options: {} });
-    assert.equal(quiet.prompts.length, 1);
+    assert.equal(quiet.prompts.filter(prompt => /This is a second look/.test(prompt)).length, 0);
+    assert.equal(quiet.result.status, "POTENTIAL_CONFLICT");
     const flagged = await firstConflict(makeJob(), { options: {}, needsOtherCode: "yes" });
     assert.ok(flagged.prompts.length > 1);
     assert.equal(flagged.result.needsReview, true);
@@ -601,3 +610,42 @@ test("real run: qwen2.5-coder compared a name with Class#method and looked for v
     assert.match(hint, /m\.name is only "total", never "demo\.PriceCalculator#total"/);
     assert.match(hint, /discount is a variable/);
 });
+
+test("real run: a conflict citing D1, R1 and A1 is accepted, and a rejected answer is told why", async () => {
+    const job = { ...priceJob(taxFirst), evidence: [{ id: "C1", kind: "current", text: "Business: Return: b" }, { id: "A1", kind: "added", text: "Business: Return: b" },
+        { id: "R1", kind: "removed", text: "Business: Return: a" }, { id: "D1", kind: "delta", text: "Statement changed: was a in the recorded version, now b in the current version" }] };
+    const run = async cited => {
+        const prompts = [];
+        const provider = { generate: async prompt => {
+            prompts.push(prompt);
+            const ids = Object.keys(JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0].facts);
+            return { results: [{ reviewId: "J1", decisionId: job.decision.id, status: "potential-conflict", confidence: "high", needsOtherCode: "no", explanation: "x", consequence: "y",
+                evidenceIds: cited.map(id => ids.find(full => full.endsWith(id))) }] };
+        } };
+        const [outcome] = await Array.fromAsync(new SemanticReviewService(provider, {}).reviewWithRecovery([job]));
+        return { ...outcome, prompts };
+    };
+    const accepted = await run(["D1", "R1", "A1"]);
+    assert.equal(accepted.result?.status, "POTENTIAL_CONFLICT", accepted.failure);
+    assert.equal(accepted.prompts.length, 2, "The review, and one unanswered question for a rule");
+    for (const cited of [["A1"], ["R1"]]) {
+        const rejected = await run(cited);
+        assert.match(rejected.failure, /did not cite/);
+        assert.match(rejected.prompts[1], /YOUR PREVIOUS ANSWER WAS REJECTED: Conflict did not cite .* Cited: [AR]1\./);
+    }
+});
+
+async function refusedRule() {
+    const prompts = []; let round = 0;
+    const empty = "function analyze(data) { for (const price of [100, 200]) { const v = {price, discount: 10, taxRate: 2}; run(data.before, v); run(data.after, v); } return {answer: 'Same as expected', findings: []}; }";
+    const question = (check, code) => ({ question: "Q " + check + round, check, call: "none", assume: [], name: "f", params: [], then: "none", code });
+    const provider = { generate: async (prompt, schema) => {
+        prompts.push(prompt);
+        if (schema.properties.enough) return { enough: false, missing: "m", questions: round++ ? [question("rule", "result.returned === (values.price - values.discount) * values.taxRate")] : [question("rule", "values.price >= 0"), question("code", empty)] };
+        const second = "changeAffectsTopic" in schema.properties.results.items.properties;
+        return { results: [{ reviewId: "J1", decisionId: "DEC-status", confidence: "high", needsOtherCode: "yes", requirementTopic: "t", changeAffectsTopic: "yes", explanation: "x", consequence: "y",
+            status: "potential-conflict", evidenceIds: second ? ["C1", "D1"] : ["J1.C1", "J1.D1"] }] };
+    } };
+    const [{ result }] = await Array.fromAsync(new SemanticReviewService(provider, {}).reviewWithRecovery([priceJob(taxFirst)]));
+    return { suspected: result.followUp, prompts };
+}

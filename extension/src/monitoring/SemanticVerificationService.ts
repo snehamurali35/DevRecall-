@@ -7,7 +7,7 @@ import type { FollowUpStep, AnalysisToolbox, AnalyzerOutput, SemanticReviewResul
 type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult; policyVersion?: number; model?: string }>;
 const CACHE_KEY = "devrecall.semanticReview.v1";
 // 6: results are followed up before being accepted, so earlier "no conflict" results are reviewed again.
-const REVIEW_POLICY_VERSION = 13;
+const REVIEW_POLICY_VERSION = 18;
 
 /** Shown to the developer: a conflict, or a changed condition that could not be ruled out. */
 const isFinding = (result?: SemanticReviewResult) => result?.status === "POTENTIAL_CONFLICT" || result?.needsReview === true;
@@ -19,9 +19,10 @@ function logFollowUp(step: FollowUpStep): void {
         return;
     }
     const check = step.check;
-    const kind = check?.kind === "code" ? "CODE WRITTEN BY THE MODEL" : check?.kind === "tool" ? "approved analysis" : check?.kind ?? "no check";
+    const kind = check?.kind === "rule" ? "RULE WRITTEN BY THE MODEL" : check?.kind === "code" ? "CODE WRITTEN BY THE MODEL" : check?.kind === "tool" ? "approved analysis" : check?.kind ?? "no check";
     console.log("DevRecall investigation [" + kind + "] " + step.question +
         (check?.kind === "code" || check?.kind === "tool" ? "\n  name: " + check.name + "  params: " + JSON.stringify(check.params) : "") +
+        (check?.kind === "rule" ? "\n  rule: " + check.code + (check.then ? "\n  after running: " + check.then : "") : "") +
         (check?.kind === "code" ? "\n--- code ---\n" + check.code + "\n--- end ---" : "") +
         "\n  result: " + step.outcome + (step.hint ? "\n  told the model: " + step.hint : ""));
 }

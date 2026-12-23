@@ -27,27 +27,32 @@ export interface SemanticBatchOutcome {
     job: SemanticReviewJob;
     result?: SemanticReviewResult;
     failure?: string;
+    /** Second look: the model itself said the other code agrees with what is written now. */
+    dependentCodeFits?: boolean;
+    /** Second look: no conflict, because the change does not concern the decision at all. */
+    offTopic?: boolean;
     /** The model said its conflict depends on code it was not shown. */
     needsOtherCode?: boolean;
 }
 
 const MAX_RESULT_TEXT = 300;
+const FORBIDS = /\b(?:not|never|no|nobody|nothing|without|unless|only|must stop|cannot|forbidden|prevent\w*)\b/i;
 const MAX_BATCH_ITEMS = 2;
 const SOFT_INPUT_CHARACTERS = 9000;
 
-function responseSchema(reviewIds: string[], decisionIds: string[], evidenceIds: string[], secondLook = false) {
+function responseSchema(reviewIds: string[], decisionIds: string[], evidenceIds: string[], secondLook = false, otherCode = false) {
     return {
         type:"object", additionalProperties:false, required:["results"],
         properties:{results:{
             type:"array",minItems:reviewIds.length,maxItems:reviewIds.length,
             items:{
                 type:"object", additionalProperties:false,
-                required:["reviewId","decisionId",...(secondLook ? ["requirementTopic","changeAffectsTopic"] : ["needsOtherCode"]),"status","confidence","evidenceIds","explanation","consequence"],
+                required:["reviewId","decisionId",...(secondLook ? ["requirementTopic","changeAffectsTopic",...(otherCode ? ["dependentCode"] : [])] : ["needsOtherCode"]),"status","confidence","evidenceIds","explanation","consequence"],
                 properties:{
                     reviewId:{enum:reviewIds}, decisionId:{enum:[...new Set(decisionIds)]},
                     // Answered before the verdict, so a real change is not mistaken for a relevant one.
                     ...(secondLook ? {requirementTopic:{type:"string",minLength:1,maxLength:120},
-                        changeAffectsTopic:{enum:["yes","no","unclear"]}} : {needsOtherCode:{enum:["yes","no"]}}),
+                        changeAffectsTopic:{enum:["yes","no","unclear"]},...(otherCode ? {dependentCode:{enum:["fits","does-not-fit","not-shown"]}} : {})} : {needsOtherCode:{enum:["yes","no"]}}),
                     status:{enum:["potential-conflict","no-conflict-observed","insufficient-evidence"]},
                     confidence:{enum:["high","medium","low"]},
                     evidenceIds:{type:"array",maxItems:secondLook ? 4 : 3,items:evidenceIds.length ? {enum:evidenceIds} : {type:"string"}},
@@ -174,6 +179,26 @@ function unknown(job: SemanticReviewJob, explanation: string): SemanticReviewRes
         status:"UNKNOWN",explanation,evidence:[]};
 }
 
+/** A second verdict that does not fit what was computed, or the model's own reading of the other code. */
+function contradiction(verdict: SemanticBatchOutcome, findings: FollowUpFindings, job: SemanticReviewJob, unaffected?: string): { log: string; question: string } | undefined {
+    const conflict = verdict.result?.status === "POTENTIAL_CONFLICT", clear = verdict.result?.status === "NO_CONFLICT_OBSERVED";
+    const stops = findings.readers.some(item => item.effect === "stops"), works = findings.readers.find(item => item.effect === "starts");
+    const broken = findings.rules.find(item => item.kind === "broken"), holds = findings.rules.find(item => item.kind === "holds");
+    if (clear && broken) return {log:"The second review saw no conflict although the current version breaks the tested rule.",
+        question:`you saw no conflict, but the executed check ${broken.id} shows an input where the recorded version obeyed the rule and the current one does not. Explain why the requirement still holds there, or choose potential-conflict and cite ${broken.id}.`};
+    if (!conflict || stops || broken) return undefined;
+    if (holds) return {log:"The second review reported a conflict although the current version obeys the tested rule.",
+        question:`you reported a conflict, but the executed check ${holds.id} shows that the current code obeys the rule on every input. That the code differs from the recorded version is not a conflict. Explain what still breaks, or choose no-conflict-observed and cite ${holds.id}.`};
+    if (unaffected) return {log:"The second review reported a conflict although both versions behave the same where the requirement's limit applies.",
+        question:`you reported a conflict, but the executed check shows: ${unaffected}. Explain what breaks in the cases the requirement is about, or choose no-conflict-observed and cite that P fact.`};
+    // The named action still happens with the current code. A conflict is then only right if the requirement forbids it.
+    if (works && !FORBIDS.test(job.decision.requirement ?? job.decision.reason)) return {log:"The second review reported a conflict although the code the requirement depends on accepts the new value.",
+        question:`you reported a conflict, but the executed check ${works.id} shows that the code this requirement depends on accepts the value written now. Explain what still breaks, or choose no-conflict-observed.`};
+    if (verdict.dependentCodeFits) return {log:"The second review reported a conflict although it said the other code fits the change.",
+        question:"you said the other code fits what the changed method does now, and still reported a conflict. If both parts agree, the requirement holds: choose no-conflict-observed and cite the Q fact. If they do not, set dependentCode to does-not-fit and say what differs."};
+    return undefined;
+}
+
 function validateRow(job: SemanticReviewJob, reviewId: string, row: Record<string,unknown>, isolated = false, findings?: FollowUpFindings): SemanticBatchOutcome {
     const failure = (message: string): SemanticBatchOutcome => ({job,failure:message});
     if (row.decisionId !== job.decision.id) return failure("Model returned the wrong decision ID.");
@@ -208,7 +233,7 @@ function validateRow(job: SemanticReviewJob, reviewId: string, row: Record<strin
             return failure("Negative assessment omitted relevant repeated-operation count evidence: " +
                 missing.map(item => item.fact.id).join(", "));
         }
-        return {job,result:{...base,status:"NO_CONFLICT_OBSERVED",explanation,evidence}};
+        return {job,result:{...base,status:"NO_CONFLICT_OBSERVED",explanation,evidence},...(row.changeAffectsTopic === "no" ? {offTopic:true} : {})};
     }
     if (row.status === "insufficient-evidence") {
         return {job,result:unknown(job,explanation)};
@@ -222,9 +247,11 @@ function validateRow(job: SemanticReviewJob, reviewId: string, row: Record<strin
     }
     // An executed scenario that differs already states both the recorded and the current behavior.
     const citesChangedProbe = evidence.some(fact => findings?.changedIds.has(fact.id));
-    // In a second look an added fact, or a delta naming both versions, already shows the current code.
-    const showsCurrent = evidence.some(fact => fact.kind === "current" || Boolean(findings) &&
-        (fact.kind === "added" || fact.kind === "delta" && /^(?:Statement|Constant|Annotation) changed: /.test(fact.text)));
+    // An added fact exists only in the current code, and a delta that names both versions shows it too.
+    // Before a second look one such fact alone is too little; together with another changed fact it shows both sides.
+    const changes = evidence.filter(fact => fact.kind === "added" || fact.kind === "removed" || fact.kind === "delta");
+    const showsCurrent = evidence.some(fact => fact.kind === "current") || (Boolean(findings) || changes.length > 1) && changes.some(fact => fact.kind === "added" ||
+        fact.kind === "delta" && /, now .* in the current version$| → /.test(fact.text));
     if (!citesChangedProbe && (!showsCurrent ||
         (job.baselineKind === "recorded-method-facts" &&
             !evidence.some(fact => fact.kind === "added" || fact.kind === "removed" || fact.kind === "delta")))) {
@@ -239,7 +266,7 @@ function validateRow(job: SemanticReviewJob, reviewId: string, row: Record<strin
         return failure("Conflict explanation does not identify a cited operation named in the remembered intent.");
     }
     return {job,result:{...base,status:"POTENTIAL_CONFLICT",explanation,consequence,evidence},
-        ...(row.needsOtherCode === "yes" ? {needsOtherCode:true} : {})};
+        ...(row.needsOtherCode === "yes" ? {needsOtherCode:true} : {}),...(row.dependentCode === "fits" ? {dependentCodeFits:true} : {})};
 }
 
 /** An executed example says most; otherwise a cited difference, then any. */
@@ -247,7 +274,7 @@ function withChange(outcome: SemanticBatchOutcome): SemanticBatchOutcome {
     const {result,job} = outcome;
     if (!result || (result.status !== "POTENTIAL_CONFLICT" && !result.needsReview)) return outcome;
     const example = [...result.evidence.filter(fact => fact.kind === "probe").map(fact => fact.text),...(result.followUp ?? []).map(step => step.outcome)]
-        .find(text => /\((?:result|behavior) changed\)|\((?:stops|starts) running\)/.test(text));
+        .find(text => /\((?:result|behavior) changed\)|\(stops running\)|\((?:rule|relation) broken\)/.test(text));
     const change = example ?? [...result.evidence,...job.evidence].find(fact => fact.kind === "delta")?.text;
     return change ? {...outcome,result:{...result,change}} : outcome;
 }
@@ -299,7 +326,7 @@ export class SemanticReviewService {
             onRetry(job,outcome.failure ?? "Invalid batch response.");
             let settled: SemanticBatchOutcome;
             try {
-                const [retry] = await this.runReviews([job],true);
+                const [retry] = await this.runReviews([job],true,undefined,outcome.failure);
                 settled = retry;
             } catch (error) {
                 yield {job,failure:"Isolated retry failed: " + (error instanceof Error ? error.message : String(error))};
@@ -323,22 +350,41 @@ export class SemanticReviewService {
         const conflict = result.status === "POTENTIAL_CONFLICT";
         const investigator = new FollowUpInvestigator(this.provider,this.followUp);
         const behavior = await investigator.compare(job);
+        let tested: FollowUpFindings | undefined;
         // The strongest reason to doubt a conflict: nothing the method does has changed.
-        const suspicion = !conflict ? undefined : behavior.equivalent
+        let suspicion = !conflict ? undefined : behavior.equivalent
             ? "a difference in behavior, and both versions gave the same results on every example input"
             : unverifiedConflict(job,this.followUp.index,outcome.needsOtherCode === true);
         this.trace(`First review of ${job.decision.id}: ${result.status}.` + (!conflict ? ""
             : suspicion ? behavior.equivalent ? " Both versions gave the same results on every example input. Investigating before reporting."
                 : ` It depends on ${suspicion}, which the review has not seen. Investigating before reporting.`
-            : this.followUp.requireAnalysis ? " Test mode: investigating anyway." : " Reported directly; no follow-up is needed."));
-        if (conflict && !suspicion && !this.followUp.requireAnalysis) return this.withExample(outcome,behavior);
+            : this.followUp.requireAnalysis ? " Test mode: investigating anyway." : " The facts already show it."));
+        if (conflict && !suspicion && !this.followUp.requireAnalysis) {
+            // The first review read the code and may have misread it. What can be run is tested before it is reported.
+            const exact = intentOperations(job.decision.requirement ?? job.decision.reason);
+            // A requirement that names the very call whose conditions changed is settled by the facts.
+            const proven = job.evidence.some(fact => fact.kind === "delta" && exact.some(op => mentionsOperation(fact.text,op)));
+            const testable = !this.followUp.withoutAnalysis && !proven && Boolean(behavior.comparison?.changed);
+            if (!testable && !behavior.unaffected || !await canReview(job)) return this.withExample(outcome,behavior);
+            this.trace("Testing the reported conflict before showing it.");
+            tested = await investigator.investigate(job,undefined,behavior,testable,true);
+            const against = tested.rules.some(item => item.kind === "holds") || behavior.unaffected !== undefined, broken = tested.rules.filter(item => item.kind === "broken");
+            if (!against || broken.length) {
+                const proof = tested.evidence.filter(fact => broken.some(item => item.id === fact.id));
+                const reported = await this.withExample(outcome,behavior);
+                return {...reported,result:{...reported.result!,evidence:[...proof,...reported.result!.evidence],followUp:[...reported.result!.followUp ?? [],...tested.steps]}};
+            }
+            suspicion = "the cases the requirement is about";
+        }
         const outside = !conflict && outsideLockingConcern(job);
         if (outside) this.trace("The requirement is about locking or concurrency and this change touches neither; the first review stands.");
         if (outside && !this.followUp.requireAnalysis) return outcome;
         if (!await canReview(job)) return {job,failure:"Review superseded before follow-up questions."};
         // A rewrite that behaves the same cannot have broken what the first review found intact.
         const settled = result.status === "NO_CONFLICT_OBSERVED" && behavior.equivalent && !this.followUp.requireAnalysis;
-        const findings = await investigator.investigate(job,suspicion,behavior,!settled);
+        const findings = tested ?? await investigator.investigate(job,suspicion,behavior,!settled);
+        // Conditions changed, but not for the cases the requirement names a limit for.
+        if (tested && behavior.unaffected) findings.unresolved = [];
         const followUp = findings.steps;
         if (settled && !findings.unresolved.length) return {job,result:{...result,followUp}};
         if (outside) return {job,result:{...result,followUp}};
@@ -362,38 +408,54 @@ export class SemanticReviewService {
                 this.trace("Second review rejected: " + verdict.failure + " Asking once more.");
                 [verdict] = await this.runReviews([enriched],true,findings,verdict.failure);
             }
+            // An answer that contradicts what was computed is questioned once, with the reason.
+            const doubt = contradiction(verdict,findings,job,behavior.unaffected);
+            if (doubt && await canReview(job)) {
+                this.trace(doubt.log + " Asking once more.");
+                const [again] = await this.runReviews([enriched],true,findings,doubt.question);
+                if (again.result) verdict = again;
+            }
         } catch (error) {
             verdict = {job:enriched,failure:error instanceof Error ? error.message : String(error)};
         }
         const second = verdict.result;
         this.trace("Second review, with the answers: " + (second ? second.status + ". " + second.explanation : "failed. " + verdict.failure));
-        if (second?.status === "POTENTIAL_CONFLICT") return {job,result:{...second,followUp}};
+        const holds = findings.rules.filter(item => item.kind === "holds"), broken = findings.rules.filter(item => item.kind === "broken");
+        const evidenceOf = (items: { id: string }[]) => enriched.evidence.filter(fact => items.some(item => item.id === fact.id));
+        if (second?.status === "POTENTIAL_CONFLICT") {
+            // Neither the model's insistence nor a rule it wrote is certain, so this is shown as open, not as a conflict.
+            return holds.length && !broken.length && !findings.readers.some(item => item.effect === "stops")
+                ? {job,result:{...unknown(job,`Possible conflict, not confirmed because the current code obeyed the rule that was tested: ${second.explanation}`),
+                    evidence:[...new Map([...evidenceOf(holds),...second.evidence].map(fact => [fact.id,fact])).values()],followUp,needsReview:true}}
+                : {job,result:{...second,followUp}};
+        }
         if (conflict) {
             // The facts already showed it: only test mode gets here, and it must not hide the finding.
             if (!suspicion) return {job,result:{...result,followUp}};
-            const stops = findings.readers.filter(item => item.effect === "stops");
+            const stops = [...findings.readers.filter(item => item.effect === "stops"),...broken.filter(item => !item.imprecise)];
             const starts = findings.readers.filter(item => item.effect === "starts");
-            const evidenceOf = (items: typeof stops) => enriched.evidence.filter(fact => items.some(item => item.id === fact.id));
             // The first review said conflict and the named code's own condition agrees. A second
             // review that was unusable or undecided does not take that away.
             if (stops.length) {
-                this.trace("Confirmed by DevRecall's own check of the code named in the requirement.");
+                this.trace("Confirmed by DevRecall's own check.");
                 return {job,result:{...result,explanation:(result.explanation + " Checked: " + stops[0].text).slice(0,600),
                     evidence:[...new Map([...evidenceOf(stops),...result.evidence].map(fact => [fact.id,fact])).values()],followUp}};
             }
             // Only analyzer facts about the code in question can clear a suspicion; generated code may be wrong.
             const cleared = second?.status === "NO_CONFLICT_OBSERVED" && !findings.unresolved.length &&
-                (starts.length > 0 || behavior.equivalent || second.evidence.some(fact => fact.kind === "context" && fact.id.startsWith("Q") ||
+                (starts.length > 0 || holds.length > 0 || behavior.unaffected !== undefined || behavior.equivalent || second.evidence.some(fact => fact.kind === "context" && fact.id.startsWith("Q") || fact.text.endsWith("(both as they are now)") ||
                     fact.kind === "analysis" && findings.evidence.some(known => known.id.startsWith("Q"))));
-            if (cleared) return {job,result:{...second,evidence:[...new Map([...second.evidence,...evidenceOf(starts)].map(fact => [fact.id,fact])).values()],followUp}};
+            if (cleared) return {job,result:{...second,evidence:[...new Map([...second.evidence,...evidenceOf(starts),...evidenceOf(holds)].map(fact => [fact.id,fact])).values()],followUp}};
             if (behavior.equivalent) return unconfirmed("both versions gave the same results on every example input");
             const read = findings.evidence.some(fact => fact.id.startsWith("Q"));
             return unconfirmed(!read ? `it depends on ${suspicion}, which could not be read`
                 : `the second review of ${suspicion} was not conclusive`);
         }
-        if (findings.unresolved.length) {
+        // A relation DevRecall found by itself may have nothing to do with this decision; a rule written for it does.
+        const unresolved = verdict.offTopic ? findings.unresolved.filter(text => !findings.rules.some(item => item.builtIn && item.text === text)) : findings.unresolved;
+        if (unresolved.length) {
             const evidence = enriched.evidence.filter(fact => fact.kind === "probe" || fact.kind === "delta").slice(0,6);
-            return {job,result:{...unknown(job,findings.unresolved.slice(0,2).join(". ") +
+            return {job,result:{...unknown(job,unresolved.slice(0,2).join(". ") +
                 ". DevRecall could not rule out a conflict with the remembered requirement."),
                 evidence,followUp,needsReview:true}};
         }
@@ -402,7 +464,7 @@ export class SemanticReviewService {
                 : {job,failure:"Follow-up review failed: " + (verdict.failure ?? "no result")};
         }
         if (second.status === "NO_CONFLICT_OBSERVED" && findings.changedIds.size &&
-            !second.evidence.some(fact => findings.changedIds.has(fact.id))) {
+            !second.evidence.some(fact => findings.changedIds.has(fact.id) || holds.some(item => item.id === fact.id) || fact.text === behavior.unaffected)) {
             return {job,result:{...unknown(job,"The follow-up review did not account for a changed condition."),followUp}};
         }
         // The model asked for more and no check produced anything.
@@ -446,14 +508,23 @@ export class SemanticReviewService {
         const citationRule = isolated
             ? "This isolated retry contains exactly one review. Cite the exact short fact IDs as supplied (for example C1 or R2 if present); never add a review prefix."
             : "Each fact ID starts with its reviewId. Cite the exact full ID, including its prefix.";
+        const otherCode = Boolean(findings?.evidence.some(fact => fact.id.startsWith("Q")));
         const followUpRule = findings ? `
 This is a second look: these follow-up questions were asked and their checks were executed. P = executed check comparing the recorded and current versions; Q = facts about linked methods; G = result of an analysis function run over the project's code facts. A P fact starting with "Generated test" uses an input chosen for this requirement; its two results were computed, so rely on them. An unreviewed G function may contain mistakes: weigh it with the other facts. When a P, G or Q fact answers whether the requirement still holds, base the verdict on it and cite it, together with a C or D fact.
 First fill requirementTopic: what the developer decided, in a few words (in "question — answer" the answer is the decision). Then changeAffectsTopic: does the changed behavior bear on THAT decision? A shared property or method name alone is not enough; for example, a changed access condition does not affect a decision about locking. If no, do not choose potential-conflict.
-A P fact marked "(stops running)" or "(starts running)" applies the old and the new value to a condition in the code the requirement depends on. If the action the requirement asks for stops running, that is a potential-conflict. If it can still run or starts running with the current value, the requirement holds there: choose no-conflict-observed and cite that P fact.
+${otherCode ? `Then dependentCode: read the Q facts, the code as it is NOW, and put them next to what the changed method does NOW (A and C facts, not R). fits = both work together, for example both use the same factor or the same status; does-not-fit = the other code still expects the old behavior; not-shown = the Q facts do not say. If the other code was updated together with this change, the requirement can still hold although the recorded version was different.
+` : ""}${findings.rules.length ? `A P fact marked "(rule broken)" or "(rule holds)" tests a rule written for this requirement; both versions were really run. "(rule broken)": the recorded version obeyed the rule and the current one does not, so choose potential-conflict and cite it, unless the rule asks for more than the requirement. "(rule holds)": the current code obeys it although it changed, so choose no-conflict-observed and cite it, unless the requirement forbids something the rule does not cover.
+"(relation broken)" and "(relation holds)" are the same for something DevRecall found that both methods always did together: "(relation broken)" means they no longer fit, so if the requirement depends on it, choose potential-conflict and cite it; "(relation holds)" means both were changed together.
+` : ""}A P fact marked "(limit unaffected)" says that both versions behave the same in all cases on one side of a limit in the requirement. If those are the cases the requirement is about, it still holds: choose no-conflict-observed and cite it.
+A P fact marked "(both as they are now)" is a real run of the changed method followed by the other one, both current. Compare the values at the start and at the end with the requirement: if they are what it asks for, the requirement holds although the code changed; if not, it is broken. Base dependentCode on this run.
+A P fact marked "(stops running)" or "(works with the current code)" applies the value written now to the current condition in the code the requirement depends on. If the action the requirement asks for stops running, that is a potential-conflict. If it is marked "(works with the current code)", both places agree and that action still happens: choose no-conflict-observed and cite that P fact, unless the requirement forbids the action.
 A P fact marked "(result changed)" shows one example input with the old and the new outcome. Apply the requirement to that example: if the new outcome breaks it, choose potential-conflict and cite the P fact; if the requirement still holds there, say why. A P fact saying both versions gave the same results means the change is a rewrite: it cannot break the requirement.
 A P fact marked "(behavior changed)" is a real difference in when a call is reached. If that difference lets the requirement be broken, choose potential-conflict and cite that P fact. Choose no-conflict-observed only if the requirement still holds in that case, and cite the P fact that shows it.
 ${rejected ? `YOUR PREVIOUS ANSWER WAS REJECTED: ${rejected} Judge again. Keep the verdict if it is right, and for a conflict cite the fact that shows the change (P, D, or both A and R) next to the Q or G fact.
 ` : ""}FOLLOW-UP: ${JSON.stringify(findings.steps.map(({question,outcome}) => ({question,answer:outcome.slice(0,500)})))}` : "";
+        // Without the reason, the same model tends to make the same slip again.
+        const correction = !findings && rejected ? `
+YOUR PREVIOUS ANSWER WAS REJECTED: ${rejected.slice(0,300)} Judge again. Keep the verdict if it is right, and correct what was wrong.` : "";
         const prompt = `Review ALL supplied developer-confirmed engineering and business requirements against their changed Java facts.
 Find concrete contradictions in any relevant category: state, concurrency, data integrity, reliability, security, API contracts, resources, workflows, ownership, calculations, or other supplied intents.
 Keep categories open-ended. Do not invent requirements or discover unrelated new issues.
@@ -462,7 +533,7 @@ Do not invent contracts, missing safeguards, hidden values, or execution order. 
 C = current facts; R = only in the recorded (old) version; A = only in the current (new) version, so a change goes from R to A; D = locally computed before/after change (count, context, order); K = context; B = original citations. ${citationRule}
 "Call context" is structural nesting, not proof of authorization, execution, or guard effectiveness. "No enclosing context observed" does not mean unconditionally executed. Incomplete/omitted context is not a removed guard. Lexical first-call order is not runtime order.
 Use invariantKinds and checklist as optional relevance hints, not new requirements. Start with D facts; compare all relevant C facts and consider exclusive branches, deferred calls and compensating checks before judging.
-A/R describe differences in bounded fact lists; omitted facts do not establish absence in source. A conflict must cite C and, for recorded-method-facts, A, R or D relevant to the same remembered intent from the SAME review. For legacy-citations-only describe a possible current conflict, not a proven new regression.
+A/R describe differences in bounded fact lists; omitted facts do not establish absence in source. A conflict must cite C or two change facts (A with R, or D with another) and, for recorded-method-facts, A, R or D relevant to the same remembered intent from the SAME review. For legacy-citations-only describe a possible current conflict, not a proven new regression.
 Read all relevant facts, including focusEvidenceIds, before choosing status.
 Data keys are lexical declared-type/property candidates, not proof of shared row/object identity.
 Business expressions preserve operators, identifiers, numbers and texts; REDACTED_LITERAL and <literal> are hidden values. "Constant changed" gives the old and new value of a constant the method uses.
@@ -477,8 +548,8 @@ Return ONE compact JSON object: exactly one row per supplied review, even when d
 Use exact reviewId, decisionId and fact IDs. At most ${findings ? 4 : 3} evidence IDs and one short sentence per text field (max 300 characters).
 Allowed statuses: potential-conflict | no-conflict-observed | insufficient-evidence. Confidence: high | medium | low.
 No Markdown, repeated results or extra fields. No-conflict-observed does not establish correctness.
-The JSON object has a results array. Each result contains reviewId, decisionId, ${findings ? "requirementTopic, changeAffectsTopic" : "needsOtherCode"}, status, confidence, evidenceIds, explanation, consequence. Populate these from the supplied review only.${findings ? followUpRule : `
-needsOtherCode: "yes" when the verdict depends on what code that is NOT in the facts does (for example a job or query that reads a changed value), otherwise "no".`}
+The JSON object has a results array. Each result contains reviewId, decisionId, ${findings ? "requirementTopic, changeAffectsTopic" + (otherCode ? ", dependentCode" : "") : "needsOtherCode"}, status, confidence, evidenceIds, explanation, consequence. Populate these from the supplied review only.${findings ? followUpRule : `
+needsOtherCode: "yes" when the verdict depends on what code that is NOT in the facts does (for example a job or query that reads a changed value), otherwise "no".`}${correction}
 
 INPUT:
 ${JSON.stringify(input)}`;
@@ -486,7 +557,7 @@ ${JSON.stringify(input)}`;
         if (process.env.DEVRECALL_DEBUG_SEMANTIC_INPUT === "1") {
             console.log("DevRecall: Historical semantic input",JSON.stringify(input,null,2));
         }
-        const raw = await this.provider.generate(prompt,responseSchema(requests.map(item => item.reviewId),requests.map(item => item.job.decision.id),requests.flatMap(({job,reviewId}) => job.evidence.map(fact => isolated ? fact.id : reviewId + "." + fact.id)),Boolean(findings)));
+        const raw = await this.provider.generate(prompt,responseSchema(requests.map(item => item.reviewId),requests.map(item => item.job.decision.id),requests.flatMap(({job,reviewId}) => job.evidence.map(fact => isolated ? fact.id : reviewId + "." + fact.id)),Boolean(findings),otherCode));
         const rows = raw && typeof raw === "object" && !Array.isArray(raw)
             ? (raw as Record<string,unknown>).results : undefined;
         if (!Array.isArray(rows)) {

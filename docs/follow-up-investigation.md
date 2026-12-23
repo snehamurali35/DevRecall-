@@ -121,8 +121,9 @@ A changed condition on what the requirement is about is reported directly, becau
 * The model is told which code is missing and asked to find out what it expects. One working analysis ends the questions.
 * DevRecall then adds the analyzer's own facts about the named class, so the second review does not depend on generated code.
 * If the change replaced one written constant by another (`CLOSED` to `SETTLED`), DevRecall applies both to the conditions
-  in the named class: does the guarded call run with the old value, and with the new one? If it stops running, that
+  in the named class: does the guarded call run with the new value, as that class is now? If it stops running, that
   confirms the first review's conflict even when the second reply is unusable. Conditions it cannot decide are left out.
+  If it does run, the two places agree. A second review that still reports a conflict is asked once more, unless the requirement forbids the call.
 * The log says whether the model's own function found the code or DevRecall looked it up.
 * The result is a conflict, or "no conflict" only if the second review says so and the analyzer facts support it. Anything else is shown as
   "Possible conflict, not confirmed", never dropped.
@@ -164,6 +165,56 @@ with the current code of those methods.
 
 The example inputs include every number in either version, its neighbours and the values between them, so a limit that
 moved from 20 to 30 is tried at 21, 25 and 30.
+
+## Rule checks
+
+In real runs the model rarely wrote a function that ran both methods correctly, so it no longer has to. For a business rule it
+writes one expression that says what must be true, and, when the requirement is about two methods, which method runs `then`:
+
+    then: demo.ReleaseService#release
+    rule: other.state["item.getAvailable()"] === values["item.getAvailable()"]
+
+DevRecall chooses 120 sets of inputs, runs the recorded and the current version, runs the other method on the state each one
+leaves, and decides. `values` are the inputs, `result` and `other` have `returned`, `threw`, `calls` and `state`. The prompt shows
+one example outcome, so the names exist. `==` ignores rounding differences.
+
+A rule is refused, and the model told why, when it is false for the recorded version too, stays true whatever the changed method
+does, never saw a difference between the versions, uses a name that does not exist, names a method in `then` without using
+`other`, repeats the new calculation, or looks only at the changed method while another class uses the written value. Bare names
+such as `quantity` and `item.getPackSize()` are read as `values["..."]`.
+
+- `(rule broken)`: a review that still sees no conflict is asked once more, and then shown as open, never as "no conflict".
+- `(rule holds)`: a review that still sees a conflict is asked once more, and then shown as "not confirmed".
+
+The rule is still the model's reading of the requirement. A wrong rule gives a wrong check, so it is printed with every result.
+The other method is known only as it is now: when both were changed and neither combination obeys the rule, nothing is concluded.
+
+### Testing a conflict before it is shown
+
+A first review can misread the code. When it reports a conflict, the versions really differ on example inputs and the requirement
+does not name the exact call that changed, the model is asked for one rule before the conflict is shown (one or two more model
+calls). A broken rule, or no usable rule, leaves the conflict as reported. A rule that holds leads to a second review.
+
+Limits in the requirement ("50 or more", "at most three", "never more than 20") are read without a model. When both versions
+behave the same on every example on that side of the limit and differ only on the other, that is a fact marked `(limit unaffected)`,
+and a conflict is reviewed again with it.
+
+### Relations DevRecall finds itself
+
+Neither a usable rule nor a careful reading of the numbers can be taken for granted, so before asking the model DevRecall
+tries simple relations between the changed method and up to three related ones: a value ends where it started, two results add
+up to an input, an action happens afterwards. `(relation broken)` means the recorded version obeyed it on every example
+input and the current one does not. `(relation holds)` means only the current version fits the other method as it is now, so
+both were changed together. A relation that is true, or false, for both versions is not reported.
+
+A broken relation is treated like a broken rule: together with a first review that saw a conflict it confirms the conflict,
+otherwise the result is shown as open. Only when the second review says the change does not concern the decision is it dropped.
+
+When no rule was decided, DevRecall runs the changed method and then each method that uses the written value (at most two), both
+as they are now, and gives the review the values at the start, in between and at the end: `100 at the start, 0 after reserve, 5
+after demo.ReleaseService#release`. This needs no model.
+
+When other code was looked up, the second review also has to say whether that code fits what is written now before its verdict.
 
 ## Values
 

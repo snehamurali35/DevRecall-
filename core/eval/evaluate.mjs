@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AnalyzerClient, DependencyIndex, SemanticReviewService, planDependencyReviews, planSemanticReviews } from "../dist/api.js";
-import { GENERATED_TEST } from "../dist/semantic/FollowUpInvestigation.js";
+import { GENERATED_TEST, unsuccessful } from "../dist/semantic/FollowUpInvestigation.js";
 import { captureSemanticBaseline } from "../dist/semantic/SemanticEvidence.js";
 import { methodFingerprint } from "../dist/discovery/DiscoveryEvidence.js";
 
@@ -76,10 +76,10 @@ export async function runCase(prepared, provider, { writeCode = false, withoutCo
     // As in the editor, the most serious of several reviews is what the developer sees.
     const [worst] = [...results].sort((a, b) => RANK.indexOf(label(a)) - RANK.indexOf(label(b)));
     const status = worst ? label(worst) : "NOT_REVIEWED";
-    const steps = results.flatMap(result => result.followUp ?? []), written = steps.filter(step => step.check?.kind === "code");
-    const worked = written.filter(step => !/^(Analysis failed|The analysis (found nothing\.|only found the property's own))/.test(step.outcome));
+    const steps = results.flatMap(result => result.followUp ?? []), written = steps.filter(step => step.check?.kind === "code" || step.check?.kind === "rule");
+    const worked = written.filter(step => !unsuccessful(step));
     return { id: prepared.item.id, set: prepared.item.set, kind: prepared.item.kind, expect: prepared.item.expect, evidence: prepared.item.evidence, status, verdict: verdict(prepared.item.expect, status),
-        generatedCode: !written.length ? "none" : !worked.length ? "no result" : results.some(result => result.evidence?.some(fact => fact.kind === "analysis" || fact.text.startsWith(GENERATED_TEST))) ? "used" : "found something",
+        generatedCode: !written.length ? "none" : !worked.length ? "no result" : results.some(result => result.evidence?.some(fact => fact.kind === "analysis" || fact.text.startsWith(GENERATED_TEST) || /\((?:rule broken|rule holds)\)$/.test(fact.text))) ? "used" : "found something",
         functions: written.length, working: worked.length, calls, change: worst?.change, explanation: worst?.explanation ?? "The change did not lead to a review.", results };
 }
 
@@ -100,7 +100,7 @@ export function summarize(rows) {
             ...(broken.length ? [`  broken rules:     ${count(broken, "correct")} of ${broken.length} reported as conflicts, ${count(broken, "flagged, not confirmed")} flagged, ${count(broken, "MISSED")} missed`] : []),
             ...(fine.length ? [`  harmless changes: ${count(fine, "correct") + count(fine, "quiet, not decided")} of ${fine.length} without a warning, ${count(fine, "FALSE WARNING")} false warnings`] : []),
             ...(count(own, "no answer") ? [`  no answer:        ${count(own, "no answer")}`] : []),
-            `  generated code:   written in ${code.length} of ${own.length} cases, ${working} of ${functions} functions returned something, used in ${own.filter(row => row.generatedCode === "used").length} verdicts`];
+            `  generated code:   written in ${code.length} of ${own.length} cases, ${working} of ${functions} rules and functions gave a result, used in ${own.filter(row => row.generatedCode === "used").length} verdicts`];
     });
 }
 

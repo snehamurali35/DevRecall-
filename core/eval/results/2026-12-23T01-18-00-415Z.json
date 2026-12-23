@@ -1,0 +1,205 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": false,
+  "rows": [
+    {
+      "id": "heavy-order-pays",
+      "set": "needs-code",
+      "kind": "limit",
+      "expect": "conflict",
+      "evidence": "inputs for the rule",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "no result",
+      "functions": 6,
+      "working": 0,
+      "calls": 4,
+      "change": "Example with total = 50, weight = 1000: the recorded version returns 0, the current version returns 12 (result changed)",
+      "explanation": "The recorded version returns 0 for total = 50 and weight = 1000, indicating free delivery. The current version returns 12, which contradicts the requirement that orders of 50 or more should be delivered free.",
+      "results": [
+        {
+          "decisionId": "DEC-heavy-order-pays",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version returns 0 for total = 50 and weight = 1000, indicating free delivery. The current version returns 12, which contradicts the requirement that orders of 50 or more should be delivered free.",
+          "consequence": "Orders of 50 or more are no longer delivered free.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Example with total = 50, weight = 1000: the recorded version returns 0, the current version returns 12 (result changed)"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Business: Guard: weight > 20"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Business: Return: 12 [inside if weight > 20]"
+            },
+            {
+              "id": "C3",
+              "kind": "current",
+              "text": "Business: Guard: total >= 50"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with total = 50, weight = 1000: the recorded version returns 0, the current version returns 12 (result changed)"
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders below 50 in total?",
+              "check": {
+                "kind": "rule",
+                "code": "values.total < 50 && result.returned === 0"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With total = 100, weight = 20: the recorded version returns 0; the current version returns 0."
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders exactly 50 in total?",
+              "check": {
+                "kind": "rule",
+                "code": "values.total === 50 && result.returned === 0"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With total = 100, weight = 20: the recorded version returns 0; the current version returns 0."
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders above 50 in total but below 20 weight?",
+              "check": {
+                "kind": "rule",
+                "code": "values.total > 50 && values.weight < 20 && result.returned === 0"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With total = 100, weight = 20: the recorded version returns 0; the current version returns 0."
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders exactly 50 in total and weight exactly 20?",
+              "check": {
+                "kind": "rule",
+                "code": "values.total === 50 && values.weight === 20 && result.returned === 0"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With total = 100, weight = 20: the recorded version returns 0; the current version returns 0."
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders above 50 in total and weight exactly 20?",
+              "check": {
+                "kind": "rule",
+                "code": "values.total > 50 && values.weight === 20 && result.returned === 0"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With total = 3, weight = 20: the recorded version returns 5; the current version returns 5."
+            },
+            {
+              "origin": "model",
+              "question": "What is the fee for orders exactly 50 in total and weight above 20?",
+              "check": {
+                "kind": "rule",
+                "code": "values.total === 50 && values.weight > 20 && result.returned === 0"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With total = 100, weight = 20: the recorded version returns 0; the current version returns 0."
+            }
+          ],
+          "change": "Example with total = 50, weight = 1000: the recorded version returns 0, the current version returns 12 (result changed)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 228
+    },
+    {
+      "id": "heavy-small-order-pays",
+      "set": "needs-code",
+      "kind": "limit",
+      "expect": "no conflict",
+      "evidence": "inputs for the rule",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 3,
+      "working": 2,
+      "calls": 4,
+      "explanation": "Both versions behave the same for orders with total >= 50, returning 0 in all cases. The new condition `weight > 20` does not affect the delivery fee calculation for orders of 50 or more.",
+      "results": [
+        {
+          "decisionId": "DEC-heavy-small-order-pays",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "Both versions behave the same for orders with total >= 50, returning 0 in all cases. The new condition `weight > 20` does not affect the delivery fee calculation for orders of 50 or more.",
+          "evidence": [
+            {
+              "id": "P2",
+              "kind": "probe",
+              "text": "Limit 50 of the requirement: on all 36 example inputs with total >= 50 both versions behave the same, for example with total = 100: returns 0 in both. They differ only for other values of total (limit unaffected)"
+            },
+            {
+              "id": "P3",
+              "kind": "probe",
+              "text": "Rule \"values.total >= 50 ? result.returned === 0 : true\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With total = 10, weight = 250: the current version returns 12. (rule holds)"
+            },
+            {
+              "id": "P4",
+              "kind": "probe",
+              "text": "Rule \"values.total >= 50 && values.weight <= 20 ? result.returned === 0 : true\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With total = 10, weight = 250: the current version returns 12. (rule holds)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with total = 2, weight = 50: the recorded version returns 5, the current version returns 12 (result changed)"
+            },
+            {
+              "origin": "built-in",
+              "question": "Do the versions differ in the cases the requirement is about?",
+              "outcome": "Limit 50 of the requirement: on all 36 example inputs with total >= 50 both versions behave the same, for example with total = 100: returns 0 in both. They differ only for other values of total (limit unaffected)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the new condition `weight > 20` affect the delivery fee calculation?",
+              "check": {
+                "kind": "rule",
+                "code": "values.total >= 50 && values.weight <= 20 ? result.returned === 0 : result.returned === 12"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With total = 3, weight = 20: the recorded version returns 5; the current version returns 5."
+            },
+            {
+              "origin": "model",
+              "question": "Does the new condition `weight > 20` affect the delivery fee calculation?",
+              "outcome": "Skipped: this exact rule was already checked."
+            },
+            {
+              "origin": "model",
+              "question": "Is the delivery fee calculation consistent with the requirement for orders of 50 or more?",
+              "check": {
+                "kind": "rule",
+                "code": "values.total >= 50 ? result.returned === 0 : true"
+              },
+              "outcome": "Rule \"values.total >= 50 ? result.returned === 0 : true\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With total = 10, weight = 250: the current version returns 12. (rule holds)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the introduction of the `weight > 20` condition change the behavior for orders of 50 or more?",
+              "check": {
+                "kind": "rule",
+                "code": "values.total >= 50 && values.weight <= 20 ? result.returned === 0 : true"
+              },
+              "outcome": "Rule \"values.total >= 50 && values.weight <= 20 ? result.returned === 0 : true\": the current version obeys it on all 120 example inputs, also where it behaves differently from the recorded version. With total = 10, weight = 250: the current version returns 12. (rule holds)"
+            }
+          ]
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 214
+    }
+  ]
+}

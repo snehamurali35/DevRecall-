@@ -9,6 +9,14 @@ const MAX_FINDINGS = 8;
 const MAX_FINDING = 160;
 const MAX_ANSWER = 240;
 /** The contract given to the model. Keep in step with PRELUDE in AnalysisWorker and AnalysisData. */
+export const RULE_GUIDE = `Write what the requirement says must be true, as ONE JavaScript expression in code. DevRecall chooses the inputs, runs the recorded and the current version and reports whether the rule still holds.
+Do not write a function, choose inputs or compare versions yourself. Use only these variables, never a parameter or getter by itself: write values["quantity"], not quantity.
+values["name"]: the value before anything ran. result: what the changed method did, {returned, threw, calls:["order.setStatus(Status.PAID)"], state}. other: the same for the method named in then, which runs directly after the changed method on the state it left.
+result.state["item.getStock()"] and other.state["item.getStock()"]: the value of a property afterwards. relatedMethods and example in the input show the exact names and one example outcome.
+State the REQUIREMENT, never the old calculation: a rule that repeats the old formula fails for every change. When the requirement is about two methods together, set then to the other method and write what must be true of both; otherwise then is "none".
+Examples: "a refund returns exactly what was charged" -> then "demo.Refunds#refund", code: other.state["account.getBalance()"] === values["account.getBalance()"]
+"orders above 500 need approval" -> then "none", code: values.total <= 500 || result.calls.some(c => c.startsWith("approvals.request"))
+"tax and net add up to the gross amount" -> then "demo.Tax#tax", code: result.returned + other.returned === values.gross`;
 export const ANALYSIS_GUIDE = `Write plain JavaScript: function analyze(data, params) { ...; return {answer: "one sentence", findings: ["Class#method: detail", ...]}; }
 data.before / data.after: the changed method, {symbol, name, calls:["payments.refund"], facts:[text], constants, tree}. data.before or a tree can be null when unknown.
 There is no data.changedMethod: use data.after for the current version of the changed method.
@@ -17,7 +25,7 @@ data.delta: [text] describing the change. params: {name: string} values you supp
 A tree node is {type, text, children, parent}. children is an array: the condition of an IfStmt is n.children[0], never n.children.condition. A node does not know its method, so build "Class#method" from m. type is a JavaParser class: BlockStmt, IfStmt (children: condition, then, else), ReturnStmt, ThrowStmt, TryStmt, ForEachStmt, MethodCallExpr, AssignExpr (children: target, value), BinaryExpr, UnaryExpr, NameExpr, SimpleName, BooleanLiteralExpr.
 Helpers: nodes(tree, "IfStmt") all nodes of a type, calls(tree) -> [{name, target, args, node}], calls(tree, "order.save") only those calls, names(node) identifiers inside such as "getStatus" (never "demo.Order#status"), code(node) short text.
 When the requirement is about two methods together (what one adds the other removes, parts that make a total, a status one writes and another reads), find the other method in data.methods and run() or inspect it too. relatedMethods in the input lists likely ones.
-run(method, values) executes a method (data.before, data.after or an entry of data.methods) on example values and returns {returned, threw, calls:["order.setStatus(Status.PAID)"], undecided}. values maps parameters, constants and getters to values: {"amount": 100, "MAX_AMOUNT": 500, "order.isPaid()": false, "order.getStatus()": "Status.NEW"}. undecided names a value you still have to give.
+run(method, values) executes a method (data.before, data.after or an entry of data.methods) on example values and returns {returned, threw, calls:["order.setStatus(Status.PAID)"], state, undecided}; state["order.getStatus()"] is a property after the run. values maps parameters, constants and getters to values: {"amount": 100, "MAX_AMOUNT": 500, "order.isPaid()": false, "order.getStatus()": "Status.NEW"}. undecided names a value you still have to give.
 Numbers and texts appear in the tree with their value: code(n) gives total > 100 or role.equals("ADMIN"); <literal> is a hidden value. run() already uses them, and the constants in data.before.constants and data.after.constants such as {MAX_AMOUNT: "500"}. There is no file, network, import, require or console.
 Test a limit at the limit itself, just beside it, and between the old and the new value.
 Method and class names are single identifiers: a phrase such as "refund job" matches the class RefundJob (m.owner), never m.name.
@@ -41,9 +49,12 @@ export function normalizeCode(source) {
         .replace(/\bparams\[\s*(["'])([A-Za-z_][\w-]*)\1\s*\]/g, (_, _quote, name) => "params." + parameterName(name));
 }
 /** Says what to change, not only what broke: the same model has to correct it. */
-function explain(error) {
+function explain(error, source) {
     if (/^ReferenceError/.test(error))
         return error + ". Only data, params, nodes, calls, names, code and standard JavaScript exist.";
+    if (/^TypeError/.test(error) && /\bparams\.\w+\.\w+\(/.test(source))
+        return error + ". params holds texts and numbers, not Java objects, so params.item.getStock() cannot work. " +
+            'Run the real method instead: run(data.after, {"item.getStock()": 100, "quantity": 2}).';
     if (/^TypeError/.test(error))
         return error + ". data.before and any tree can be null, and only the documented fields exist.";
     if (/^SyntaxError/.test(error))
@@ -101,11 +112,22 @@ export function blankData(data) {
     return { ...data, before: null, after: { symbol: "", name: "", calls: [], facts: [], shape: ["BlockStmt"] }, delta: [], methods: [] };
 }
 const COMPARISON_ROUNDS = 150;
+const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+/** Limits written in words: "50 or more", "at most three times", "never more than 20 percent". */
+export function limitsIn(requirement) {
+    const N = String.raw `[^\w\d-]{0,3}(\d+(?:\.\d+)?|${NUMBER_WORDS.join("|")})\b`, text = requirement.toLowerCase();
+    const patterns = [
+        [new RegExp(String.raw `\b(?:at least|no less than|minimum of|starting at)${N}`, "g"), ">="], [new RegExp(String.raw `${N} (?:or|and) (?:more|above|over|higher|up)\b`, "g"), ">="],
+        [new RegExp(String.raw `\b(?:at most|up to|(?:no|not) more than|maximum of)${N}`, "g"), "<="], [new RegExp(String.raw `${N} (?:or|and) (?:less|fewer|below|under)\b`, "g"), "<="],
+        [new RegExp(String.raw `(?<!\b(?:no|not) )\b(?:more than|above|over|exceed(?:s|ing)?|greater than)${N}`, "g"), ">"], [new RegExp(String.raw `(?<!\bno )\b(?:less than|fewer than|below|under)${N}`, "g"), "<"]
+    ];
+    return patterns.flatMap(([pattern, op]) => [...text.matchAll(pattern)].map(match => ({ op, n: NUMBER_WORDS.includes(match[1]) ? NUMBER_WORDS.indexOf(match[1]) : Number(match[1]) }))).slice(0, 4);
+}
 /** Undefined when a version is unknown or the trees cannot be interpreted at all. */
 export async function compareVersions(data, onError = () => { }) {
     if (!data.before?.shape || !data.after.shape)
         return undefined;
-    const source = `function analyze(data) { return {answer: JSON.stringify(__compareVersions(data.before, data.after, ${COMPARISON_ROUNDS})), findings: []}; }`;
+    const source = `function analyze(data) { return {answer: JSON.stringify(__compareVersions(data.before, data.after, ${COMPARISON_ROUNDS}, ${JSON.stringify(limitsIn(data.requirement))})), findings: []}; }`;
     try {
         const { text, error } = await runInWorker(source, JSON.stringify({ data, params: {} }), COMPARISON_LIMIT_MS);
         // Without this the review silently loses its strongest evidence.
@@ -118,6 +140,187 @@ export async function compareVersions(data, onError = () => { }) {
         return undefined;
     }
 }
+export const MAX_RULE = 400;
+const RULE_ROUNDS = 120;
+const findOther = (symbol) => symbol ? `data.methods.find(m => m.owner + "#" + m.name === ${JSON.stringify(symbol)})` : "undefined";
+async function inSandbox(body, data) {
+    const { text, error } = await runInWorker(`function analyze(data) { return {answer: JSON.stringify(${body}), findings: []}; }`, JSON.stringify({ data, params: {} }), COMPARISON_LIMIT_MS);
+    return error !== undefined ? { error } : { value: JSON.parse(JSON.parse(String(text)).answer) };
+}
+const MAX_RELATIONS = 8;
+const RELATION_ROUNDS = 60;
+/**
+ * Relations between the changed method and another one, tried without a model: a value ends where it started, two
+ * results add up to an input, an action happens afterwards. Only one that the recorded version always obeyed, and the current
+ * one does not, is reported as broken; one that only the current code obeys shows that both were changed together.
+ */
+export async function relationsBetween(data, others) {
+    if (!data.before?.shape || !data.after.shape || !others.length)
+        return [];
+    const previews = await rulePreviews(data, others);
+    const candidates = others.flatMap((then, i) => {
+        const preview = previews[i], method = data.methods.find(m => m.shape && m.owner + "#" + m.name === then);
+        if (!preview?.other || !method)
+            return [];
+        const { values, result, other } = preview, q = (name) => JSON.stringify(name), numeric = Object.keys(values).filter(name => typeof values[name] === "number");
+        const writes = new Set(Object.keys(result.state));
+        return [
+            ...numeric.filter(name => writes.has(name)).map(name => ({ then, rule: `other.state[${q(name)}] === values[${q(name)}]`, says: `${name} ends at the value it started with` })),
+            ...(typeof result.returned === "number" && typeof other.returned === "number" ? numeric.map(name => ({ then, rule: `result.returned + other.returned === values[${q(name)}]`, says: `what ${data.after.name} and ${then} return adds up to ${name}` })) : []),
+            // Reads and setters are no actions of their own.
+            ...(writes.size ? [...new Set(method.calls)].filter(call => call.includes(".") && !/\.(?:get|is|has|set|equals|add|stream)(?:[A-Z]\w*)?$/.test(call)).map(call => ({ then, rule: `other.calls.some(c => c.startsWith(${q(call + "(")}))`, says: `${then} calls ${call}` })) : [])
+        ];
+    }).slice(0, MAX_RELATIONS);
+    if (!candidates.length)
+        return [];
+    const { value } = await inSandbox("[" + candidates.map(({ rule, then }) => `__checkRule(data, ${findOther(then)}, (values, result, other) => (${normalizeRule(rule)}), [], ${RELATION_ROUNDS})`).join(", ") + "]", data).catch(() => ({ value: undefined }));
+    return (value ?? []).flatMap((tally, i) => {
+        const { then, says } = candidates[i];
+        if (tally.error || !tally.inputs || tally.alreadyBroken || tally.imprecise)
+            return [];
+        const run = (first, second) => `${data.after.name} ${first}, then ${then} ${second}`;
+        if (tally.broken)
+            return [{ then, kind: "broken", text: `Relation "${says}", when ${then} runs after ${data.after.name}: true for the recorded version on all ${tally.inputs} example inputs, no longer true for the current version. ` +
+                        `With ${tally.example.inputs}: recorded: ${run(tally.example.before, tally.example.otherBefore)}; current: ${run(tally.example.after, tally.example.otherAfter)} (relation broken)` }];
+        return tally.repaired && tally.held ? [{ then, kind: "holds", text: `Relation "${says}", when ${then} runs after ${data.after.name}: true for the current code on all ${tally.inputs} example inputs. The recorded version would not fit ${then} as it is now, so both were changed together. ` +
+                    `With ${tally.held.inputs}: ${run(tally.held.after, tally.held.otherAfter)} (relation holds)` }] : [];
+    });
+}
+/** Both methods as they are now, run one after the other: what the reviewer otherwise has to work out in its head. */
+export async function chainedExamples(data) {
+    const changed = data.methods.find(m => m.symbol === data.after.symbol), written = (changed?.writes ?? []).filter(key => key.split("#")[0] !== changed?.owner);
+    const others = data.methods.filter(m => m.shape && m.owner !== changed?.owner && !/^(?:get|is|set)[A-Z]/.test(m.name) &&
+        written.some(key => m.reads?.includes(key) || m.writes?.includes(key))).map(m => m.owner + "#" + m.name).slice(0, 2);
+    const show = (run) => [run.threw ? "throws " + String(run.threw) : "returned" in run ? "returns " + JSON.stringify(run.returned) : "",
+        run.calls.length ? "calls " + run.calls.join(", then ") : ""].filter(Boolean).join(" and ") || "does nothing";
+    return (others.length ? await rulePreviews(data, others) : []).flatMap((preview, i) => {
+        if (!preview?.other)
+            return [];
+        const { values, result, other } = preview, states = [result.state, other.state];
+        const steps = Object.keys(states[1]).slice(0, 3).map(name => `${name}: ${name in values ? JSON.stringify(values[name]) + " at the start, " : ""}` +
+            `${name in states[0] ? JSON.stringify(states[0][name]) + ` after ${data.after.name}, ` : ""}${JSON.stringify(states[1][name])} after ${others[i]}`);
+        const inputs = Object.entries(values).map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join(", ");
+        return [{ then: others[i], text: `Current code run in order${inputs ? " with " + inputs : ""}: ${data.after.name} ${show(result)}; then ${others[i]} ${show(other)}. ${steps.join("; ")} (both as they are now)` }];
+    });
+}
+/** How the current version behaved, for the reviewer: an example, never the combination of old code with today's other method. */
+export function describeRule(rule, outcome, then) {
+    const { example } = outcome, chain = then ? `, checked after ${then} ran on the result` : "";
+    const now = `the current version ${example.after}${example.otherAfter ? `, then ${then} ${example.otherAfter}` : ""}`;
+    const division = outcome.imprecise ? " Division was computed without rounding." : "";
+    return outcome.kind === "broken"
+        ? `Rule "${rule}"${chain}: the recorded version obeyed it on all ${outcome.inputs} example inputs, the current version does not. With ${example.inputs}: the recorded version ${example.before}` +
+            `${example.otherBefore ? `, then ${then} ${example.otherBefore}` : ""}; ${now}.${division} (rule broken)`
+        : `Rule "${rule}"${chain}: the current version obeys it on all ${outcome.inputs} example inputs, also where it behaves differently from the recorded version. With ${example.inputs}: ${now}.${division} (rule holds)`;
+}
+/** One entry per name in `others`; null where the methods cannot be run. */
+export async function rulePreviews(data, others) {
+    if (!data.before?.shape || !data.after.shape)
+        return others.map(() => null);
+    const { value } = await inSandbox(`__previews(data, [${others.map(findOther).join(", ")}])`, data).catch(() => ({ value: undefined }));
+    return value ?? others.map(() => null);
+}
+/** Accepts what models write for an expression, and makes == tolerate rounding: 0.8 * p + 0.2 * p is p. */
+export function normalizeRule(source, parameters = []) {
+    const own = parameters.filter(name => /^\w+$/.test(name) && !["values", "result", "other"].includes(name) && !new RegExp(`\\b${name}\\s*(?:,[\\w\\s,]*)?\\)?\\s*=>`).test(source));
+    const text = source.trim().replace(/^(?:const|let|var)\s+\w+\s*=\s*/, "").replace(/^(?:function\s*\w*\s*)?\(?[\w\s,{}]*\)?\s*=>\s*(?!\s*\{)/, "").replace(/^return\b\s*/, "").replace(/;\s*$/, "").trim();
+    // Split again for every step: a rewritten name is a text from then on.
+    const outside = (from, change) => from.split(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/).map((part, i) => i % 2 ? part : change(part)).join("");
+    const steps = [
+        // Java habits: values.item.getStock() and Status.NEW.
+        part => part.replace(/\b(values|(?:result|other)\.state)\.((?:\w+\.)+(?:get|is|has)[A-Z]\w*\(\))/g, '$1["$2"]'),
+        part => part.replace(/(?<![\w.])(?!Math\.|Number\.)((?:[A-Z][\w$]*\.)+[A-Z][A-Z0-9_]+)\b(?!\s*\()/g, '"$1"'),
+        // quantity * item.getPackSize() can only mean the inputs.
+        part => part.replace(/(?<![\w.$\]])((?!(?:values|result|other|Math|Number)\b)[a-z]\w*(?:\.\w+)*\.(?:get|is|has)[A-Z]\w*\(\))/g, (match, name) => new RegExp(`\\b${name.split(".")[0]}\\s*=>`).test(source) ? match : `values["${name}"]`),
+        part => part.replace(/(?<![\w.$])[A-Za-z_]\w*(?![\w$(:])/g, word => own.includes(word) ? `values["${word}"]` : word)
+    ];
+    return tolerant(steps.reduce(outside, text));
+}
+/** Rewrites a === b as __same(a, b), outside texts. Operands end at the nearest bracket, comma or logical operator. */
+function tolerant(text) {
+    if (text.includes("`"))
+        return text;
+    // Same length as the original, so positions carry over.
+    const bare = text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, match => "_".repeat(match.length));
+    const inserts = [];
+    for (const { index, 0: operator } of bare.matchAll(/(?<![<>=!])[!=]==?(?![=>])/g)) {
+        let start = index, end = index + operator.length, depth = 0;
+        for (; start > 0; start--) {
+            const c = bare[start - 1];
+            if (/[)\]}]/.test(c))
+                depth++;
+            else if (/[([{]/.test(c) && depth-- === 0)
+                break;
+            else if (!depth && (/[,?:]/.test(c) || /(?:&&|\|\||=>)$/.test(bare.slice(0, start))))
+                break;
+        }
+        depth = 0;
+        for (; end < bare.length; end++) {
+            const c = bare[end];
+            if (/[([{]/.test(c))
+                depth++;
+            else if (/[)\]}]/.test(c) && depth-- === 0)
+                break;
+            else if (!depth && (/[,?:]/.test(c) || /^(?:&&|\|\|)/.test(bare.slice(end))))
+                break;
+        }
+        inserts.push({ at: start, skip: 0, text: ` ${operator[0] === "!" ? "!" : ""}__same(` }, { at: index, skip: operator.length, text: "," }, { at: end, skip: 0, text: ") " });
+    }
+    // Closing before opening at the same place, and from the end so that earlier positions stay valid.
+    inserts.sort((x, y) => y.at - x.at || Number(y.text === ") ") - Number(x.text === ") "));
+    return inserts.reduce((out, { at, skip, text: added }) => out.slice(0, at) + added + out.slice(at + skip), text);
+}
+/** Methods of other classes that use a value the changed method writes, when the rule is about what is written. */
+function usersOfWritten(data, rule) {
+    const changed = data.methods.find(m => m.symbol === data.after.symbol), written = (changed?.writes ?? []).filter(key => key.split("#")[0] !== changed?.owner &&
+        new RegExp(String.raw `\bresult\b[\s\S]*\b(?:get|is|set)?${key.split("#")[1]}\b`, "i").test(rule.replace(/\bvalues(?:\.[\w.]+(?:\(\))?|\[[^\]]*\])/g, "")));
+    return data.methods.filter(m => m.shape && m.owner !== changed?.owner && !/^(?:get|is|set)[A-Z]/.test(m.name) &&
+        written.some(key => m.reads?.includes(key) || m.writes?.includes(key))).map(m => m.owner + "#" + m.name);
+}
+const describeExample = (example) => `With ${example.inputs}: the recorded version ${example.before}${example.otherBefore ? `, then ${example.otherBefore}` : ""}; ` +
+    `the current version ${example.after}${example.otherAfter ? `, then ${example.otherAfter}` : ""}`;
+/** Decides whether a rule the recorded version obeyed still holds. The model supplies only the rule. */
+export async function checkRule(rule, data, then) {
+    const unusable = (why) => ({ kind: "unusable", why });
+    if (!then && /\bother\b/.test(rule))
+        return unusable('the rule uses other, so then must name the method to run after the changed one.');
+    if (!data.before?.shape || !data.after.shape)
+        return unusable("the code of one version is not available.");
+    if (!rule.trim() || rule.length > MAX_RULE || /[;\n]\s*\S/.test(rule))
+        return unusable(`send one JavaScript expression of at most ${MAX_RULE} characters that is true when the requirement holds.`);
+    if (then && !data.methods.some(m => m.shape && m.owner + "#" + m.name === then))
+        return unusable(`${then} is not a method in relatedMethods.`);
+    const usesOther = /\bother\b/.test(rule);
+    if (then && !usesOther)
+        return unusable(`then runs ${then}, but the rule does not say what must be true of it. Use other, for example other.state["..."], and compare it with values["..."].`);
+    const parameters = data.methods.filter(m => m.symbol === data.after.symbol || then && m.owner + "#" + m.name === then).flatMap(m => m.parameters ?? []);
+    const numbers = [...(data.requirement + " " + rule.replace(/"[^"]*"/g, "")).matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].map(match => Number(match[0])).filter(n => n < 1e9).slice(0, 8);
+    const { value: tally, error } = await inSandbox(`__checkRule(data, ${findOther(then)}, (values, result, other) => (${normalizeRule(rule, parameters)}), ${JSON.stringify(numbers)}, ${RULE_ROUNDS})`, data);
+    const failed = error ?? tally?.error;
+    if (failed || !tally)
+        return unusable(clean(/^SyntaxError|ReferenceError/.test(failed ?? "") || /is not defined/.test(failed ?? "") ? failed + ". The rule is one expression and can use only values, result, other and Math." : failed + ".", 400));
+    if (!tally.inputs)
+        return unusable("the methods could not be run to a result: " + (tally.reason ?? "unknown reason") + ".");
+    if (tally.alreadyBroken)
+        return unusable(clean(`the rule is false for the recorded version too, so it does not describe what the requirement protected. ${describeExample(tally.already)}.` +
+            (then ? ` ${then} is only known as it is now.` : ""), 600));
+    // Alone, the recorded version is the whole recorded behavior: a rule only the new code obeys repeats the new code.
+    // With today's other method it is a mix that never existed, so its result says nothing.
+    if (tally.repaired && !usesOther)
+        return unusable("the rule is false for the recorded version and true for the current one, so it only repeats the new calculation. Write what the requirement asked for before the change.");
+    // Alone, such a rule is the old calculation again, or too weak to notice that the other method no longer fits.
+    const users = !usesOther && (!tally.broken || tally.broken === tally.different) ? usersOfWritten(data, rule) : [];
+    if (users.length)
+        return unusable(`the rule only looks at the changed method${tally.broken ? " and repeats what the recorded version did" : ""}. The requirement is also about ${users.slice(0, 3).join(", ")}, which use${users.length === 1 ? "s" : ""} the changed value: ` +
+            `set then to it and write what must be true of other after it ran.`);
+    if (tally.broken)
+        return { kind: "broken", inputs: tally.inputs, example: tally.example, imprecise: tally.imprecise };
+    if (!tally.notices)
+        return unusable("the rule stays true whatever the changed method does, so it tests nothing. It must depend on result, or on what other does afterwards.");
+    if (!tally.held)
+        return unusable("both versions gave the same results on every input tried, so the rule says nothing about the change.");
+    return { kind: "holds", inputs: tally.inputs, example: tally.held, imprecise: tally.imprecise };
+}
 /** Runs the analysis, then again on blank input, so a hard-coded answer is never treated as evidence. */
 export async function runGrounded(source, data, params) {
     const missing = [...new Set([...source.matchAll(/\bparams\.([A-Za-z_]\w*)/g)].map(match => match[1]))].filter(name => !Object.hasOwn(params, name));
@@ -127,7 +330,7 @@ export async function runGrounded(source, data, params) {
     }
     const actual = await runAnalysis(source, data, params);
     if (!actual.ok)
-        return { kind: "error", error: explain(actual.error) };
+        return { kind: "error", error: explain(actual.error, source) };
     if (!actual.result.findings.length)
         return { kind: "nothing", result: actual.result, tests: actual.tests };
     const blank = await runAnalysis(source, blankData(data), params);

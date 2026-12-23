@@ -38,6 +38,12 @@ export type FollowUpCheck = {
     assume: Record<string, boolean>;
 } | {
     kind: "callers" | "callees";
+}
+/** A rule the model wrote; DevRecall ran both versions and decided. `then` runs after the changed method. */
+ | {
+    kind: "rule";
+    code: string;
+    then?: string;
 } | {
     kind: "tool" | "code";
     name: string;
@@ -68,6 +74,14 @@ export interface FollowUpFindings {
     readers: (ReaderEffect & {
         id: string;
     })[];
+    /** Rules written for this requirement or found by DevRecall, and whether the current version still obeys them. */
+    rules: {
+        id: string;
+        kind: "broken" | "holds";
+        imprecise: boolean;
+        text: string;
+        builtIn?: boolean;
+    }[];
     /** The built-in comparison. It is no answer to what the model asked for. */
     behavior?: string;
 }
@@ -75,6 +89,8 @@ export interface FollowUpFindings {
 export declare const gathered: (findings: FollowUpFindings) => SemanticEvidence[];
 /** True when a condition, guard or boolean value differs from the recorded version. */
 export declare function conditionChanged(job: SemanticReviewJob): boolean;
+/** For checks the model wrote: it has to be told what to correct. */
+export declare const unsuccessful: (step: FollowUpStep) => boolean;
 /** Both versions, run on the same example inputs before any verdict is accepted. */
 export interface BehaviorCheck {
     data: AnalysisData;
@@ -82,6 +98,8 @@ export interface BehaviorCheck {
     /** Every example was decided and identical, and nothing outside the method body changed. */
     equivalent: boolean;
     text?: string;
+    /** The change does not reach the cases a limit in the requirement is about. */
+    unaffected?: string;
 }
 /**
  * A requirement confirmed as "use optimistic locking" often mentions the property being protected,
@@ -114,7 +132,8 @@ export declare class FollowUpInvestigator {
     constructor(provider: AIProvider, options?: FollowUpOptions);
     /** Costs no model call. */
     compare(job: SemanticReviewJob): Promise<BehaviorCheck>;
-    investigate(job: SemanticReviewJob, suspicion?: string, behavior?: BehaviorCheck, askModel?: boolean): Promise<FollowUpFindings>;
+    /** @param verify a first review already found a conflict in the facts: test it with a rule before it is reported. */
+    investigate(job: SemanticReviewJob, suspicion?: string, behavior?: BehaviorCheck, askModel?: boolean, verify?: boolean): Promise<FollowUpFindings>;
     /** Whatever the model found, the second review sees the analyzer's own facts about the code the requirement names. */
     private addUnseenCode;
     /** Always asked, whatever the model does: did the change alter when an affected call is reached? */
@@ -123,6 +142,8 @@ export declare class FollowUpInvestigator {
     private modelQuestions;
     /** Progress that is not a question, for the log only. */
     private trace;
+    /** The model says what must be true; DevRecall picks the inputs, runs both versions and decides. */
+    private rule;
     private analysis;
     private remember;
     private prompt;

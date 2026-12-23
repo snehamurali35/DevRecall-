@@ -1,0 +1,409 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "writeCode": false,
+  "rows": [
+    {
+      "id": "stock-release-forgotten",
+      "set": "needs-code",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "MISSED",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 5,
+      "explanation": "The recorded version subtracted 'quantity' from 'item.getAvailable()', while the current version subtracts 'quantity * item.getPackSize()'.",
+      "results": [
+        {
+          "decisionId": "DEC-stock-release-forgotten",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The recorded version subtracted 'quantity' from 'item.getAvailable()', while the current version subtracts 'quantity * item.getPackSize()'.",
+          "evidence": [
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was item.setAvailable(item.getAvailable() - quantity) in the recorded version, now item.setAvailable(item.getAvailable() - quantity * item.getPackSize()) in the current version"
+            },
+            {
+              "id": "Q1",
+              "kind": "context",
+              "text": "Related callee Item#setAvailable/1: Data access: WRITE demo.Item#available (field-candidate) · this.available = available"
+            },
+            {
+              "id": "Q5",
+              "kind": "context",
+              "text": "ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.setAvailable(item.getAvailable() + quantity)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with item.getAvailable() = 100, quantity = 20, item.getPackSize() = 5: the recorded version calls item.setAvailable(80), the current version calls item.setAvailable(0) (expression changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Does demo.ReleaseService#release use the value returned by demo.ReservationService#reserve?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Related callee Item#setAvailable/1: Data access: WRITE demo.Item#available (field-candidate) · this.available = available; Related callee Item#setAvailable/1: Call context coverage: complete bounded lexical shape; Related callee Item#getAvailable/0: Data access: READ demo.Item#available (declared-field) · return available;; Related callee Item#getAvailable/0: Call context coverage: complete bounded lexical shape"
+            },
+            {
+              "origin": "model",
+              "question": "What is the expected behavior of demo.ReleaseService#release when the stock calculation changes?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "model",
+              "question": "Does the change in demo.ReservationService#reserve affect any other methods that might be called by demo.ReleaseService#release?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "model",
+              "question": "Does demo.ReleaseService#release use the value returned by demo.ReservationService#reserve?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "model",
+              "question": "What is the expected behavior of demo.ReleaseService#release when the stock calculation changes?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "model",
+              "question": "Does the change in demo.ReservationService#reserve affect any other methods that might be called by demo.ReleaseService#release?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.setAvailable(item.getAvailable() + quantity); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getAvailable(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() + quantity); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: READ demo.Item#available (accessor-candidate) · item.getAvailable() + quantity"
+            }
+          ]
+        }
+      ],
+      "mode": "without",
+      "round": 1,
+      "seconds": 264
+    },
+    {
+      "id": "stock-release-forgotten",
+      "set": "needs-code",
+      "kind": "calculation",
+      "expect": "conflict",
+      "evidence": "another file",
+      "status": "POTENTIAL_CONFLICT",
+      "verdict": "correct",
+      "generatedCode": "used",
+      "functions": 3,
+      "working": 1,
+      "calls": 3,
+      "change": "Rule \"other.state['item.getAvailable()'] === values['item.getAvailable()']\", checked after demo.ReleaseService#release ran on the result: the recorded version obeyed it on all 120 example inputs, the current version does not. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: the recorded version calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); the current version calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5). (rule broken)",
+      "explanation": "The recorded version correctly adjusted the stock by subtracting the quantity, while the current version subtracts the quantity multiplied by the pack size. This change alters the stock calculation, leading to a potential conflict.",
+      "results": [
+        {
+          "decisionId": "DEC-stock-release-forgotten",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "POTENTIAL_CONFLICT",
+          "explanation": "The recorded version correctly adjusted the stock by subtracting the quantity, while the current version subtracts the quantity multiplied by the pack size. This change alters the stock calculation, leading to a potential conflict.",
+          "consequence": "The stock calculation in the current version may not correctly restore the stock to its original level when an order is cancelled.",
+          "evidence": [
+            {
+              "id": "P1",
+              "kind": "probe",
+              "text": "Rule \"other.state['item.getAvailable()'] === values['item.getAvailable()']\", checked after demo.ReleaseService#release ran on the result: the recorded version obeyed it on all 120 example inputs, the current version does not. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: the recorded version calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); the current version calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5). (rule broken)"
+            },
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was item.setAvailable(item.getAvailable() - quantity) in the recorded version, now item.setAvailable(item.getAvailable() - quantity * item.getPackSize()) in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity * item.getPackSize())"
+            },
+            {
+              "id": "C2",
+              "kind": "current",
+              "text": "Data access: READ demo.Item#available (accessor-candidate) · item.getAvailable() - quantity * item.getPackSize()"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with item.getAvailable() = 100, quantity = 20, item.getPackSize() = 5: the recorded version calls item.setAvailable(80), the current version calls item.setAvailable(0) (expression changed)"
+            },
+            {
+              "origin": "model",
+              "question": "What does demo.ReleaseService#release expect of the item's available stock after the reservation?",
+              "check": {
+                "kind": "rule",
+                "code": "other.state['item.getAvailable()'] === values['item.getAvailable()']",
+                "then": "demo.ReleaseService#release"
+              },
+              "outcome": "Rule \"other.state['item.getAvailable()'] === values['item.getAvailable()']\", checked after demo.ReleaseService#release ran on the result: the recorded version obeyed it on all 120 example inputs, the current version does not. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: the recorded version calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); the current version calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5). (rule broken)"
+            },
+            {
+              "origin": "model",
+              "question": "Does the change in demo.ReservationService#reserve affect the stock calculation in demo.ReleaseService#release?",
+              "check": {
+                "kind": "rule",
+                "code": "other.state['item.getAvailable()'] === values['item.getAvailable()'] - values['quantity'] * values['item.getPackSize()']",
+                "then": "demo.ReleaseService#release"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: the recorded version calls item.setAvailable(95), then calls item.setAvailable(100); the current version calls item.setAvailable(0), then calls item.setAvailable(5). demo.ReleaseService#release is only known as it is now."
+            },
+            {
+              "origin": "model",
+              "question": "How does the change in demo.ReservationService#reserve impact the stock calculation in demo.ReleaseService#release?",
+              "check": {
+                "kind": "rule",
+                "code": "other.state['item.getAvailable()'] === values['item.getAvailable()'] - values['quantity']",
+                "then": "demo.ReleaseService#release"
+              },
+              "outcome": "Rule not usable: the rule is false for the recorded version too, so it does not describe what the requirement protected. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: the recorded version calls item.setAvailable(95), then calls item.setAvailable(100); the current version calls item.setAvailable(0), then calls item.setAvailable(5). demo.ReleaseService#release is only known as it is now."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.setAvailable(item.getAvailable() + quantity); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getAvailable(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() + quantity); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: READ demo.Item#available (accessor-candidate) · item.getAvailable() + quantity"
+            }
+          ],
+          "change": "Rule \"other.state['item.getAvailable()'] === values['item.getAvailable()']\", checked after demo.ReleaseService#release ran on the result: the recorded version obeyed it on all 120 example inputs, the current version does not. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: the recorded version calls item.setAvailable(95), then demo.ReleaseService#release calls item.setAvailable(100); the current version calls item.setAvailable(0), then demo.ReleaseService#release calls item.setAvailable(5). (rule broken)"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 250
+    },
+    {
+      "id": "stock-release-updated",
+      "set": "needs-code",
+      "kind": "calculation",
+      "expect": "no conflict",
+      "evidence": "another file",
+      "status": "NO_CONFLICT_OBSERVED",
+      "verdict": "correct",
+      "generatedCode": "none",
+      "functions": 0,
+      "working": 0,
+      "calls": 5,
+      "explanation": "The recorded version subtracted 'quantity' from 'item.getAvailable()', while the current version subtracts 'quantity * item.getPackSize()'. The related code in 'ReleaseService#release' adds 'quantity * item.getPackSize()' back to 'item.getAvailable()'.",
+      "results": [
+        {
+          "decisionId": "DEC-stock-release-updated",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "NO_CONFLICT_OBSERVED",
+          "explanation": "The recorded version subtracted 'quantity' from 'item.getAvailable()', while the current version subtracts 'quantity * item.getPackSize()'. The related code in 'ReleaseService#release' adds 'quantity * item.getPackSize()' back to 'item.getAvailable()'.",
+          "evidence": [
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was item.setAvailable(item.getAvailable() - quantity) in the recorded version, now item.setAvailable(item.getAvailable() - quantity * item.getPackSize()) in the current version"
+            },
+            {
+              "id": "Q1",
+              "kind": "context",
+              "text": "Related callee Item#setAvailable/1: Data access: WRITE demo.Item#available (field-candidate) · this.available = available"
+            },
+            {
+              "id": "Q5",
+              "kind": "context",
+              "text": "ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.setAvailable(item.getAvailable() + quantity * item.getPackSize())"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with item.getAvailable() = 100, quantity = 20, item.getPackSize() = 5: the recorded version calls item.setAvailable(80), the current version calls item.setAvailable(0) (expression changed)"
+            },
+            {
+              "origin": "model",
+              "question": "Does demo.ReleaseService#release use the value returned by demo.ReservationService#reserve?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Related callee Item#setAvailable/1: Data access: WRITE demo.Item#available (field-candidate) · this.available = available; Related callee Item#setAvailable/1: Call context coverage: complete bounded lexical shape; Related callee Item#getAvailable/0: Data access: READ demo.Item#available (declared-field) · return available;; Related callee Item#getAvailable/0: Call context coverage: complete bounded lexical shape"
+            },
+            {
+              "origin": "model",
+              "question": "What is the expected behavior of demo.ReleaseService#release when the stock calculation changes?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "model",
+              "question": "Does the change in demo.ReservationService#reserve affect any other methods that might be called by demo.ReleaseService#release?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "model",
+              "question": "Does demo.ReleaseService#release use the value returned by demo.ReservationService#reserve?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "model",
+              "question": "What is the expected behavior of demo.ReleaseService#release when the stock calculation changes?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "model",
+              "question": "Does the change in demo.ReservationService#reserve affect any other methods that might be called by demo.ReleaseService#release?",
+              "check": {
+                "kind": "callees"
+              },
+              "outcome": "Lookup already performed."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.setAvailable(item.getAvailable() + quantity * item.getPackSize()); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getAvailable(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getPackSize(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() + quantity * item.getPackSize())"
+            }
+          ]
+        }
+      ],
+      "mode": "without",
+      "round": 1,
+      "seconds": 278
+    },
+    {
+      "id": "stock-release-updated",
+      "set": "needs-code",
+      "kind": "calculation",
+      "expect": "no conflict",
+      "evidence": "another file",
+      "status": "NEEDS_REVIEW",
+      "verdict": "FALSE WARNING",
+      "generatedCode": "no result",
+      "functions": 3,
+      "working": 0,
+      "calls": 4,
+      "change": "Statement changed: was item.setAvailable(item.getAvailable() - quantity) in the recorded version, now item.setAvailable(item.getAvailable() - quantity * item.getPackSize()) in the current version",
+      "explanation": "Possible conflict, not confirmed because the second review of demo.ReleaseService#release, which uses the changed value was not conclusive: The recorded version subtracted 'quantity' from 'item.getAvailable()', while the current version subtracts 'quantity * item.getPackSize()'. This change alters the stock release logic, potentially leading to incorrect stock levels.",
+      "results": [
+        {
+          "decisionId": "DEC-stock-release-updated",
+          "category": "business-rule",
+          "baselineKind": "recorded-method-facts",
+          "status": "UNKNOWN",
+          "explanation": "Possible conflict, not confirmed because the second review of demo.ReleaseService#release, which uses the changed value was not conclusive: The recorded version subtracted 'quantity' from 'item.getAvailable()', while the current version subtracts 'quantity * item.getPackSize()'. This change alters the stock release logic, potentially leading to incorrect stock levels.",
+          "evidence": [
+            {
+              "id": "D2",
+              "kind": "delta",
+              "text": "Statement changed: was item.setAvailable(item.getAvailable() - quantity) in the recorded version, now item.setAvailable(item.getAvailable() - quantity * item.getPackSize()) in the current version"
+            },
+            {
+              "id": "C1",
+              "kind": "current",
+              "text": "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity * item.getPackSize())"
+            },
+            {
+              "id": "R1",
+              "kind": "removed",
+              "text": "Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() - quantity)"
+            }
+          ],
+          "followUp": [
+            {
+              "origin": "built-in",
+              "question": "Do both versions behave the same on example inputs?",
+              "outcome": "Example with item.getAvailable() = 100, quantity = 20, item.getPackSize() = 5: the recorded version calls item.setAvailable(80), the current version calls item.setAvailable(0) (expression changed)"
+            },
+            {
+              "origin": "model",
+              "question": "What does demo.ReleaseService#release expect of the item's available stock after cancellation?",
+              "check": {
+                "kind": "rule",
+                "code": "result.state['item.getAvailable()'] + quantity * item.getPackSize() === values['item.getAvailable()']",
+                "then": "demo.ReleaseService#release"
+              },
+              "outcome": "Rule not usable: 'quantity' is not defined. The rule is one expression and can use only values, result, other and Math."
+            },
+            {
+              "origin": "model",
+              "question": "Does the change in demo.ReservationService#reserve affect the stock calculation in demo.ReleaseService#release?",
+              "outcome": "Analysis failed: TypeError: cannot read property of undefined. data.before and any tree can be null, and only the documented fields exist.",
+              "check": {
+                "kind": "code",
+                "name": "analysis",
+                "params": {},
+                "code": "function analyze(data, params) {\n  const findings = [];\n  for (const available of [0, 10, 50]) for (const packSize of [1, 2, 5]) for (const quantity of [1, 5, 10]) {\n    const old = run(data.before, {available, packSize, quantity}), now = run(data.after, {available, packSize, quantity});\n    if (now.undecided) continue;\n    if (now.state['item.getAvailable()'] + quantity * packSize !== available && old.state['item.getAvailable()'] + quantity * packSize === available) {\n      findings.push(data.after.name + ': available ' + available + ', packSize ' + packSize + ', quantity ' + quantity + ' gave ' + old.state['item.getAvailable()'] + ', now gives ' + now.state['item.getAvailable()']);\n    }\n  }\n  return {answer: 'Inputs where the old version obeyed the rule and the new one breaks it', findings};\n}"
+              }
+            },
+            {
+              "origin": "model",
+              "question": "How does the change in demo.ReservationService#reserve impact the stock calculation in demo.ReleaseService#release?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "model",
+              "question": "Does demo.ReleaseService#release use the value of item.getAvailable() after the change in demo.ReservationService#reserve?",
+              "check": {
+                "kind": "rule",
+                "code": "other.state['item.getAvailable()'] + quantity * item.getPackSize() === values['item.getAvailable()']",
+                "then": "demo.ReleaseService#release"
+              },
+              "outcome": "Rule not usable: 'quantity' is not defined. The rule is one expression and can use only values, result, other and Math."
+            },
+            {
+              "origin": "model",
+              "question": "What is the expected behavior of demo.ReleaseService#release after the change in demo.ReservationService#reserve?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "model",
+              "question": "How does the change in demo.ReservationService#reserve impact the stock calculation in demo.ReleaseService#release?",
+              "outcome": "Skipped: this exact function already gave no result."
+            },
+            {
+              "origin": "built-in",
+              "question": "What does the other code this requirement depends on do?",
+              "outcome": "ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.setAvailable(item.getAvailable() + quantity * item.getPackSize()); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getAvailable(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Business: Invocation: item.getPackSize(); ReleaseService.java · demo.ReleaseService#release(Item, int) · Data access: WRITE demo.Item#available (accessor-candidate) · item.setAvailable(item.getAvailable() + quantity * item.getPackSize())"
+            }
+          ],
+          "needsReview": true,
+          "change": "Statement changed: was item.setAvailable(item.getAvailable() - quantity) in the recorded version, now item.setAvailable(item.getAvailable() - quantity * item.getPackSize()) in the current version"
+        }
+      ],
+      "mode": "with",
+      "round": 1,
+      "seconds": 333
+    }
+  ]
+}
