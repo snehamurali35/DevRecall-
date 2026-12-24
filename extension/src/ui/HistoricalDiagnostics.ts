@@ -7,6 +7,7 @@ type Finding = {
     file: string;
     contextFiles: Set<string>;
     diagnostic: vscode.Diagnostic;
+    stillCurrent: () => Promise<boolean>;
 };
 
 /** One collection for advisory historical findings, separate from compiler diagnostics. */
@@ -53,8 +54,13 @@ export class HistoricalDiagnostics implements vscode.Disposable {
     private invalidate(file: string): void {
         const absolute = path.resolve(file);
         for (const [key,finding] of this.findings) {
-            if (finding.contextFiles.has(absolute) || path.resolve(finding.root,"decisions.json") === absolute) {
+            if (finding.contextFiles.has(absolute)) {
                 this.remove(key);
+            } else if (path.resolve(finding.root,"decisions.json") === absolute) {
+                // Another answer was saved, or this decision was confirmed: the code still breaks it. A replaced one is no longer checked.
+                void finding.stillCurrent().then(current => {
+                    if (!current && this.findings.get(key) === finding) {this.remove(key);}
+                });
             }
         }
     }
@@ -119,7 +125,7 @@ export class HistoricalDiagnostics implements vscode.Disposable {
             ...(job.contextFiles ?? []).map(f => path.resolve(root,f))
         ]);
         const old = this.findings.get(job.key);
-        this.findings.set(job.key,{root,file,contextFiles,diagnostic});
+        this.findings.set(job.key,{root,file,contextFiles,diagnostic,stillCurrent});
         if (old && old.file !== file) this.refresh(old.file);
         this.refresh(file);
         return true;

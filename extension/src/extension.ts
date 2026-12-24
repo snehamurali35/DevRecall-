@@ -255,7 +255,15 @@ const monitor = new WorkspaceMonitor(
                 const decisionValidator = new DecisionValidator();
                 const supportedChecks = await knowledgeLoader.getSupportedChecks();
                 
+                // Methods whose current code breaks a decision that was just confirmed.
+                const toBeCorrected = new Set<string>();
                 for (const question of questions) {
+
+                    // The other questions are about code that is going to change. An answer would record the broken version as intent.
+                    if (toBeCorrected.has(question.detection.symbol) && !question.detection.evidence?.earlier) {
+                        console.log("DevRecall: Question left out until the code is changed:", question.question.question);
+                        continue;
+                    }
                 
                     const selected = await presenter.present(
                         question, result.analysis, supportedChecks, decisionValidator
@@ -271,6 +279,7 @@ const monitor = new WorkspaceMonitor(
                         try {
                             await decisionStore.confirmAgain(selected.keepsEarlier, new Date().toISOString().slice(0, 10) +
                                 (example ? `, when with ${example.inputs} the method ${example.result}` : ""));
+                            if (semanticVerification.conflicting(true).has(selected.keepsEarlier)) {toBeCorrected.add(question.detection.symbol);}
                             vscode.window.showInformationMessage("DevRecall: The earlier decision was confirmed. If the current code breaks it, the warning stays until the code is changed.");
                         } catch (error) {
                             vscode.window.showWarningMessage("DevRecall: The confirmation could not be saved. " + String(error));

@@ -12,6 +12,25 @@ achieves its purpose, visible in the facts, that a later change could break unno
 call that is made or left out, which method is responsible for something, or how two methods fit together. Numbers are
 the example that shows what the detail does. They are not what makes a question specific.
 
+## The logic of the file comes first
+
+Looking only at what changed leads to questions like "X now calls A instead of B, is that right?". The intent behind a file is
+bigger than that, and new code has nothing to compare with. So before anything else:
+
+1. **Read it.** The model reads the whole saved file, comments included (`code` in the analyzer output, secrets hidden, never saved), and
+   which other methods call it or use the same data. It names up to three decisions the logic rests on: why something is done, or why in
+   this way. What is stored and when, who may change it, what happens to a case that comes twice or stops halfway, what is limited: the
+   prompt gives these as starting points, not as a list to work through. A decision whose code is not in the file is left out.
+2. **Look into it.** The generated functions of step 3 below get these decisions and what is worth knowing about them, and a second round
+   that can follow what the first one found. This only adds to the question. It never settles or drops one.
+3. **Ask.** The model writes the question and two or three answers, each another reason or rule (`logicPrompt`, `intentPrompt` in
+   `SpecificQuestions.ts`, checks in `logicQuestion`). What changed is one of the facts.
+
+Methods that somebody just wrote or changed come first. The steps below then ask about the difference itself in two cases only: the
+change broke an earlier decision, or the model had nothing usable to ask about the logic.
+
+Whether the current code already follows an answer is the opinion of the model here, and the answer says so. For computed cases it is computed.
+
 ## Steps, per method
 
 1. **Run it.** The interpreter of historical verification runs the method on example inputs
@@ -23,21 +42,21 @@ the example that shows what the detail does. They are not what makes a question 
    cases do not show, for example which other methods compare the same property. They run in the same sandbox
    over analyzer facts, get one correction round, and are recorded in `devrecall-analyses.json` for approval
    like those of historical verification. Approved ones can be used here.
-4. **Ask** (`SpecificQuestions.ts`), at most two questions per method. Each is tied to a case, and each answer
-   is a complete rule with the outcome it expects in that case.
+4. **Ask about the change**, in the two cases above. DevRecall decides what is asked and which rule each answer saves, because both are computed
+   (`SpecificQuestions.ts`). The model words the question, the two answers and the reason behind each
+   (`QuestionWording.ts`), and the developer only selects one. When generated code found another method that matters, the
+   model may add one question about that. For a method that did not change, the model writes up to two questions itself.
 
-A changed method almost always leads to a question, because the change itself is an intent worth recording. The
-model has to return at least one. If none of its questions is about a case the change affects, DevRecall writes one from
-the changed detail, with the computed difference as example: "SeniorDiscount#applies now decides with age > MINIMUM_AGE
-instead of age >= MINIMUM_AGE. With age = 65, the earlier version returns true, and the current version returns false.
-Which behavior is intended?" Only a rewrite that behaves the same is left alone.
+A changed method almost always leads to a question, because the change itself is an intent worth recording. If the
+wording of the model is refused twice, the question is shown as DevRecall wrote it: "SeniorDiscount#applies now returns
+age > MINIMUM_AGE instead of age >= MINIMUM_AGE. Which behavior is intended?" The computed example stands below it. Only a
+rewrite that behaves the same is left alone.
 
 ## Earlier decisions
 
 A change can break an earlier decision by mistake, or because the intent is new. When historical verification
 reported a possible conflict, discovery compares both versions together with the related methods too (after reserving,
-does releasing still put back the same stock?) and always asks whether that decision still holds, in addition to the two
-questions. Earlier decisions about the method are also given to the model, which can ask about them itself.
+does releasing still put back the same stock?) and always asks whether that decision still holds.
 
 - **It still holds**: the decision stays, with the date of the confirmation in its `evidence`. The warning stays
   until the code is changed back.
@@ -55,6 +74,19 @@ questions. Earlier decisions about the method are also given to the model, which
   rule that neither the current nor the earlier version follows is refused, as are answers that all lead to the same outcome,
   "exactly at the threshold" for a case that is not, and a question about an earlier decision in a case the change
   does not affect. A rule in words this cannot read is not refused, so a wrong one can still get through.
+- Wording is refused when it says something false about the current code ("fee returns 0 for orders of 50 or more"), when
+  a label belongs to the other answer, or when it asks whether the change was intentional.
+- After a change, one answer keeps the earlier behavior and one the current behavior. In a question the model wrote
+  itself, DevRecall fills in what each version did in the example, and refuses a rule that says something else: "approval before reimbursement" is not the earlier
+  behavior if the earlier version did not reimburse in that case. The reason also comes from the model, because the
+  developer only selects an answer. It is cut off when a run contradicts it. A reason that no run can test stays, so it can be wrong.
+  It is saved as a sentence of its own ("... Reason: Customers can find every invoice."). One that says nothing concrete is left out.
+- Answers worded by the model do not start with "Yes" or "No", because which one is a yes depends on how the question is put.
+- An answer that is limited to one value of a yes/no input is refused when the runs show that the input makes no difference, and so is an
+  answer about the order of steps when the current version leaves the step out.
+- When a change makes another method call something it did not call before ("MonthlyBilling#bill calls cashier.collect"), or stop calling it, the question says so.
+- For a method that returns whole numbers, examples that divide evenly are preferred; otherwise the decimals of the final result are cut off as in Java. Rounding in the middle of a calculation is not simulated.
+- A question that is not about what changed is refused, and an earlier decision about orders of 50 or more is shown with such an order.
 - A second question that offers the same outcomes as the first is left out.
 - "The current code already does this" is computed from the case, not the model's opinion.
 
@@ -64,6 +96,12 @@ questions. Earlier decisions about the method are also given to the model, which
 - `evidence`: the example and the agreed outcome. It is not part of the requirement, because the exact result
   can also depend on parts of the method the decision is not about.
 - `dependencies`: methods that generated code found, when the question cites that finding.
+- `dataKeys`: properties the question or an answer speaks of, such as `demo.Appointment#cancelled`. Historical verification then also reviews the
+  decision when another file changes how that property is set.
+
+A decision about the logic that is accepted is not asked again while the same code shows it, and a method that is changed back to the version a
+decision was made on leads to no question about the change. When you confirm a decision the current code clearly breaks, the other questions about
+that method are left out until the code is changed.
 
 The fields of `decisions.json` are unchanged; the status `superseded` is new. Requirements can now contain values from the code. Discovery itself
 only talks to local Ollama, but the catalog questions include saved requirements in their prompt, and those can
@@ -77,6 +115,8 @@ earlier version to compare with; changes made while VS Code was closed are not s
 
 ## Limits
 
+- Of a file longer than about 9000 characters the model reads the head and the methods that changed.
+- Reading the file and asking about its logic takes about three to ten model calls per saved file.
 - Methods whose result depends on something the interpreter cannot follow (streams, lambdas, values the
   analyzer hides) have no cases. Questions about them rest on the ordinary facts.
 - When only a constant in another class or an annotation on an interface method changed, no question is asked:
@@ -85,6 +125,8 @@ earlier version to compare with; changes made while VS Code was closed are not s
 
 ## Trying it
 
-`npm run questions` in `core/` shows the questions for five sample changes with the real model. Each sample has an
-earlier decision that the change breaks.
+`examples/full-workflow-demo/README.md` goes through the whole workflow in VS Code: questions, saved decisions, warnings and a replaced decision.
+
+`npm run questions` in `core/` shows the questions for seven samples with the real model: large new code that writes records, what a field is used for, access, calls at the same time and limits. They were written after this
+step and must not be used to improve it (`eval/question-cases.mjs`). `--changes` runs six small changes that are new too, `--known` the ones that were used.
 `--compare` also runs the earlier way of asking. `--case <id>` picks a case, `--list` shows them.

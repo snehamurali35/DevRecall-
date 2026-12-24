@@ -101,9 +101,9 @@ export class SemanticVerificationService implements vscode.Disposable {
         };
     }
 
-    /** Decisions whose last review reported a possible conflict. */
-    conflicting(): Set<string> {
-        return new Set(Object.values(this.state.get<Cache>(CACHE_KEY, {})).flatMap(entry => isFinding(entry.result) ? [entry.result!.decisionId] : []));
+    /** Decisions whose last review reported a possible conflict, or with `established` only those that were not left open. */
+    conflicting(established = false): Set<string> {
+        return new Set(Object.values(this.state.get<Cache>(CACHE_KEY, {})).flatMap(entry => isFinding(entry.result) && (!established || entry.result!.status === "POTENTIAL_CONFLICT") ? [entry.result!.decisionId] : []));
     }
 
     /** Cached index, if any; never scans. For display-time checks only. */
@@ -266,11 +266,13 @@ export class SemanticVerificationService implements vscode.Disposable {
             mark(item.key,item.snapshotKey,"UNKNOWN");
         }
 
-        const jobCurrent = async (job: SemanticReviewJob) => {
+        // A shown warning outlives a confirmation: that only adds evidence to the decision.
+        const jobCurrent = async (job: SemanticReviewJob, shown = false) => {
             if (!await isCurrent() || dirty(path.resolve(root,"decisions.json")) || !await contextCurrent(job.contextFiles)) return false;
             const latest = await new DecisionStore(root).load();
             const remembered = latest.decisions.find(d => d.id === job.decision.id);
-            return Boolean(remembered && semanticDecisionKey(remembered) === semanticDecisionKey(job.decision));
+            return Boolean(remembered && (shown ? remembered.status === job.decision.status && remembered.requirement === job.decision.requirement
+                : semanticDecisionKey(remembered) === semanticDecisionKey(job.decision)));
         };
         const showDiagnostic = async (job: SemanticReviewJob, result: SemanticReviewResult) => {
             const location = locateHistoricalMethod(output.analysis.sourceFacts,root,file,job);
@@ -280,7 +282,7 @@ export class SemanticVerificationService implements vscode.Disposable {
                 Number.isInteger(original.method.lineNumber) && original.method.lineNumber > 0
                 ? {file:path.resolve(root,original.file),symbol:original.method.symbol,lineNumber:original.method.lineNumber}
                 : undefined;
-            return this.diagnostics.publish(root,job,result,location,anchor,() => jobCurrent(job));
+            return this.diagnostics.publish(root,job,result,location,anchor,() => jobCurrent(job,true));
         };
         // Set by the "test generated analysis" launch configuration: review every save, and always investigate.
         const testing = process.env.DEVRECALL_TEST_INVESTIGATION === "1";

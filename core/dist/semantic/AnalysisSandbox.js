@@ -158,9 +158,9 @@ const RELATION_ROUNDS = 60;
 /**
  * Relations between the changed method and another one, tried without a model: a value ends where it started, two
  * results add up to an input, an action happens afterwards. Only one that the recorded version always obeyed, and the current
- * one does not, is reported as broken; one that only the current code obeys shows that both were changed together.
+ * one does not, is reported as broken. `withNewCalls` also tries that the other method leaves a call out, which a change can end as well; one that only the current code obeys shows that both were changed together.
  */
-export async function relationsBetween(data, others) {
+export async function relationsBetween(data, others, withNewCalls = false) {
     if (!data.before?.shape || !data.after.shape || !others.length)
         return [];
     const previews = await rulePreviews(data, others);
@@ -174,7 +174,10 @@ export async function relationsBetween(data, others) {
             ...numeric.filter(name => writes.has(name)).map(name => ({ then, rule: `other.state[${q(name)}] === values[${q(name)}]`, says: `${name} ends at the value it started with` })),
             ...(typeof result.returned === "number" && typeof other.returned === "number" ? numeric.map(name => ({ then, rule: `result.returned + other.returned === values[${q(name)}]`, says: `what ${data.after.name} and ${then} return adds up to ${name}` })) : []),
             // Reads and setters are no actions of their own.
-            ...(writes.size ? [...new Set(method.calls)].filter(call => call.includes(".") && !/\.(?:get|is|has|set|equals|add|stream)(?:[A-Z]\w*)?$/.test(call)).map(call => ({ then, rule: `other.calls.some(c => c.startsWith(${q(call + "(")}))`, says: `${then} calls ${call}` })) : [])
+            ...(writes.size ? [...new Set(method.calls)].filter(call => call.includes(".") && !/\.(?:get|is|has|set|equals|add|stream)(?:[A-Z]\w*)?$/.test(call)).flatMap(call => [
+                { then, rule: `other.calls.some(c => c.startsWith(${q(call + "(")}))`, says: `${then} calls ${call}` },
+                ...(withNewCalls ? [{ then, rule: `!other.calls.some(c => c.startsWith(${q(call + "(")}))`, says: `${then} does not call ${call}` }] : [])
+            ]) : [])
         ];
     }).slice(0, MAX_RELATIONS);
     if (!candidates.length)

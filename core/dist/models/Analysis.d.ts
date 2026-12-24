@@ -76,6 +76,8 @@ export interface SourceFacts {
     methodLinks?: MethodLinks[];
     contentFingerprint?: string | null;
     constants?: ValueConstant[];
+    /** The file as written, with secrets hidden. Only for the local model; never saved. */
+    code?: string;
 }
 export interface AnalysisResult {
     detections: Detection[];

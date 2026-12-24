@@ -161,9 +161,9 @@ export interface Relation {
 /**
  * Relations between the changed method and another one, tried without a model: a value ends where it started, two
  * results add up to an input, an action happens afterwards. Only one that the recorded version always obeyed, and the current
- * one does not, is reported as broken; one that only the current code obeys shows that both were changed together.
+ * one does not, is reported as broken. `withNewCalls` also tries that the other method leaves a call out, which a change can end as well; one that only the current code obeys shows that both were changed together.
  */
-export declare function relationsBetween(data: AnalysisData, others: string[]): Promise<Relation[]>;
+export declare function relationsBetween(data: AnalysisData, others: string[], withNewCalls?: boolean): Promise<Relation[]>;
 /** Both methods as they are now, run one after the other: what the reviewer otherwise has to work out in its head. */
 export declare function chainedExamples(data: AnalysisData): Promise<{
     then: string;

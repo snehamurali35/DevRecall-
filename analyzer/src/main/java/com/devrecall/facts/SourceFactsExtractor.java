@@ -87,7 +87,7 @@ public final class SourceFactsExtractor {
                 ));
             }
         }
-        return new SourceFacts(path.toAbsolutePath().normalize().toString(), methods, new DependencyExtractor().extract(cu), null, constants.declared());
+        return new SourceFacts(path.toAbsolutePath().normalize().toString(), methods, new DependencyExtractor().extract(cu), null, constants.declared(), Values.code(cu));
     }
 
     // Large enough for ordinary service methods: past either limit, guards cannot be compared at all.

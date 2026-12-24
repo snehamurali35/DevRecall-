@@ -1,0 +1,876 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "rows": [
+    {
+      "id": "backup-deleted-unverified",
+      "probe": true,
+      "questions": 1,
+      "precise": 1,
+      "withCase": 1,
+      "functions": 0,
+      "working": 0,
+      "seconds": 41,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "earlier-decision",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-e8kbcN/after/backup-deleted-unverified/BackupRotation.java",
+            "className": "demo.BackupRotation",
+            "fieldName": "rotate",
+            "symbol": "demo.BackupRotation#rotate(Backup, Backup)",
+            "lineNumber": 7,
+            "evidence": {
+              "methodFingerprint": "sha256:091318e601843e802ef0efd939f5a5e8ffd6678df10f492b0c8cf791d6a6224a",
+              "citations": [
+                "Case: with any input: calls archive.remove(oldest), then verifier.verify(latest) (the case that changed); earlier version: calls verifier.verify(latest), then archive.remove(oldest)"
+              ],
+              "citationIds": [
+                "M1.C1"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with any input: calls archive.remove(oldest), then verifier.verify(latest) (the case that changed); earlier version: calls verifier.verify(latest), then archive.remove(oldest)"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "any input",
+                "result": "calls archive.remove(oldest), then verifier.verify(latest)"
+              },
+              "earlier": {
+                "id": "DEC-backup-deleted-unverified",
+                "text": "The old backup is only removed once the new one has been verified.",
+                "conflict": true
+              }
+            }
+          },
+          "question": {
+            "category": "earlier-decision",
+            "considerationId": "discovery:still-holds-dec-backup-deleted-unverified",
+            "question": "BackupRotation#rotate now calls archive.remove before verifier.verify. Does the old backup need to be removed only after the new one has been verified?",
+            "explanation": "If archive.remove is called before verifier.verify, the old backup might be removed even if the new one is not verified. For any input, the earlier version calls verifier.verify(latest), then archive.remove(oldest), and the current version calls archive.remove(oldest), then verifier.verify(latest).",
+            "options": [
+              {
+                "label": "Yes, remove after verification",
+                "reason": "The old backup is only removed once the new one has been verified.",
+                "consequence": "The old backup is removed prematurely, leading to potential data loss.",
+                "currentCodeImpact": "The current code does something else in the example: this answer expects \"calls verifier.verify(latest), then archive.remove(oldest)\". Computed: with any input the method calls archive.remove(oldest), then verifier.verify(latest).",
+                "proposedCondition": null,
+                "requirement": "The old backup is only removed once the new one has been verified.",
+                "expected": "calls verifier.verify(latest), then archive.remove(oldest)",
+                "version": "earlier",
+                "keepsEarlier": true
+              },
+              {
+                "label": "No, remove before verification",
+                "reason": "BackupRotation#rotate must call archive.remove before verifier.verify, so that Saves storage space by removing old backups earlier",
+                "consequence": "The old backup might be removed if the new one is not verified, leading to data loss.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with any input the method calls archive.remove(oldest), then verifier.verify(latest).",
+                "proposedCondition": null,
+                "requirement": "BackupRotation#rotate must call archive.remove before verifier.verify, so that Saves storage space by removing old backups earlier",
+                "expected": "calls archive.remove(oldest), then verifier.verify(latest)",
+                "version": "current"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.BackupRotation#rotate(Backup, Backup)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "any input: calls archive.remove(oldest), then verifier.verify(latest) (the case that changed)"
+        },
+        {
+          "method": "demo.BackupRotation#rotate(Backup, Backup)",
+          "question": "What changed since the last questions?",
+          "outcome": "with any input the earlier version calls verifier.verify(latest), then archive.remove(oldest), the current version calls archive.remove(oldest), then verifier.verify(latest)\n    Lexical first-call order changed: verifier.verify, archive.remove → archive.remove, verifier.verify"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "id": "Q1",
+              "purpose": "Ensure the old backup is only removed after the new one has been verified.",
+              "question": "BackupRotation#rotate now calls archive.remove before verifier.verify. Does the old backup need to be removed only after the new one has been verified?",
+              "explanation": "If archive.remove is called before verifier.verify, the old backup might be removed even if the new one is not verified.",
+              "earlier": {
+                "label": "Yes, remove after verification",
+                "reason": "Protects against data loss if the new backup is invalid.",
+                "consequence": "The old backup is removed prematurely, leading to potential data loss."
+              },
+              "current": {
+                "label": "No, remove before verification",
+                "reason": "Saves storage space by removing old backups earlier.",
+                "consequence": "The old backup might be removed if the new one is not verified, leading to data loss."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reset-link-reused",
+      "probe": true,
+      "questions": 1,
+      "precise": 0,
+      "withCase": 1,
+      "functions": 2,
+      "working": 2,
+      "seconds": 66,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "earlier-decision",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-e8kbcN/after/reset-link-reused/PasswordReset.java",
+            "className": "demo.PasswordReset",
+            "fieldName": "accept",
+            "symbol": "demo.PasswordReset#accept(ResetLink, String)",
+            "lineNumber": 6,
+            "evidence": {
+              "methodFingerprint": "sha256:b21d95077b01613c1a81ff896e66847591de9c776dd1a9b9e69704579d14d457",
+              "citations": [
+                "Case: with link.isExpired() = false, link.isUsed() = true: calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true) (the case that changed); earlier version: throws IllegalStateException and makes no calls"
+              ],
+              "citationIds": [
+                "M1.C1"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with link.isExpired() = false, link.isUsed() = true: calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true) (the case that changed); earlier version: throws IllegalStateException and makes no calls"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "link.isExpired() = false, link.isUsed() = true",
+                "result": "calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true)"
+              },
+              "earlier": {
+                "id": "DEC-reset-link-reused",
+                "text": "A password reset link works only once.",
+                "conflict": true
+              }
+            }
+          },
+          "question": {
+            "category": "earlier-decision",
+            "considerationId": "discovery:still-holds-dec-reset-link-reused",
+            "question": "PasswordReset#accept now checks \"link.isExpired()\" instead of \"link.isExpired() || link.isUsed()\". Does a password reset link still need to be usable only once?",
+            "explanation": "If a link is not expired but already used, the earlier version throws IllegalStateException and makes no calls, while the current version allows the password to be changed and marks the link as used. With link.isExpired() = false, link.isUsed() = true, the earlier version throws IllegalStateException and makes no calls, and the current version calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true).",
+            "options": [
+              {
+                "label": "Yes, the link must be usable only once",
+                "reason": "A password reset link works only once.",
+                "consequence": "A user could reset their password multiple times using the same link, potentially compromising security.",
+                "currentCodeImpact": "The current code does something else in the example: this answer expects \"throws IllegalStateException and makes no calls\". Computed: with link.isExpired() = false, link.isUsed() = true the method calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true).",
+                "proposedCondition": null,
+                "requirement": "A password reset link works only once.",
+                "expected": "throws IllegalStateException and makes no calls",
+                "version": "earlier",
+                "keepsEarlier": true
+              },
+              {
+                "label": "No, the link can be used if not expired, regardless of previous use",
+                "reason": "PasswordReset#accept must check \"link.isExpired()\", so that To allow users to reset their password even if they accidentally use the link more than once; with link.isExpired() = false, link.isUsed() = true it calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true)",
+                "consequence": "A user could reset their password multiple times using the same link, potentially leading to confusion or misuse.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with link.isExpired() = false, link.isUsed() = true the method calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true).",
+                "proposedCondition": null,
+                "requirement": "PasswordReset#accept must check \"link.isExpired()\", so that To allow users to reset their password even if they accidentally use the link more than once; with link.isExpired() = false, link.isUsed() = true it calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true)",
+                "expected": "calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true)",
+                "version": "current"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.PasswordReset#accept(ResetLink, String)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "link.isExpired() = false, link.isUsed() = true: calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true) (the case that changed)\n    link.isExpired() = true, link.isUsed() = false, password = \"link is no longer valid\": throws IllegalStateException (only link.isExpired())\n    link.isExpired() = true, link.isUsed() = true, password = \"link is no longer valid\": throws IllegalStateException (example of this outcome)\n    link.isExpired() = false, link.isUsed() = true, password = \"link is no longer valid\": calls accounts.changePassword(link.getAccount(), \"link is no longer valid\"), then link.setUsed(true) (example of this outcome)"
+        },
+        {
+          "method": "demo.PasswordReset#accept(ResetLink, String)",
+          "question": "What changed since the last questions?",
+          "outcome": "with link.isExpired() = false, link.isUsed() = true the earlier version throws IllegalStateException and makes no calls, the current version calls accounts.changePassword(link.getAccount(), password), then link.setUsed(true)\n    Expression changed: checks link.isExpired() || link.isUsed() → link.isExpired()\n    Call count changed: link.isUsed 1 → 0\n    Call context changed: accounts.changePassword: after-early-exit(cond: link.isExpired() || link.isUsed()) → after-early-exit(cond: link.isExpired())\n    Call context changed: link.getAccount: after-early-exit(cond: link.isExpired() || link.isUsed()) → after-early-exit(cond: link.isExpired())\n    Call context changed: link.setUsed: after-early-exit(cond: link.isExpired() || link.isUsed()) → after-early-exit(cond: link.isExpired())"
+        },
+        {
+          "method": "demo.PasswordReset#accept(ResetLink, String)",
+          "question": "What happens if the link is expired but not used?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'link.isExpired()': true, 'link.isUsed()': false, 'password': 'newPassword'});\n  if (!out.undecided) findings.push(data.after.name + ': link.isExpired() = true, link.isUsed() = false gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Behavior for expired but not used link', findings};\n}",
+          "params": {},
+          "outcome": "Behavior for expired but not used link Found: accept: link.isExpired() = true, link.isUsed() = false gives IllegalStateException, calls"
+        },
+        {
+          "method": "demo.PasswordReset#accept(ResetLink, String)",
+          "question": "What happens if the link is not expired but already used?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'link.isExpired()': false, 'link.isUsed()': true, 'password': 'newPassword'});\n  if (!out.undecided) findings.push(data.after.name + ': link.isExpired() = false, link.isUsed() = true gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Behavior for not expired but used link', findings};\n}",
+          "params": {},
+          "outcome": "Behavior for not expired but used link Found: accept: link.isExpired() = false, link.isUsed() = true gives undefined, calls accounts.changePassword(link.getAccount(), \"newPassword\") then link.setUsed(true)"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "What happens if the link is expired but not used?",
+              "name": "expired-not-used",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'link.isExpired()': true, 'link.isUsed()': false, 'password': 'newPassword'});\n  if (!out.undecided) findings.push(data.after.name + ': link.isExpired() = true, link.isUsed() = false gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Behavior for expired but not used link', findings};\n}"
+            },
+            {
+              "question": "What happens if the link is not expired but already used?",
+              "name": "not-expired-used",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'link.isExpired()': false, 'link.isUsed()': true, 'password': 'newPassword'});\n  if (!out.undecided) findings.push(data.after.name + ': link.isExpired() = false, link.isUsed() = true gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Behavior for not expired but used link', findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "id": "Q1",
+              "purpose": "To determine whether a password reset link should still be usable even if it has been used before, as long as it has not expired.",
+              "question": "PasswordReset#accept now checks \"link.isExpired()\" instead of \"link.isExpired() || link.isUsed()\". Does a password reset link still need to be usable only once?",
+              "explanation": "If a link is not expired but already used, the earlier version throws IllegalStateException and makes no calls, while the current version allows the password to be changed and marks the link as used.",
+              "earlier": {
+                "label": "Yes, the link must be usable only once",
+                "reason": "To prevent unauthorized access and ensure security",
+                "consequence": "A user could reset their password multiple times using the same link, potentially compromising security."
+              },
+              "current": {
+                "label": "No, the link can be used if not expired, regardless of previous use",
+                "reason": "To allow users to reset their password even if they accidentally use the link more than once",
+                "consequence": "A user could reset their password multiple times using the same link, potentially leading to confusion or misuse."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "warehouse-not-told",
+      "probe": true,
+      "questions": 1,
+      "precise": 1,
+      "withCase": 1,
+      "functions": 0,
+      "working": 0,
+      "seconds": 24,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "changed-behavior",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-e8kbcN/after/warehouse-not-told/OrderCancellation.java",
+            "className": "demo.OrderCancellation",
+            "fieldName": "cancel",
+            "symbol": "demo.OrderCancellation#cancel(Order)",
+            "lineNumber": 8,
+            "evidence": {
+              "methodFingerprint": "sha256:8ddcc66f5c46905d262073621a091e7bc3eaeb97a7cf8037fcf22fac3ba9712c",
+              "citations": [
+                "Case: with any input: calls orders.markCancelled(order), then mailer.confirmCancellation(order) (the case that changed); earlier version: calls orders.markCancelled(order), then warehouse.stopPacking(order), then mailer.confirmCancellation(order)",
+                "Changed: with any input the earlier version calls orders.markCancelled(order), then warehouse.stopPacking(order), then mailer.confirmCancellation(order), the current version calls orders.markCancelled(order), then mailer.confirmCancellation(order)"
+              ],
+              "citationIds": [
+                "M1.C1",
+                "M1.D1"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with any input: calls orders.markCancelled(order), then mailer.confirmCancellation(order) (the case that changed); earlier version: calls orders.markCancelled(order), then warehouse.stopPacking(order), then mailer.confirmCancellation(order)"
+                },
+                {
+                  "id": "M1.D1",
+                  "text": "Changed: with any input the earlier version calls orders.markCancelled(order), then warehouse.stopPacking(order), then mailer.confirmCancellation(order), the current version calls orders.markCancelled(order), then mailer.confirmCancellation(order)"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "any input",
+                "result": "calls orders.markCancelled(order), then mailer.confirmCancellation(order)"
+              }
+            }
+          },
+          "question": {
+            "category": "changed-behavior",
+            "considerationId": "discovery:result-with-any-input",
+            "question": "OrderCancellation#cancel no longer calls warehouse.stopPacking after orders.markCancelled. Does the warehouse need to stop packing the order before confirming the cancellation?",
+            "explanation": "If warehouse.stopPacking is removed, the warehouse might continue packing an order that is already cancelled. For any input, the earlier version calls orders.markCancelled(order), then warehouse.stopPacking(order), then mailer.confirmCancellation(order), and the current version calls orders.markCancelled(order), then mailer.confirmCancellation(order).",
+            "options": [
+              {
+                "label": "No, confirm cancellation first",
+                "reason": "OrderCancellation#cancel must not call warehouse.stopPacking after orders.markCancelled, so that to quickly inform the customer about the cancellation",
+                "consequence": "The warehouse might pack a cancelled order, but the customer is informed promptly.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with any input the method calls orders.markCancelled(order), then mailer.confirmCancellation(order).",
+                "proposedCondition": null,
+                "requirement": "OrderCancellation#cancel must not call warehouse.stopPacking after orders.markCancelled, so that to quickly inform the customer about the cancellation",
+                "expected": "calls orders.markCancelled(order), then mailer.confirmCancellation(order)",
+                "version": "current"
+              },
+              {
+                "label": "Yes, stop packing first",
+                "reason": "OrderCancellation#cancel must call warehouse.stopPacking after orders.markCancelled, so that to prevent packing a cancelled order",
+                "consequence": "The warehouse continues to pack a cancelled order, leading to wasted resources.",
+                "currentCodeImpact": "The current code does something else in the example: this answer expects \"calls orders.markCancelled(order), then warehouse.stopPacking(order), then mailer.confirmCancellation(order)\". Computed: with any input the method calls orders.markCancelled(order), then mailer.confirmCancellation(order).",
+                "proposedCondition": null,
+                "requirement": "OrderCancellation#cancel must call warehouse.stopPacking after orders.markCancelled, so that to prevent packing a cancelled order",
+                "expected": "calls orders.markCancelled(order), then warehouse.stopPacking(order), then mailer.confirmCancellation(order)",
+                "version": "earlier"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.OrderCancellation#cancel(Order)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "any input: calls orders.markCancelled(order), then mailer.confirmCancellation(order) (the case that changed)"
+        },
+        {
+          "method": "demo.OrderCancellation#cancel(Order)",
+          "question": "What changed since the last questions?",
+          "outcome": "with any input the earlier version calls orders.markCancelled(order), then warehouse.stopPacking(order), then mailer.confirmCancellation(order), the current version calls orders.markCancelled(order), then mailer.confirmCancellation(order)\n    Observed data access removed: demo.OrderCancellation#warehouse\n    Call count changed: warehouse.stopPacking 1 → 0"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "id": "Q1",
+              "purpose": "The warehouse stops packing the order after it is marked as cancelled.",
+              "question": "OrderCancellation#cancel no longer calls warehouse.stopPacking after orders.markCancelled. Does the warehouse need to stop packing the order before confirming the cancellation?",
+              "explanation": "If warehouse.stopPacking is removed, the warehouse might continue packing an order that is already cancelled.",
+              "earlier": {
+                "label": "Yes, stop packing first",
+                "reason": "to prevent packing a cancelled order",
+                "consequence": "The warehouse continues to pack a cancelled order, leading to wasted resources."
+              },
+              "current": {
+                "label": "No, confirm cancellation first",
+                "reason": "to quickly inform the customer about the cancellation",
+                "consequence": "The warehouse might pack a cancelled order, but the customer is informed promptly."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paused-member-billed",
+      "probe": true,
+      "questions": 1,
+      "precise": 0,
+      "withCase": 1,
+      "functions": 2,
+      "working": 2,
+      "seconds": 170,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "earlier-decision",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-e8kbcN/after/paused-member-billed/MembershipDesk.java",
+            "className": "demo.MembershipDesk",
+            "fieldName": "pause",
+            "symbol": "demo.MembershipDesk#pause(Member)",
+            "lineNumber": 4,
+            "evidence": {
+              "methodFingerprint": "sha256:9757ad3ae75c4f899c8dbc345e1e44eaf309eda86b57674b9d96f05fe8d40bd5",
+              "citations": [
+                "Case: with any input: calls member.setState(MemberState.SUSPENDED) (the case that changed); earlier version: calls member.setState(MemberState.PAUSED)"
+              ],
+              "citationIds": [
+                "M1.C1"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with any input: calls member.setState(MemberState.SUSPENDED) (the case that changed); earlier version: calls member.setState(MemberState.PAUSED)"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "any input",
+                "result": "calls member.setState(MemberState.SUSPENDED)"
+              },
+              "earlier": {
+                "id": "DEC-paused-member-billed",
+                "text": "A member who has paused is not charged by the monthly billing.",
+                "conflict": true
+              }
+            }
+          },
+          "question": {
+            "category": "earlier-decision",
+            "considerationId": "discovery:still-holds-dec-paused-member-billed",
+            "question": "MembershipDesk#pause now calls member.setState(MemberState.SUSPENDED) instead of member.setState(MemberState.PAUSED). Does a member have to be set to SUSPENDED when they pause their membership?",
+            "explanation": "If a member is set to PAUSED, the monthly billing will not charge them. If set to SUSPENDED, the system needs to handle this state differently. For any input, the earlier version calls member.setState(MemberState.PAUSED), and the current version calls member.setState(MemberState.SUSPENDED).",
+            "options": [
+              {
+                "label": "Yes, set to PAUSED",
+                "reason": "A member who has paused is not charged by the monthly billing.",
+                "consequence": "A member who pauses is incorrectly charged by the monthly billing.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with any input the method calls member.setState(MemberState.SUSPENDED).",
+                "proposedCondition": null,
+                "requirement": "A member who has paused is not charged by the monthly billing.",
+                "expected": "calls member.setState(MemberState.PAUSED)",
+                "version": "earlier",
+                "keepsEarlier": true
+              },
+              {
+                "label": "No, set to SUSPENDED",
+                "reason": "MembershipDesk#pause must call member.setState(MemberState.SUSPENDED), so that The system needs to handle the SUSPENDED state differently for billing and other processes",
+                "consequence": "The monthly billing system may not correctly handle the SUSPENDED state, leading to potential billing errors.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with any input the method calls member.setState(MemberState.SUSPENDED).",
+                "proposedCondition": null,
+                "requirement": "MembershipDesk#pause must call member.setState(MemberState.SUSPENDED), so that The system needs to handle the SUSPENDED state differently for billing and other processes",
+                "expected": "calls member.setState(MemberState.SUSPENDED)",
+                "version": "current"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.MembershipDesk#pause(Member)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "any input: calls member.setState(MemberState.SUSPENDED) (the case that changed)"
+        },
+        {
+          "method": "demo.MembershipDesk#pause(Member)",
+          "question": "What changed since the last questions?",
+          "outcome": "with any input the earlier version calls member.setState(MemberState.PAUSED), the current version calls member.setState(MemberState.SUSPENDED)\n    Expression changed: calls member.setState(MemberState.PAUSED) → member.setState(MemberState.SUSPENDED)"
+        },
+        {
+          "method": "demo.MembershipDesk#pause(Member)",
+          "question": "Which other methods rely on the value this method writes, or undo what it does?",
+          "code": "function analyze(data, params) {\n  const writtenProperty = 'demo.Member#state';\n  const methodsThatReadProperty = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(writtenProperty));\n  const methodsThatWriteProperty = data.methods.filter(m => m.symbol !== data.after.symbol && m.writes.includes(writtenProperty));\n  const findings = methodsThatReadProperty.map(m => m.owner + '#' + m.name + ': reads ' + writtenProperty)\n    .concat(methodsThatWriteProperty.map(m => m.owner + '#' + m.name + ': writes ' + writtenProperty));\n  return {answer: 'Methods that rely on or write to ' + writtenProperty, findings: findings};\n}",
+          "params": {},
+          "outcome": "Methods that rely on or write to demo.Member#state Found: demo.Member#getState: reads demo.Member#state; demo.MonthlyBilling#bill: reads demo.Member#state; demo.Member#setState: writes demo.Member#state"
+        },
+        {
+          "method": "demo.MembershipDesk#pause(Member)",
+          "question": "Do other methods treat the same property in the same way, or with another condition?",
+          "code": "function analyze(data, params) {\n  const property = 'demo.Member#state';\n  const methodsThatReadProperty = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(property));\n  const findings = methodsThatReadProperty.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .map(text => m.owner + '#' + m.name + ': ' + text));\n  return {answer: 'Conditions on ' + property + ' in other methods', findings: findings};\n}",
+          "params": {},
+          "outcome": "Conditions on demo.Member#state in other methods Found: demo.MonthlyBilling#bill: member.getState() == MemberState.PAUSED || member.getState() == MemberState.LEFT"
+        }
+      ],
+      "refused": [
+        "DevRecall: discovery question rejected (M1): Q1: the requirement of \"No, set to SUSPENDED for other reasons\" says \"a different state\". Write what must happen instead",
+        "DevRecall: discovery question rejected (M1): all answers lead to the same outcome with any input, so there is nothing to decide. The answers must differ in what the method does, for example the earlier and the current result"
+      ],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "Which other methods rely on the value this method writes, or undo what it does?",
+              "name": "relying-methods",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const writtenProperty = 'demo.Member#state';\n  const methodsThatReadProperty = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(writtenProperty));\n  const methodsThatWriteProperty = data.methods.filter(m => m.symbol !== data.after.symbol && m.writes.includes(writtenProperty));\n  const findings = methodsThatReadProperty.map(m => m.owner + '#' + m.name + ': reads ' + writtenProperty)\n    .concat(methodsThatWriteProperty.map(m => m.owner + '#' + m.name + ': writes ' + writtenProperty));\n  return {answer: 'Methods that rely on or write to ' + writtenProperty, findings: findings};\n}"
+            },
+            {
+              "question": "Do other methods treat the same property in the same way, or with another condition?",
+              "name": "same-property-conditions",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const property = 'demo.Member#state';\n  const methodsThatReadProperty = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(property));\n  const findings = methodsThatReadProperty.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .map(text => m.owner + '#' + m.name + ': ' + text));\n  return {answer: 'Conditions on ' + property + ' in other methods', findings: findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "id": "Q1",
+              "purpose": "The system needs to determine the correct state of a member to decide if they should be charged.",
+              "question": "MembershipDesk#pause now calls member.setState(MemberState.SUSPENDED) instead of member.setState(MemberState.PAUSED). Does a member need to be in the PAUSED state to avoid being charged by the monthly billing?",
+              "explanation": "If a member is set to SUSPENDED instead of PAUSED, the monthly billing system might incorrectly charge them.",
+              "earlier": {
+                "label": "Yes, set to PAUSED to avoid charging",
+                "reason": "Prevents members in a paused state from being charged by the monthly billing.",
+                "consequence": "A member in a paused state is incorrectly charged by the monthly billing."
+              },
+              "current": {
+                "label": "No, set to SUSPENDED for other reasons",
+                "reason": "Suspension might indicate a different state requiring other handling, not necessarily avoiding charges.",
+                "consequence": "A member in a suspended state might not be correctly identified as avoiding charges."
+              }
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "id": "Q1",
+              "purpose": "The system needs to determine the correct state for a member who pauses their membership.",
+              "question": "MembershipDesk#pause now calls member.setState(MemberState.SUSPENDED) instead of member.setState(MemberState.PAUSED). Does a member have to be set to SUSPENDED when they pause their membership?",
+              "explanation": "If a member is set to PAUSED, the monthly billing will not charge them. If set to SUSPENDED, the system needs to handle this state differently.",
+              "earlier": {
+                "label": "Yes, set to PAUSED",
+                "reason": "A paused member should not be charged by the monthly billing.",
+                "consequence": "A member who pauses is incorrectly charged by the monthly billing."
+              },
+              "current": {
+                "label": "No, set to SUSPENDED",
+                "reason": "The system needs to handle the SUSPENDED state differently for billing and other processes.",
+                "consequence": "The monthly billing system may not correctly handle the SUSPENDED state, leading to potential billing errors."
+              }
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "case": "M1.C1",
+              "earlier": "M1.E1",
+              "evidenceIds": [
+                "M1.C1",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "category": "state-transition",
+              "concernKey": "pause-state",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "member.setState(MemberState.SUSPENDED) instead of member.setState(MemberState.PAUSED)",
+              "question": "MembershipDesk#pause sets the member's state to SUSPENDED instead of PAUSED. Must a member's state be set to SUSPENDED when they pause their membership?",
+              "explanation": "The change affects how the member's state is managed, which could impact billing and other processes that rely on the state. The earlier decision was that a paused member should not be charged by the monthly billing.",
+              "options": [
+                {
+                  "label": "Yes, set to SUSPENDED",
+                  "version": "current",
+                  "expected": "calls member.setState(MemberState.SUSPENDED)",
+                  "requirement": "MembershipDesk#pause must set the member's state to SUSPENDED when they pause their membership, so that the system can track the correct state for billing and other processes.",
+                  "consequence": "A member who pauses their membership might be incorrectly charged by the monthly billing if the state is not correctly set to SUSPENDED."
+                },
+                {
+                  "label": "No, set to PAUSED",
+                  "version": "earlier",
+                  "expected": "calls member.setState(MemberState.PAUSED)",
+                  "requirement": "MembershipDesk#pause must set the member's state to PAUSED when they pause their membership, so that the system adheres to the earlier decision that a paused member should not be charged by the monthly billing.",
+                  "consequence": "The system might not correctly track the member's state, leading to potential issues in billing and other processes that rely on the state."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "overtime-for-all-hours",
+      "probe": true,
+      "questions": 1,
+      "precise": 0,
+      "withCase": 1,
+      "functions": 2,
+      "working": 2,
+      "seconds": 68,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "changed-behavior",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-e8kbcN/after/overtime-for-all-hours/WeeklyPay.java",
+            "className": "demo.WeeklyPay",
+            "fieldName": "pay",
+            "symbol": "demo.WeeklyPay#pay(int, double)",
+            "lineNumber": 6,
+            "evidence": {
+              "methodFingerprint": "sha256:b5d18dc2f8764b4f080e887b02cd1d4f599d6cf5c63dd3df8c01104579d3b663",
+              "citations": [
+                "Case: with hours = 100, rate = 20: returns 4000 (the case that changed); earlier version: returns 3200",
+                "Changed: with hours = 100, rate = 20 the earlier version returns 3200, the current version returns 4000"
+              ],
+              "citationIds": [
+                "M1.C1",
+                "M1.D1"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with hours = 100, rate = 20: returns 4000 (the case that changed); earlier version: returns 3200"
+                },
+                {
+                  "id": "M1.D1",
+                  "text": "Changed: with hours = 100, rate = 20 the earlier version returns 3200, the current version returns 4000"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "hours = 100, rate = 20",
+                "result": "returns 4000"
+              }
+            }
+          },
+          "question": {
+            "category": "changed-behavior",
+            "considerationId": "discovery:result-with-hours-100-rate-20",
+            "question": "WeeklyPay#pay now returns \"hours * rate * 2\" instead of \"WEEKLY_HOURS * rate + (hours - WEEKLY_HOURS) * rate * 2\". Does the pay calculation need to consider a weekly limit for overtime?",
+            "explanation": "The earlier version calculates pay with a weekly limit, while the current version doubles the rate for all hours worked. With hours = 100, rate = 20, the earlier version returns 3200, and the current version returns 4000.",
+            "options": [
+              {
+                "label": "No, pay all hours at double the rate",
+                "reason": "WeeklyPay#pay must return \"hours * rate * 2\", so that simplifies the calculation and ensures all hours are valued equally; with hours = 100, rate = 20 it returns 4000",
+                "consequence": "Employees might work more hours than intended due to higher pay for all hours.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with hours = 100, rate = 20 the method returns 4000.",
+                "proposedCondition": null,
+                "requirement": "WeeklyPay#pay must return \"hours * rate * 2\", so that simplifies the calculation and ensures all hours are valued equally; with hours = 100, rate = 20 it returns 4000",
+                "expected": "returns 4000",
+                "version": "current"
+              },
+              {
+                "label": "Yes, consider a weekly limit for overtime",
+                "reason": "WeeklyPay#pay must return \"WEEKLY_HOURS * rate + (hours - WEEKLY_HOURS) * rate * 2\", so that ensures fair pay for hours worked beyond the standard weekly limit; with hours = 100, rate = 20 it returns 3200",
+                "consequence": "Employees might feel they are not being paid fairly for overtime.",
+                "currentCodeImpact": "The current code does something else in the example: this answer expects \"returns 3200\". Computed: with hours = 100, rate = 20 the method returns 4000.",
+                "proposedCondition": null,
+                "requirement": "WeeklyPay#pay must return \"WEEKLY_HOURS * rate + (hours - WEEKLY_HOURS) * rate * 2\", so that ensures fair pay for hours worked beyond the standard weekly limit; with hours = 100, rate = 20 it returns 3200",
+                "expected": "returns 3200",
+                "version": "earlier"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.WeeklyPay#pay(int, double)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "hours = 100, rate = 20: returns 4000 (the case that changed)\n    hours = 40, rate = 20: returns 800 (last value of hours before the behavior changes)\n    hours = 41, rate = 20: returns 1640 (first value of hours with the other behavior)"
+        },
+        {
+          "method": "demo.WeeklyPay#pay(int, double)",
+          "question": "What changed since the last questions?",
+          "outcome": "with hours = 100, rate = 20 the earlier version returns 3200, the current version returns 4000\n    Expression changed: returns WEEKLY_HOURS * rate + (hours - WEEKLY_HOURS) * rate * 2 → hours * rate * 2"
+        },
+        {
+          "method": "demo.WeeklyPay#pay(int, double)",
+          "question": "What does the method return for an hours value exactly at the limit of WEEKLY_HOURS?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const limit = data.constants.WEEKLY_HOURS;\n  const out = run(data.after, {'hours': limit, 'rate': 20});\n  if (!out.undecided) findings.push(data.after.name + ': hours ' + limit + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for hours at limit', findings};\n}",
+          "params": {},
+          "outcome": "Result for hours at limit Found: pay: hours 40 gives 800, calls"
+        },
+        {
+          "method": "demo.WeeklyPay#pay(int, double)",
+          "question": "What does the method return for an hours value exactly below the limit of WEEKLY_HOURS?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const limit = data.constants.WEEKLY_HOURS;\n  const out = run(data.after, {'hours': limit - 1, 'rate': 20});\n  if (!out.undecided) findings.push(data.after.name + ': hours ' + (limit - 1) + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for hours below limit', findings};\n}",
+          "params": {},
+          "outcome": "Result for hours below limit Found: pay: hours 39 gives 780, calls"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "What does the method return for an hours value exactly at the limit of WEEKLY_HOURS?",
+              "name": "hours-at-limit",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const limit = data.constants.WEEKLY_HOURS;\n  const out = run(data.after, {'hours': limit, 'rate': 20});\n  if (!out.undecided) findings.push(data.after.name + ': hours ' + limit + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for hours at limit', findings};\n}"
+            },
+            {
+              "question": "What does the method return for an hours value exactly below the limit of WEEKLY_HOURS?",
+              "name": "hours-below-limit",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const limit = data.constants.WEEKLY_HOURS;\n  const out = run(data.after, {'hours': limit - 1, 'rate': 20});\n  if (!out.undecided) findings.push(data.after.name + ': hours ' + (limit - 1) + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for hours below limit', findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "id": "Q1",
+              "purpose": "The method calculates the pay based on the number of hours worked.",
+              "question": "WeeklyPay#pay now returns \"hours * rate * 2\" instead of \"WEEKLY_HOURS * rate + (hours - WEEKLY_HOURS) * rate * 2\". Does the pay calculation need to consider a weekly limit for overtime?",
+              "explanation": "The earlier version calculates pay with a weekly limit, while the current version doubles the rate for all hours worked.",
+              "earlier": {
+                "label": "Yes, consider a weekly limit for overtime",
+                "reason": "ensures fair pay for hours worked beyond the standard weekly limit",
+                "consequence": "Employees might feel they are not being paid fairly for overtime."
+              },
+              "current": {
+                "label": "No, pay all hours at double the rate",
+                "reason": "simplifies the calculation and ensures all hours are valued equally",
+                "consequence": "Employees might work more hours than intended due to higher pay for all hours."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "locked-door-opened",
+      "probe": true,
+      "questions": 1,
+      "precise": 0,
+      "withCase": 1,
+      "functions": 2,
+      "working": 2,
+      "seconds": 68,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "earlier-decision",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-e8kbcN/after/locked-door-opened/DoorControl.java",
+            "className": "demo.DoorControl",
+            "fieldName": "open",
+            "symbol": "demo.DoorControl#open(Badge, boolean)",
+            "lineNumber": 6,
+            "evidence": {
+              "methodFingerprint": "sha256:eb1a70184d94e42ec4a9137c0f7b17eac2a9e25f70c5a31a729400fe0f1c6a48",
+              "citations": [
+                "Case: with alarm = true: returns false and makes no calls (the case that changed); earlier version: returns true and calls lock.release()"
+              ],
+              "citationIds": [
+                "M1.C1"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with alarm = true: returns false and makes no calls (the case that changed); earlier version: returns true and calls lock.release()"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "alarm = true",
+                "result": "returns false and makes no calls"
+              },
+              "earlier": {
+                "id": "DEC-locked-door-opened",
+                "text": "During an alarm the doors open for everyone, also without a valid badge.",
+                "conflict": true
+              }
+            }
+          },
+          "question": {
+            "category": "earlier-decision",
+            "considerationId": "discovery:still-holds-dec-locked-door-opened",
+            "question": "DoorControl#open now checks \"!alarm && badge.isValid()\" instead of \"alarm || badge.isValid()\". Does the door need to be open during an alarm without a valid badge?",
+            "explanation": "If the door opens during an alarm without a valid badge, it could lead to unauthorized access. With alarm = true, the earlier version returns true and calls lock.release(), and the current version returns false and makes no calls.",
+            "options": [
+              {
+                "label": "Yes, open during alarm without a valid badge",
+                "reason": "During an alarm the doors open for everyone, also without a valid badge.",
+                "consequence": "Unauthorized individuals could enter the area during an alarm.",
+                "currentCodeImpact": "The current code does something else in the example: this answer expects \"returns true and calls lock.release()\". Computed: with alarm = true the method returns false and makes no calls.",
+                "proposedCondition": null,
+                "requirement": "During an alarm the doors open for everyone, also without a valid badge.",
+                "expected": "returns true and calls lock.release()",
+                "version": "earlier",
+                "keepsEarlier": true
+              },
+              {
+                "label": "No, do not open during alarm without a valid badge",
+                "reason": "DoorControl#open must check \"!alarm && badge.isValid()\", so that protects against unauthorized access during an alarm; with alarm = true it returns false and makes no calls",
+                "consequence": "Authorized personnel might be locked out during an alarm.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with alarm = true the method returns false and makes no calls.",
+                "proposedCondition": null,
+                "requirement": "DoorControl#open must check \"!alarm && badge.isValid()\", so that protects against unauthorized access during an alarm; with alarm = true it returns false and makes no calls",
+                "expected": "returns false and makes no calls",
+                "version": "current"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.DoorControl#open(Badge, boolean)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "alarm = true: returns false and makes no calls (the case that changed)\n    alarm = true, badge.isValid() = false: returns false (only alarm)\n    alarm = true, badge.isValid() = true: returns false (example of this outcome)\n    alarm = false, badge.isValid() = true: returns true and calls lock.release() (example of this outcome)"
+        },
+        {
+          "method": "demo.DoorControl#open(Badge, boolean)",
+          "question": "What changed since the last questions?",
+          "outcome": "with alarm = true the earlier version returns true and calls lock.release(), the current version returns false and makes no calls\n    Expression changed: checks alarm || badge.isValid() → !alarm && badge.isValid()\n    Call context changed: badge.isValid: short-circuit-right(||; left: alarm) → short-circuit-right(&&; left: !alarm)\n    Call context changed: lock.release: if-then(cond: alarm || badge.isValid()) → if-then(cond: !alarm && badge.isValid())\n    Boolean value changed: if condition: `alarm` || `badge.isValid()` → !`alarm` && `badge.isValid()`"
+        },
+        {
+          "method": "demo.DoorControl#open(Badge, boolean)",
+          "question": "What does the method return when the badge is invalid and the alarm is false?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'alarm': false, 'badge.isValid()': false});\n  if (!out.undecided) findings.push(data.after.name + ': alarm false, badge invalid gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for invalid badge with no alarm', findings};\n}",
+          "params": {},
+          "outcome": "Result for invalid badge with no alarm Found: open: alarm false, badge invalid gives false, calls"
+        },
+        {
+          "method": "demo.DoorControl#open(Badge, boolean)",
+          "question": "What does the method return when the badge is valid and the alarm is true?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'alarm': true, 'badge.isValid()': true});\n  if (!out.undecided) findings.push(data.after.name + ': alarm true, badge valid gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for valid badge with alarm', findings};\n}",
+          "params": {},
+          "outcome": "Result for valid badge with alarm Found: open: alarm true, badge valid gives false, calls"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "What does the method return when the badge is invalid and the alarm is false?",
+              "name": "invalid-badge-no-alarm",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'alarm': false, 'badge.isValid()': false});\n  if (!out.undecided) findings.push(data.after.name + ': alarm false, badge invalid gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for invalid badge with no alarm', findings};\n}"
+            },
+            {
+              "question": "What does the method return when the badge is valid and the alarm is true?",
+              "name": "valid-badge-with-alarm",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'alarm': true, 'badge.isValid()': true});\n  if (!out.undecided) findings.push(data.after.name + ': alarm true, badge valid gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for valid badge with alarm', findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "id": "Q1",
+              "purpose": "The door should only open if the alarm is off and the badge is valid.",
+              "question": "DoorControl#open now checks \"!alarm && badge.isValid()\" instead of \"alarm || badge.isValid()\". Does the door need to be open during an alarm without a valid badge?",
+              "explanation": "If the door opens during an alarm without a valid badge, it could lead to unauthorized access.",
+              "earlier": {
+                "label": "Yes, open during alarm without a valid badge",
+                "reason": "ensures that the door is accessible during an alarm",
+                "consequence": "Unauthorized individuals could enter the area during an alarm."
+              },
+              "current": {
+                "label": "No, do not open during alarm without a valid badge",
+                "reason": "protects against unauthorized access during an alarm",
+                "consequence": "Authorized personnel might be locked out during an alarm."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

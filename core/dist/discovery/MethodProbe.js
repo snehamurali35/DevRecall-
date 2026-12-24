@@ -64,12 +64,43 @@ function telling(change, trials) {
     const better = trials.find(item => item.before !== undefined && item.before !== item.result && form(item.result) === form(change.after) && form(item.before) === form(change.before) && plain(item.result) && plain(item.before) && plain(item.inputs));
     return better ? { inputs: better.inputs, before: better.before, after: better.result } : change;
 }
+/** 19 * 20 / 100 is 3 in a method that returns an int, but the simulator divides without rounding. Examples that divide evenly are shown first. */
+export function wholeResults(examples, returnType) {
+    if (!/^(?:int|long|short|byte|Integer|Long|Short|Byte)$/.test(returnType?.replace(/^java\.lang\./, "") ?? ""))
+        return examples;
+    const uneven = /^returns -?\d+\.\d+/, even = (item) => !uneven.test(item.result) && !uneven.test(item.before ?? "");
+    const cut = (text) => text.replace(/^(returns -?\d+)\.\d+/, "$1").replace(/^returns -0\b/, "returns 0"), rounded = (item) => ({ ...item, result: cut(item.result), ...(item.before === undefined ? {} : { before: cut(item.before) }) });
+    const { change } = examples, form = (text) => text.replace(/-?\d+(?:\.\d+)?/g, "#");
+    const better = change && (uneven.test(change.before) || uneven.test(change.after)) ? examples.trials.find(item => item.before !== undefined && item.before !== item.result && even(item) && form(item.result) === form(change.after) && form(item.before) === form(change.before)) : undefined;
+    return { cases: examples.cases.map(rounded), trials: examples.trials.map(rounded), ...(change ? { change: better ? { inputs: better.inputs, before: better.before, after: better.result } : { ...change, before: cut(change.before), after: cut(change.after) } } : {}) };
+}
+/** The one condition, result or call that is written differently now: the detail a question can be about. */
+export function expressionChange(before, after) {
+    const parse = (facts) => facts.flatMap(fact => {
+        const m = /^Business: (Guard|Return|Invocation|Local initialization): (.+?)(?: \[inside (?!loop)[^\]]*\])?(?: \[inside loop\])?$/.exec(fact);
+        return m && !/REDACTED|<literal>|\{| → |…/.test(m[2]) && m[2].length <= 110 ? [{ kind: m[1], text: m[2] }] : [];
+    });
+    const [was, is] = [parse(before), parse(after)], only = (own, other, kind) => own.filter(item => item.kind === kind && !other.some(o => o.kind === kind && o.text === item.text));
+    for (const [kind, verb] of [["Guard", "checks"], ["Return", "returns"], ["Local initialization", "calculates"], ["Invocation", "calls"]]) {
+        const [a, b] = [only(was, is, kind), only(is, was, kind)], callee = (text) => text.slice(0, text.indexOf("(") + 1);
+        // A changed argument changes the calls around it as well; the outer one shows the most.
+        const pair = kind === "Invocation" ? a.flatMap(x => b.filter(y => callee(x.text) === callee(y.text)).map(y => [x, y])).sort((x, y) => y[1].text.length - x[1].text.length)[0] : a.length === 1 && b.length === 1 ? [a[0], b[0]] : undefined;
+        if (kind === "Guard" && a.length + b.length === 1)
+            return a.length ? `Condition removed: ${a[0].text}` : `Condition added: ${b[0].text}`;
+        if (pair)
+            return `Expression changed: ${verb} ${pair[0].text} → ${pair[1].text}`;
+    }
+    return undefined;
+}
 async function describeChange(job, data) {
     const comparison = await compareVersions(data), example = comparison?.example;
     // Rewritten without another result: the old question about it, if any, still stands and there is no new one.
     if (comparison?.tried && !declarationChanged(job))
         return { texts: [] };
     const texts = job.evidence.filter(fact => fact.kind === "delta" && !/Syntax|Statement/.test(fact.text)).map(fact => fact.text).slice(0, 4);
+    const expression = expressionChange(job.versions?.before?.facts ?? [], job.versions?.after?.facts ?? []);
+    if (expression)
+        texts.unshift(expression);
     // A changed query or setting is not visible in what the body does.
     texts.push(...["removed", "added"].flatMap(kind => job.evidence.filter(fact => fact.kind === kind && /^(?:Explicit annotation|Annotation value): /.test(fact.text)).slice(0, 2).map(fact => `${kind}: ${fact.text}`)));
     if (!example)
@@ -98,29 +129,29 @@ export class MethodProbe {
         this.index = index;
         this.options = options;
     }
-    async probe(anchor, output, root, file, linked) {
+    async probe(anchor, output, root, file, linked, logic = []) {
         const { job, changed } = changeJob(anchor, output, root, file, this.options.before);
         const facts = await analysisData(job, this.index, this.options.isCurrent);
         // Models write data.after.owner as they do for the entries of data.methods.
         const data = { ...facts, requirement: "", after: { ...facts.after, owner: anchor.method.className } };
         const others = changed ? this.related(data).map(item => item.method).slice(0, 3) : [];
-        const [examples, { texts: changes, change: found }, relations] = await Promise.all([methodCases(changed ? data : { ...data, before: null }), changed ? describeChange(job, data) : { texts: [], change: undefined },
-            others.length ? relationsBetween(data, others).catch(() => []) : []]);
-        const change = found && telling(found, examples.trials);
+        const [computed, { texts: changes, change: found }, relations] = await Promise.all([methodCases(changed ? data : { ...data, before: null }), changed ? describeChange(job, data) : { texts: [], change: undefined },
+            others.length ? relationsBetween(data, others, true).catch(() => []) : []]);
+        const examples = wholeResults({ ...computed, change: found && telling(found, computed.trials) }, anchor.method.returnType), { change } = examples;
         if (change !== found && changes.length)
             changes[0] = changeText(change);
         // What the change did to another method says more about an earlier decision than the changed value itself.
         const broken = relations.flatMap(({ then, says, example }) => says && example ? [{ then, says, ...example }] : []).slice(0, 2);
         if (changes.length)
             changes.push(...broken.map(brokenText));
-        const { undecided } = examples;
+        const { undecided } = computed;
         // The input on which the versions differ is the case the developer has to decide.
         const cases = change ? [{ inputs: change.inputs, result: change.after, note: "the case that changed", before: change.before }, ...examples.cases.filter(item => item.inputs !== change.inputs)].slice(0, 8) : examples.cases;
         this.report({ method: anchor.method.symbol, question: "What does the method do on example inputs?",
             outcome: cases.length ? cases.map(item => `${item.inputs}: ${item.result} (${item.note})`).join("\n    ") : "No example could be computed: " + undecided });
         if (changes.length)
             this.report({ method: anchor.method.symbol, question: "What changed since the last questions?", outcome: changes.join("\n    ") });
-        const findings = await this.investigate(anchor, job, data, cases.map(item => `with ${item.inputs}: ${item.result} (${item.note})`), changes, linked);
+        const findings = await this.investigate(anchor, job, data, cases.map(item => `with ${item.inputs}: ${item.result} (${item.note})`), changes, linked, logic);
         return { cases, trials: examples.trials, broken, changes, earlier: this.earlier(anchor, output, root, changed), ...(change ? { change } : {}), findings, constants: Object.entries(data.after.constants ?? {}).slice(0, 6).map(([name, value]) => constantFact(name, value)) };
     }
     earlier(anchor, output, root, changed) {
@@ -138,7 +169,7 @@ export class MethodProbe {
         }
         catch { /* logging only */ }
     }
-    async investigate(anchor, job, data, cases, changes, linked) {
+    async investigate(anchor, job, data, cases, changes, linked, logic) {
         const found = [], failures = [], tried = new Set(), method = anchor.method.symbol;
         const related = this.related(data), inputs = inputNames(cases);
         // Nothing to search, and no input that changes the result: a function could only repeat the cases.
@@ -151,12 +182,12 @@ export class MethodProbe {
         catch (error) {
             console.warn("DevRecall: Saved analyses are unavailable.", String(error));
         }
-        for (let round = 1; round <= MAX_ROUNDS && !found.length; round++) {
-            if (round > 1 && !failures.length || this.options.superseded?.())
+        for (let round = 1; round <= MAX_ROUNDS && (!found.length || logic.length > 0); round++) {
+            if (round > 1 && !failures.length && !found.length || this.options.superseded?.())
                 break;
             let raw;
             try {
-                raw = await this.provider.generate(this.prompt(anchor, data, related, cases, changes, linked, tools, failures), SCHEMA);
+                raw = await this.provider.generate(this.prompt(anchor, data, related, cases, changes, linked, tools, failures, logic, found.map(finding => finding.text)), SCHEMA);
             }
             catch (error) {
                 // The computed cases are enough for a specific question.
@@ -213,7 +244,7 @@ export class MethodProbe {
         }))
             .filter(m => m.shares.length || m.called).slice(0, 8);
     }
-    prompt(anchor, data, related, cases, changes, linked, tools, failures) {
+    prompt(anchor, data, related, cases, changes, linked, tools, failures, logic, found) {
         const own = data.methods.find(m => m.symbol === data.after.symbol), keys = [...new Set([...(own?.reads ?? []), ...(own?.writes ?? [])])];
         const input = { method: anchor.method.symbol, facts: anchor.facts.map(fact => fact.text).filter(text => /^(?:Call|Data access|Business|Call context): /.test(text)).slice(0, 16),
             properties: keys, constants: data.after.constants, inputsForRun: inputNames(cases), cases, ...(changes.length ? { changes } : {}), ...(linked.length ? { linkedMethods: linked.slice(0, 8) } : {}), relatedMethods: related,
@@ -222,7 +253,10 @@ export class MethodProbe {
         return `DevRecall will ask a developer about the business decisions inside the Java method below. Such a question asks for the intent behind an
 implementation detail: an order of steps, a condition, a call, or how this method and another one fit together. Find the evidence for it.
 The cases show what the method does on example inputs. They do not show how the rest of the project treats the same data.
-Write 1 or ${MAX_FUNCTIONS} questions about the code, each with one function that finds the answer. ${alone ? `No other method of the project uses this data, so do not search for one:
+${logic.length ? `The questions will be about these decisions behind its logic:
+${logic.map(item => `- ${item.decision} (${item.detail}). Worth knowing: ${item.look}`).join("\n")}
+Find out what each one means in this project: who depends on it, how other code does the same, what happens before and after. You do not have to find the reason, the developer will be asked for it.
+` : ""}Write 1 or ${MAX_FUNCTIONS} questions about the code, each with one function that finds the answer. ${alone ? `No other method of the project uses this data, so do not search for one:
 run data.after on inputs the cases leave out, such as zero, two conditions at once or a value exactly at a limit, and report the results that may surprise the developer.` : `Useful questions are, for example:
 - Which method relies on the value this method writes, or undoes what it does?
 - Do all callers make the same check first, or is this method the only one responsible for it?
@@ -234,7 +268,10 @@ ${PROBE_GUIDE}
 
 Complete example of one question:
 ${JSON.stringify(alone ? RUN_EXAMPLE : EXAMPLE)}
-${failures.length ? `
+${found.length ? `
+Your functions found this. Follow what matters in it, for example into a method it names, and do not repeat them:
+${found.slice(0, 4).join("\n").slice(0, 1500)}
+` : ""}${failures.length ? `
 Your functions gave no result. Read why, then send corrected ones or look at something else:
 ${failures.slice(-MAX_FUNCTIONS).join("\n\n").slice(0, 3500)}
 ` : ""}

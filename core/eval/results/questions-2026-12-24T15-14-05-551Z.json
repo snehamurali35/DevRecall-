@@ -1,0 +1,1852 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "rows": [
+    {
+      "id": "parcel-tracking-stored",
+      "probe": true,
+      "questions": 3,
+      "precise": 1,
+      "withCase": 0,
+      "functions": 3,
+      "working": 2,
+      "seconds": 234,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "design-intent",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/parcel-tracking-stored/TrackingWriter.java",
+            "className": "demo.TrackingWriter",
+            "fieldName": "receive",
+            "symbol": "demo.TrackingWriter#receive(Scan)",
+            "lineNumber": 9,
+            "evidence": {
+              "methodFingerprint": "sha256:0d34bd1d1e85a6931e2138d85ed378276a56ce4c5db6dab888cab3cfdee351da",
+              "citations": [
+                "Call: scans.existsByScanId",
+                "Call: scan.getScanId",
+                "Call: scans.save"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: scans.existsByScanId"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Call: scan.getScanId"
+                },
+                {
+                  "id": "M1.3",
+                  "text": "Call: scans.save"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "design-intent",
+            "considerationId": "discovery:logic-if-scans-exists-by-scan-id-scan-get-scan-id-return",
+            "question": "TrackingWriter#receive skips processing if a scan is already recorded. What happens if a scan is duplicated but with different information?",
+            "explanation": "The code checks if a scan is already recorded using scans.existsByScanId and skips processing if it is. This prevents duplicate processing but does not handle updates to existing scans.",
+            "options": [
+              {
+                "label": "Prevent duplicate processing",
+                "reason": "TrackingWriter#receive must skip processing if scans.existsByScanId returns true. Reason: Prevents duplicate processing of the same scan.",
+                "consequence": "Duplicate scans are not processed, potentially missing updates.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "TrackingWriter#receive must skip processing if scans.existsByScanId returns true. Reason: Prevents duplicate processing of the same scan."
+              },
+              {
+                "label": "Update existing scans",
+                "reason": "TrackingWriter#receive must update the existing scan if scans.existsByScanId returns true. Reason: Ensures consistency in tracking records.",
+                "consequence": "Existing scans are not updated, leading to inconsistent records.",
+                "currentCodeImpact": "The current code does something else, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "TrackingWriter#receive must update the existing scan if scans.existsByScanId returns true. Reason: Ensures consistency in tracking records."
+              },
+              {
+                "label": "Log and process duplicates",
+                "reason": "TrackingWriter#receive must log the duplicate scan and process it if scans.existsByScanId returns true. Reason: Allows for review and potential correction of duplicates.",
+                "consequence": "Duplicate scans are logged but not processed, potentially missing important updates.",
+                "currentCodeImpact": "The current code does something else, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "TrackingWriter#receive must log the duplicate scan and process it if scans.existsByScanId returns true. Reason: Allows for review and potential correction of duplicates."
+              }
+            ]
+          }
+        },
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "design-intent",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/parcel-tracking-stored/TrackingWriter.java",
+            "className": "demo.TrackingWriter",
+            "fieldName": "receive",
+            "symbol": "demo.TrackingWriter#receive(Scan)",
+            "lineNumber": 9,
+            "evidence": {
+              "methodFingerprint": "sha256:0d34bd1d1e85a6931e2138d85ed378276a56ce4c5db6dab888cab3cfdee351da",
+              "citations": [
+                "Call: parcels.findByCode",
+                "Call: scan.getCode",
+                "Call: unknownScans.save"
+              ],
+              "citationIds": [
+                "M1.4",
+                "M1.5",
+                "M1.6"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.4",
+                  "text": "Call: parcels.findByCode"
+                },
+                {
+                  "id": "M1.5",
+                  "text": "Call: scan.getCode"
+                },
+                {
+                  "id": "M1.6",
+                  "text": "Call: unknownScans.save"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "design-intent",
+            "considerationId": "discovery:logic-if-parcel-null-unknown-scans-save-scan-return",
+            "question": "TrackingWriter#receive stores a scan as unknown if parcel == null. Why is this done?",
+            "explanation": "The code stores scans as unknown when no matching parcel is found, ensuring all scan data is captured for potential future matching.",
+            "options": [
+              {
+                "label": "Capture all scan data for potential future matching",
+                "reason": "TrackingWriter#receive must save scans to unknownScans if parcel == null. Reason: Future matching or resolution of unknown scans can be attempted.",
+                "consequence": "Potential matches for unknown scans are lost.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "TrackingWriter#receive must save scans to unknownScans if parcel == null. Reason: Future matching or resolution of unknown scans can be attempted."
+              },
+              {
+                "label": "Handle cases where the scan code does not correspond to a known parcel",
+                "reason": "TrackingWriter#receive must save scans to unknownScans if parcel == null. Reason: System can handle and manage scans that do not match any known parcel.",
+                "consequence": "Scans without a known parcel are ignored or lost.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "TrackingWriter#receive must save scans to unknownScans if parcel == null. Reason: System can handle and manage scans that do not match any known parcel."
+              }
+            ]
+          }
+        },
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "design-intent",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/parcel-tracking-stored/TrackingWriter.java",
+            "className": "demo.TrackingWriter",
+            "fieldName": "receive",
+            "symbol": "demo.TrackingWriter#receive(Scan)",
+            "lineNumber": 9,
+            "evidence": {
+              "methodFingerprint": "sha256:0d34bd1d1e85a6931e2138d85ed378276a56ce4c5db6dab888cab3cfdee351da",
+              "citations": [
+                "Call: scan.getTime",
+                "Call: parcel.getLastScan"
+              ],
+              "citationIds": [
+                "M1.7",
+                "M1.8"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.7",
+                  "text": "Call: scan.getTime"
+                },
+                {
+                  "id": "M1.8",
+                  "text": "Call: parcel.getLastScan"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "design-intent",
+            "considerationId": "discovery:logic-if-scan-get-time-parcel-get-last-scan-return",
+            "question": "TrackingWriter#receive skips updating the parcel's status and last scan time if the scan time is exactly the same as the last scan time. Why is this decision made?",
+            "explanation": "The code checks if the scan time is less than the last scan time and skips updating if true. This implies that updates are only made for newer scans.",
+            "options": [
+              {
+                "label": "Prevent duplicate updates for the same scan time",
+                "reason": "TrackingWriter#receive must skip updating if scan.getTime() is equal to parcel.getLastScan(). Reason: Avoids unnecessary updates and potential data inconsistencies.",
+                "consequence": "Duplicate entries or incorrect status updates may occur.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "TrackingWriter#receive must skip updating if scan.getTime() is equal to parcel.getLastScan(). Reason: Avoids unnecessary updates and potential data inconsistencies."
+              },
+              {
+                "label": "Ensure only newer scans update the parcel",
+                "reason": "TrackingWriter#receive must update only if scan.getTime() is greater than parcel.getLastScan(). Reason: Maintains the integrity of the most recent scan data.",
+                "consequence": "Older scan data may overwrite newer information.",
+                "currentCodeImpact": "The current code does something else, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "TrackingWriter#receive must update only if scan.getTime() is greater than parcel.getLastScan(). Reason: Maintains the integrity of the most recent scan data."
+              },
+              {
+                "label": "Allow updates for the same scan time to ensure accuracy",
+                "reason": "TrackingWriter#receive must update if scan.getTime() is equal to or greater than parcel.getLastScan(). Reason: Ensures that the most recent and accurate data is always used.",
+                "consequence": "Potential for outdated data to persist.",
+                "currentCodeImpact": "The current code does something else, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "TrackingWriter#receive must update if scan.getTime() is equal to or greater than parcel.getLastScan(). Reason: Ensures that the most recent and accurate data is always used."
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.TrackingWriter#receive(Scan)",
+          "question": "Which decisions does the logic of this file rest on?",
+          "outcome": "TrackingWriter#receive: A scan is only processed if it is not already recorded.\n    TrackingWriter#receive: If a scan does not match any known parcel, it is stored as an unknown scan.\n    TrackingWriter#receive: A scan updates the parcel's status and last scan time if it is newer than the current record."
+        },
+        {
+          "method": "demo.TrackingWriter#receive(Scan)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "any input: calls scans.existsByScanId(scan.getScanId()) (example of this outcome)"
+        },
+        {
+          "method": "demo.TrackingWriter#receive(Scan)",
+          "question": "How does the system handle updates to existing scans?",
+          "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.symbol === data.after.symbol);\n  const callsFound = calls(method.tree);\n  const scanExistsCall = callsFound.find(c => c.name === 'existsByScanId');\n  const scanSaveCall = callsFound.find(c => c.name === 'save' && c.target === 'scans');\n  const findings = [];\n  if (scanExistsCall && scanSaveCall) {\n    findings.push(method.owner + '#' + method.name + ': Calls scans.existsByScanId and scans.save');\n  }\n  return {answer: 'The system checks if a scan exists before saving it.', findings: findings};\n}",
+          "params": {},
+          "outcome": "The system checks if a scan exists before saving it. Found: demo.TrackingWriter#receive: Calls scans.existsByScanId and scans.save"
+        },
+        {
+          "method": "demo.TrackingWriter#receive(Scan)",
+          "question": "How are unknown scans eventually resolved or discarded?",
+          "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.symbol === data.after.symbol);\n  const callsFound = calls(method.tree);\n  const unknownScanSaveCall = callsFound.find(c => c.name === 'save' && c.target === 'unknownScans');\n  const findings = [];\n  if (unknownScanSaveCall) {\n    findings.push(method.owner + '#' + method.name + ': Saves unknown scans to unknownScans');\n  }\n  return {answer: 'Unknown scans are saved to unknownScans.', findings: findings};\n}",
+          "params": {},
+          "outcome": "Unknown scans are saved to unknownScans. Found: demo.TrackingWriter#receive: Saves unknown scans to unknownScans"
+        },
+        {
+          "method": "demo.TrackingWriter#receive(Scan)",
+          "question": "How does the system handle concurrent updates to the same parcel?",
+          "code": "function analyze(data, params) {\n  const trackingWriterMethods = data.methods.filter(m => m.owner === 'demo.TrackingWriter');\n  const relevantMethods = trackingWriterMethods.filter(m => m.calls.some(c => c.name === 'save' && c.target === 'scans'));\n  return {answer: 'Methods that save scans in demo.TrackingWriter', findings: relevantMethods.map(m => m.owner + '#' + m.name)};\n}",
+          "params": {},
+          "outcome": "Found nothing. That does not show there is nothing."
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "decisions": [
+            {
+              "decision": "A scan is only processed if it is not already recorded.",
+              "method": "TrackingWriter#receive",
+              "detail": "if (scans.existsByScanId(scan.getScanId())) { return; }",
+              "unclear": "What happens if a scan is duplicated but with different information?",
+              "look": "How does the system handle updates to existing scans?",
+              "reasons": [
+                "Prevent duplicate processing of the same scan.",
+                "Ensure consistency in tracking records."
+              ],
+              "around": []
+            },
+            {
+              "decision": "If a scan does not match any known parcel, it is stored as an unknown scan.",
+              "method": "TrackingWriter#receive",
+              "detail": "if (parcel == null) { unknownScans.save(scan); return; }",
+              "unclear": "What criteria determine if a scan is considered unknown?",
+              "look": "How are unknown scans eventually resolved or discarded?",
+              "reasons": [
+                "Capture all scan data for potential future matching.",
+                "Handle cases where the scan code does not correspond to a known parcel."
+              ],
+              "around": []
+            },
+            {
+              "decision": "A scan updates the parcel's status and last scan time if it is newer than the current record.",
+              "method": "TrackingWriter#receive",
+              "detail": "if (scan.getTime() < parcel.getLastScan()) { return; }",
+              "unclear": "What happens if the scan time is exactly the same as the last scan time?",
+              "look": "How does the system handle concurrent updates to the same parcel?",
+              "reasons": [
+                "Ensure the most recent scan information is used.",
+                "Prevent outdated scan data from overwriting newer information."
+              ],
+              "around": []
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "How does the system handle updates to existing scans?",
+              "name": "existing-scan-updates",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.symbol === data.after.symbol);\n  const calls = calls(method.tree);\n  const scanExistsCall = calls.find(c => c.name === 'existsByScanId');\n  const scanSaveCall = calls.find(c => c.name === 'save' && c.target === 'scans');\n  const findings = [];\n  if (scanExistsCall && scanSaveCall) {\n    findings.push(method.owner + '#' + method.name + ': Calls scans.existsByScanId and scans.save');\n  }\n  return {answer: 'The system checks if a scan exists before saving it.', findings: findings};\n}"
+            },
+            {
+              "question": "How are unknown scans eventually resolved or discarded?",
+              "name": "unknown-scan-resolution",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.symbol === data.after.symbol);\n  const calls = calls(method.tree);\n  const unknownScanSaveCall = calls.find(c => c.name === 'save' && c.target === 'unknownScans');\n  const findings = [];\n  if (unknownScanSaveCall) {\n    findings.push(method.owner + '#' + method.name + ': Saves unknown scans to unknownScans');\n  }\n  return {answer: 'Unknown scans are saved to unknownScans.', findings: findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "How does the system handle concurrent updates to the same parcel?",
+              "name": "concurrent-updates",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const trackingWriterMethods = data.methods.filter(m => m.owner === 'demo.TrackingWriter');\n  const relevantMethods = trackingWriterMethods.filter(m => m.calls.some(c => c.name === 'save' && c.target === 'scans'));\n  return {answer: 'Methods that save scans in demo.TrackingWriter', findings: relevantMethods.map(m => m.owner + '#' + m.name)};\n}"
+            },
+            {
+              "question": "Which method relies on the value this method writes, or undoes what it does?",
+              "name": "dependent-methods",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const trackingWriterMethods = data.methods.filter(m => m.owner === 'demo.TrackingWriter');\n  const relevantMethods = trackingWriterMethods.filter(m => m.calls.some(c => c.name === 'save' && c.target === 'scans'));\n  return {answer: 'Methods that save scans in demo.TrackingWriter', findings: relevantMethods.map(m => m.owner + '#' + m.name)};\n}"
+            }
+          ]
+        },
+        {
+          "question": "TrackingWriter#receive skips processing if a scan is already recorded. What happens if a scan is duplicated but with different information?",
+          "explanation": "The code checks if a scan is already recorded using scans.existsByScanId and skips processing if it is. This prevents duplicate processing but does not handle updates to existing scans.",
+          "evidenceIds": [
+            "M1.1",
+            "M1.2",
+            "M1.3"
+          ],
+          "answers": [
+            {
+              "label": "Prevent duplicate processing",
+              "rule": "TrackingWriter#receive must skip processing if scans.existsByScanId returns true",
+              "fits": true,
+              "reason": "Prevents duplicate processing of the same scan.",
+              "consequence": "Duplicate scans are not processed, potentially missing updates."
+            },
+            {
+              "label": "Update existing scans",
+              "rule": "TrackingWriter#receive must update the existing scan if scans.existsByScanId returns true",
+              "fits": false,
+              "reason": "Ensures consistency in tracking records.",
+              "consequence": "Existing scans are not updated, leading to inconsistent records."
+            },
+            {
+              "label": "Log and process duplicates",
+              "rule": "TrackingWriter#receive must log the duplicate scan and process it if scans.existsByScanId returns true",
+              "fits": false,
+              "reason": "Allows for review and potential correction of duplicates.",
+              "consequence": "Duplicate scans are logged but not processed, potentially missing important updates."
+            }
+          ]
+        },
+        {
+          "question": "TrackingWriter#receive stores a scan as unknown if parcel == null. Why is this done?",
+          "explanation": "The code stores scans as unknown when no matching parcel is found, ensuring all scan data is captured for potential future matching.",
+          "evidenceIds": [
+            "M1.4",
+            "M1.5",
+            "M1.6"
+          ],
+          "answers": [
+            {
+              "label": "Capture all scan data for potential future matching",
+              "rule": "TrackingWriter#receive must save scans to unknownScans if parcel == null",
+              "fits": true,
+              "reason": "Future matching or resolution of unknown scans can be attempted.",
+              "consequence": "Potential matches for unknown scans are lost."
+            },
+            {
+              "label": "Handle cases where the scan code does not correspond to a known parcel",
+              "rule": "TrackingWriter#receive must save scans to unknownScans if parcel == null",
+              "fits": true,
+              "reason": "System can handle and manage scans that do not match any known parcel.",
+              "consequence": "Scans without a known parcel are ignored or lost."
+            }
+          ]
+        },
+        {
+          "question": "TrackingWriter#receive skips updating the parcel's status and last scan time if the scan time is exactly the same as the last scan time. Why is this decision made?",
+          "explanation": "The code checks if the scan time is less than the last scan time and skips updating if true. This implies that updates are only made for newer scans.",
+          "evidenceIds": [
+            "M1.7",
+            "M1.8"
+          ],
+          "answers": [
+            {
+              "label": "Prevent duplicate updates for the same scan time",
+              "rule": "TrackingWriter#receive must skip updating if scan.getTime() is equal to parcel.getLastScan()",
+              "fits": true,
+              "reason": "Avoids unnecessary updates and potential data inconsistencies.",
+              "consequence": "Duplicate entries or incorrect status updates may occur."
+            },
+            {
+              "label": "Ensure only newer scans update the parcel",
+              "rule": "TrackingWriter#receive must update only if scan.getTime() is greater than parcel.getLastScan()",
+              "fits": false,
+              "reason": "Maintains the integrity of the most recent scan data.",
+              "consequence": "Older scan data may overwrite newer information."
+            },
+            {
+              "label": "Allow updates for the same scan time to ensure accuracy",
+              "rule": "TrackingWriter#receive must update if scan.getTime() is equal to or greater than parcel.getLastScan()",
+              "fits": false,
+              "reason": "Ensures that the most recent and accurate data is always used.",
+              "consequence": "Potential for outdated data to persist."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meter-readings-billed",
+      "probe": true,
+      "questions": 3,
+      "precise": 2,
+      "withCase": 0,
+      "functions": 4,
+      "working": 2,
+      "seconds": 273,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "design-intent",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/meter-readings-billed/ReadingStore.java",
+            "className": "demo.ReadingStore",
+            "fieldName": "store",
+            "symbol": "demo.ReadingStore#store(Meter, int, String)",
+            "lineNumber": 9,
+            "evidence": {
+              "methodFingerprint": "sha256:5062cd12e83e78c6ae28be2982e491217ece1becb9110fb8a953b650c87bc43c",
+              "citations": [
+                "Call: meter.getLastReading",
+                "Call: meter.setBlocked",
+                "Call: meters.save",
+                "Call: reviewQueue.add"
+              ],
+              "citationIds": [
+                "M1.3",
+                "M1.4",
+                "M1.5",
+                "M1.6"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.3",
+                  "text": "Call: meter.getLastReading"
+                },
+                {
+                  "id": "M1.4",
+                  "text": "Call: meter.setBlocked"
+                },
+                {
+                  "id": "M1.5",
+                  "text": "Call: meters.save"
+                },
+                {
+                  "id": "M1.6",
+                  "text": "Call: reviewQueue.add"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "design-intent",
+            "considerationId": "discovery:logic-if-jump-0-jump-max-jump-meter-set-blocked-true-met",
+            "question": "In ReadingStore#store, why is a meter blocked if the new reading is out of the allowed jump range, and what happens to the readings that caused the block?",
+            "explanation": "The logic blocks a meter if the new reading is out of the allowed jump range to prevent erroneous readings from affecting billing or other calculations. It also flags potential issues for manual review to ensure data integrity.",
+            "options": [
+              {
+                "label": "Prevent erroneous readings from affecting billing",
+                "reason": "ReadingStore#store must block the meter and add it to the review queue if the jump is out of range. Reason: Billing accuracy is maintained by preventing incorrect readings.",
+                "consequence": "Erroneous readings could lead to incorrect billing.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReadingStore#store must block the meter and add it to the review queue if the jump is out of range. Reason: Billing accuracy is maintained by preventing incorrect readings."
+              },
+              {
+                "label": "Flag potential issues for manual review",
+                "reason": "ReadingStore#store must block the meter and add it to the review queue if the jump is out of range. Reason: Data integrity is ensured by reviewing potential issues manually.",
+                "consequence": "Unreviewed erroneous readings could corrupt data.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReadingStore#store must block the meter and add it to the review queue if the jump is out of range. Reason: Data integrity is ensured by reviewing potential issues manually."
+              },
+              {
+                "label": "Allow for manual correction of readings",
+                "reason": "ReadingStore#store must block the meter and add it to the review queue if the jump is out of range. Reason: Manual correction allows for fixing errors in readings.",
+                "consequence": "Errors might go unnoticed and propagate.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReadingStore#store must block the meter and add it to the review queue if the jump is out of range. Reason: Manual correction allows for fixing errors in readings."
+              }
+            ]
+          }
+        },
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "design-intent",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/meter-readings-billed/ReadingStore.java",
+            "className": "demo.ReadingStore",
+            "fieldName": "store",
+            "symbol": "demo.ReadingStore#store(Meter, int, String)",
+            "lineNumber": 9,
+            "evidence": {
+              "methodFingerprint": "sha256:5062cd12e83e78c6ae28be2982e491217ece1becb9110fb8a953b650c87bc43c",
+              "citations": [
+                "Call: meter.getLastReading",
+                "Call: meter.setBlocked",
+                "Call: meters.save",
+                "Call: reviewQueue.add"
+              ],
+              "citationIds": [
+                "M1.3",
+                "M1.4",
+                "M1.5",
+                "M1.6"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.3",
+                  "text": "Call: meter.getLastReading"
+                },
+                {
+                  "id": "M1.4",
+                  "text": "Call: meter.setBlocked"
+                },
+                {
+                  "id": "M1.5",
+                  "text": "Call: meters.save"
+                },
+                {
+                  "id": "M1.6",
+                  "text": "Call: reviewQueue.add"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "design-intent",
+            "considerationId": "discovery:logic-meter-set-last-reading-reading-meters-save-meter",
+            "question": "Why does ReadingStore#store update the last reading only if it is within the allowed jump range?",
+            "explanation": "The logic ensures that only valid readings are used for billing and other calculations, maintaining a consistent and accurate record of meter readings.",
+            "options": [
+              {
+                "label": "Prevent invalid readings from affecting billing",
+                "reason": "ReadingStore#store must update meter.setLastReading only if the jump is within the allowed range. Reason: Billing and other calculations rely on accurate readings.",
+                "consequence": "Incorrect billing due to invalid readings.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReadingStore#store must update meter.setLastReading only if the jump is within the allowed range. Reason: Billing and other calculations rely on accurate readings."
+              },
+              {
+                "label": "Allow for meter anomalies without immediate blocking",
+                "reason": "ReadingStore#store must update meter.setLastReading even if the jump exceeds the allowed range but is within a higher threshold. Reason: Flexibility to handle temporary anomalies.",
+                "consequence": "Potential for inaccurate readings to persist.",
+                "currentCodeImpact": "The current code does something else, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReadingStore#store must update meter.setLastReading even if the jump exceeds the allowed range but is within a higher threshold. Reason: Flexibility to handle temporary anomalies."
+              },
+              {
+                "label": "Block meters with excessive jumps immediately",
+                "reason": "ReadingStore#store must block the meter and add it to the review queue if the jump exceeds the allowed range. Reason: Immediate action to prevent further anomalies.",
+                "consequence": "Delayed response to meter issues.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReadingStore#store must block the meter and add it to the review queue if the jump exceeds the allowed range. Reason: Immediate action to prevent further anomalies."
+              }
+            ]
+          }
+        },
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "design-intent",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/meter-readings-billed/ReadingStore.java",
+            "className": "demo.ReadingStore",
+            "fieldName": "store",
+            "symbol": "demo.ReadingStore#store(Meter, int, String)",
+            "lineNumber": 9,
+            "evidence": {
+              "methodFingerprint": "sha256:5062cd12e83e78c6ae28be2982e491217ece1becb9110fb8a953b650c87bc43c",
+              "citations": [
+                "Call: reviewQueue.add"
+              ],
+              "citationIds": [
+                "M1.6"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.6",
+                  "text": "Call: reviewQueue.add"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "design-intent",
+            "considerationId": "discovery:logic-review-queue-add-meter-reading",
+            "question": "Why are blocked meters added to a review queue for manual inspection in ReadingStore#store: reviewQueue.add(meter, reading);?",
+            "explanation": "Blocked meters are added to a review queue for manual inspection to allow for human oversight to verify and correct erroneous readings and ensure that potential issues with meter readings are addressed promptly.",
+            "options": [
+              {
+                "label": "Allow human verification of readings",
+                "reason": "ReadingStore#store must add blocked meters to the reviewQueue for manual inspection. Reason: Human oversight ensures the accuracy of meter readings.",
+                "consequence": "Erroneous readings may go unnoticed and lead to incorrect billing.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReadingStore#store must add blocked meters to the reviewQueue for manual inspection. Reason: Human oversight ensures the accuracy of meter readings."
+              },
+              {
+                "label": "Ensure timely address of issues",
+                "reason": "ReadingStore#store must add blocked meters to the reviewQueue for prompt inspection. Reason: Timely inspection helps in addressing potential issues quickly.",
+                "consequence": "Delays in inspection could lead to prolonged errors in meter readings.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReadingStore#store must add blocked meters to the reviewQueue for prompt inspection. Reason: Timely inspection helps in addressing potential issues quickly."
+              },
+              {
+                "label": "Track and manage blocked meters",
+                "reason": "ReadingStore#store must maintain a record of blocked meters in the reviewQueue. Reason: Tracking helps in managing and resolving blocked meters efficiently.",
+                "consequence": "Lack of tracking could lead to oversight of blocked meters.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReadingStore#store must maintain a record of blocked meters in the reviewQueue. Reason: Tracking helps in managing and resolving blocked meters efficiently."
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.ReadingStore#store(Meter, int, String)",
+          "question": "Which decisions does the logic of this file rest on?",
+          "outcome": "ReadingStore#store: A meter is blocked if the new reading is out of the allowed jump range\n    ReadingStore#store: The last reading of a meter is updated only if it is within the allowed jump range\n    ReadingStore#store: Blocked meters are added to a review queue for manual inspection"
+        },
+        {
+          "method": "demo.ReadingStore#store(Meter, int, String)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "meter.isBlocked() = false, reading = 0, source = \"some text\", meter.getLastReading() = 1: calls history.append(meter, 0, \"some text\"), then meter.setBlocked(true), then meters.save(meter) (last value of reading before the behavior changes)\n    meter.isBlocked() = false, reading = 1, source = \"some text\", meter.getLastReading() = 1: calls history.append(meter, 1, \"some text\"), then meter.setLastReading(1), then meters.save(meter) (first value of reading with the other behavior)\n    meter.isBlocked() = false, reading = 5000, source = \"some text\", meter.getLastReading() = 1: calls history.append(meter, 5000, \"some text\"), then meter.setLastReading(5000), then meters.save(meter) (last value of reading before the behavior changes)\n    meter.isBlocked() = false, reading = 5001, source = \"some text\", meter.getLastReading() = 1: calls history.append(meter, 5001, \"some text\"), then meter.setLastReading(5001), then meters.save(meter) (first value of reading with the other behavior)\n    meter.isBlocked() = false, reading = 1, source = \"some text\", meter.getLastReading() = 0: calls history.append(meter, 1, \"some text\"), then meter.setLastReading(1), then meters.save(meter) (last value of meter.getLastReading() before the behavior changes)\n    meter.isBlocked() = false, reading = 4999, source = \"some text\", meter.getLastReading() = 4999: calls history.append(meter, 4999, \"some text\"), then meter.setLastReading(4999), then meters.save(meter) (last value of meter.getLastReading() before the behavior changes)\n    meter.isBlocked() = true, reading = 5, source = \"some text\", meter.getLastReading() = 20: calls history.append(meter, 5, \"some text\") (example of this outcome)\n    meter.isBlocked() = false, reading = 0, source = \"another text\", meter.getLastReading() = 4999: calls history.append(meter, 0, \"another text\"), then meter.setBlocked(true), then meters.save(meter) (example of this outcome)"
+        },
+        {
+          "method": "demo.ReadingStore#store(Meter, int, String)",
+          "question": "Which method relies on the value this method writes, or undoes what it does?",
+          "code": "function analyze(data, params) {\n  const writes = data.after.writes;\n  const relatedMethods = data.methods.filter(m => m.symbol !== data.after.symbol && writes.some(prop => m.reads.includes(prop)));\n  return {answer: 'Methods that rely on the value written by this method', findings: relatedMethods.map(m => m.owner + '#' + m.name)};\n}",
+          "params": {},
+          "outcome": "Methods that rely on the value written by this method Found: demo.Meter#getLastReading; demo.Meter#isBlocked; demo.EnergyBill#units"
+        },
+        {
+          "method": "demo.ReadingStore#store(Meter, int, String)",
+          "question": "Do all callers make the same check first, or is this method the only one responsible for it?",
+          "code": "function analyze(data, params) {\n  const checkCondition = 'jump < 0 || jump > MAX_JUMP';\n  const callsFound = calls(data.after.tree);\n  const otherMethods = data.methods.filter(m => m.symbol !== data.after.symbol);\n  const otherMethodsCheck = otherMethods.filter(m => calls(m.tree).some(c => code(c.node).includes(checkCondition)));\n  return {answer: 'Other methods that make the same check first', findings: otherMethodsCheck.map(m => m.owner + '#' + m.name)};\n}",
+          "params": {},
+          "outcome": "Found nothing. That does not show there is nothing."
+        },
+        {
+          "method": "demo.ReadingStore#store(Meter, int, String)",
+          "question": "Which method relies on the value this method writes, or undoes what it does?",
+          "code": "function analyze(data, params) {\n  const writes = data.after.writes;\n  const relatedMethods = data.methods.filter(m => m.symbol !== data.after.symbol);\n  const findings = relatedMethods.filter(m => writes.some(prop => m.reads.includes(prop))).map(m => m.owner + '#' + m.name);\n  return {answer: 'Methods that rely on the value this method writes', findings: findings};\n}",
+          "params": {},
+          "outcome": "Methods that rely on the value this method writes Found: demo.Meter#getLastReading; demo.Meter#isBlocked; demo.EnergyBill#units"
+        },
+        {
+          "method": "demo.ReadingStore#store(Meter, int, String)",
+          "question": "Do all callers make the same check first, or is this method the only one responsible for it?",
+          "code": "function analyze(data, params) {\n  const checkCondition = 'jump < 0 || jump > MAX_JUMP';\n  const otherMethods = data.methods.filter(m => m.symbol !== data.after.symbol);\n  const otherMethodsCheck = otherMethods.filter(m => calls(m.tree).some(c => code(c.node).includes(checkCondition)));\n  return {answer: 'Other methods that make the same check first', findings: otherMethodsCheck.map(m => m.owner + '#' + m.name)};\n}",
+          "params": {},
+          "outcome": "Found nothing. That does not show there is nothing."
+        }
+      ],
+      "refused": [
+        "DevRecall: discovery question rejected (M1): the answer \"Handle meter blocking and unblocking\" needs a rule that starts with \"ReadingStore#store must\", a reason that says who or what gains from it, and a consequence"
+      ],
+      "replies": [
+        {
+          "decisions": [
+            {
+              "decision": "A meter is blocked if the new reading is out of the allowed jump range",
+              "method": "ReadingStore#store",
+              "detail": "if (jump < 0 || jump > MAX_JUMP) { meter.setBlocked(true); meters.save(meter); reviewQueue.add(meter, reading); return; }",
+              "unclear": "What happens to the readings that caused the block, and how are they reviewed",
+              "look": "How are blocked meters reviewed and what happens to their readings",
+              "reasons": [
+                "Prevent erroneous readings from affecting billing or other calculations",
+                "Flag potential issues for manual review to ensure data integrity"
+              ],
+              "around": [
+                "package demo;\n\npublic class EnergyBill {\n\n    public int units(Meter meter, int previous) {\n        return meter.getLastReading() - previous;\n    }\n}\n"
+              ]
+            },
+            {
+              "decision": "The last reading of a meter is updated only if it is within the allowed jump range",
+              "method": "ReadingStore#store",
+              "detail": "meter.setLastReading(reading); meters.save(meter);",
+              "unclear": "What happens if the meter is blocked and then unblocked, does the last reading get updated?",
+              "look": "How does the system handle unblocking of meters and updating their readings",
+              "reasons": [
+                "Ensure that only valid readings are used for billing and other calculations",
+                "Maintain a consistent and accurate record of meter readings"
+              ],
+              "around": [
+                "package demo;\n\npublic class EnergyBill {\n\n    public int units(Meter meter, int previous) {\n        return meter.getLastReading() - previous;\n    }\n}\n"
+              ]
+            },
+            {
+              "decision": "Blocked meters are added to a review queue for manual inspection",
+              "method": "ReadingStore#store",
+              "detail": "reviewQueue.add(meter, reading);",
+              "unclear": "Who or what system reviews the meters in the queue, and how often",
+              "look": "What system or process handles the review of meters in the queue",
+              "reasons": [
+                "Allow for human oversight to verify and correct erroneous readings",
+                "Ensure that potential issues with meter readings are addressed promptly"
+              ],
+              "around": [
+                "package demo;\n\npublic class EnergyBill {\n\n    public int units(Meter meter, int previous) {\n        return meter.getLastReading() - previous;\n    }\n}\n"
+              ]
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "Which method relies on the value this method writes, or undoes what it does?",
+              "name": "value-reliance",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const writes = data.after.writes;\n  const relatedMethods = data.methods.filter(m => m.symbol !== data.after.symbol && writes.some(prop => m.reads.includes(prop)));\n  return {answer: 'Methods that rely on the value written by this method', findings: relatedMethods.map(m => m.owner + '#' + m.name)};\n}"
+            },
+            {
+              "question": "Do all callers make the same check first, or is this method the only one responsible for it?",
+              "name": "caller-checks",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const checkCondition = 'jump < 0 || jump > MAX_JUMP';\n  const calls = calls(data.after.tree);\n  const otherMethods = data.methods.filter(m => m.symbol !== data.after.symbol);\n  const otherMethodsCheck = otherMethods.filter(m => calls(m.tree).some(c => code(c.node).includes(checkCondition)));\n  return {answer: 'Other methods that make the same check first', findings: otherMethodsCheck.map(m => m.owner + '#' + m.name)};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "Which method relies on the value this method writes, or undoes what it does?",
+              "name": "value-dependency",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const writes = data.after.writes;\n  const relatedMethods = data.methods.filter(m => m.symbol !== data.after.symbol);\n  const findings = relatedMethods.filter(m => writes.some(prop => m.reads.includes(prop))).map(m => m.owner + '#' + m.name);\n  return {answer: 'Methods that rely on the value this method writes', findings: findings};\n}"
+            },
+            {
+              "question": "Do all callers make the same check first, or is this method the only one responsible for it?",
+              "name": "check-responsibility",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const checkCondition = 'jump < 0 || jump > MAX_JUMP';\n  const otherMethods = data.methods.filter(m => m.symbol !== data.after.symbol);\n  const otherMethodsCheck = otherMethods.filter(m => calls(m.tree).some(c => code(c.node).includes(checkCondition)));\n  return {answer: 'Other methods that make the same check first', findings: otherMethodsCheck.map(m => m.owner + '#' + m.name)};\n}"
+            }
+          ]
+        },
+        {
+          "question": "In ReadingStore#store, why is a meter blocked if the new reading is out of the allowed jump range, and what happens to the readings that caused the block?",
+          "explanation": "The logic blocks a meter if the new reading is out of the allowed jump range to prevent erroneous readings from affecting billing or other calculations. It also flags potential issues for manual review to ensure data integrity.",
+          "evidenceIds": [
+            "M1.3",
+            "M1.4",
+            "M1.5",
+            "M1.6"
+          ],
+          "answers": [
+            {
+              "label": "Prevent erroneous readings from affecting billing",
+              "rule": "ReadingStore#store must block the meter and add it to the review queue if the jump is out of range",
+              "fits": true,
+              "reason": "Billing accuracy is maintained by preventing incorrect readings.",
+              "consequence": "Erroneous readings could lead to incorrect billing."
+            },
+            {
+              "label": "Flag potential issues for manual review",
+              "rule": "ReadingStore#store must block the meter and add it to the review queue if the jump is out of range",
+              "fits": true,
+              "reason": "Data integrity is ensured by reviewing potential issues manually.",
+              "consequence": "Unreviewed erroneous readings could corrupt data."
+            },
+            {
+              "label": "Allow for manual correction of readings",
+              "rule": "ReadingStore#store must block the meter and add it to the review queue if the jump is out of range",
+              "fits": true,
+              "reason": "Manual correction allows for fixing errors in readings.",
+              "consequence": "Errors might go unnoticed and propagate."
+            }
+          ]
+        },
+        {
+          "question": "Why does ReadingStore#store update the last reading only if it is within the allowed jump range? What happens if the meter is blocked and then unblocked, does the last reading get updated?",
+          "explanation": "ReadingStore#store updates the last reading only if it is within the allowed jump range to ensure that only valid readings are used for billing and other calculations. If the meter is blocked and then unblocked, the last reading does not get updated directly.",
+          "evidenceIds": [
+            "M1.3",
+            "M1.4",
+            "M1.5",
+            "M1.6"
+          ],
+          "answers": [
+            {
+              "label": "Ensure valid readings for billing",
+              "rule": "ReadingStore#store must update the last reading only if the jump is within the allowed range and the meter is not blocked",
+              "fits": true,
+              "reason": "Billing and other calculations require accurate and valid meter readings.",
+              "consequence": "Invalid readings could lead to incorrect billing."
+            },
+            {
+              "label": "Handle meter blocking and unblocking",
+              "rule": "ReadingStore#release must update the last reading when the meter is unblocked",
+              "fits": false,
+              "reason": "The system needs to handle the state of the meter correctly after unblocking.",
+              "consequence": "The last reading might not be updated after unblocking, leading to inconsistencies."
+            }
+          ]
+        },
+        {
+          "question": "Why does ReadingStore#store update the last reading only if it is within the allowed jump range?",
+          "explanation": "The logic ensures that only valid readings are used for billing and other calculations, maintaining a consistent and accurate record of meter readings.",
+          "evidenceIds": [
+            "M1.3",
+            "M1.4",
+            "M1.5",
+            "M1.6"
+          ],
+          "answers": [
+            {
+              "label": "Prevent invalid readings from affecting billing",
+              "rule": "ReadingStore#store must update meter.setLastReading only if the jump is within the allowed range",
+              "fits": true,
+              "reason": "Billing and other calculations rely on accurate readings.",
+              "consequence": "Incorrect billing due to invalid readings."
+            },
+            {
+              "label": "Allow for meter anomalies without immediate blocking",
+              "rule": "ReadingStore#store must update meter.setLastReading even if the jump exceeds the allowed range but is within a higher threshold",
+              "fits": false,
+              "reason": "Flexibility to handle temporary anomalies.",
+              "consequence": "Potential for inaccurate readings to persist."
+            },
+            {
+              "label": "Block meters with excessive jumps immediately",
+              "rule": "ReadingStore#store must block the meter and add it to the review queue if the jump exceeds the allowed range",
+              "fits": true,
+              "reason": "Immediate action to prevent further anomalies.",
+              "consequence": "Delayed response to meter issues."
+            }
+          ]
+        },
+        {
+          "question": "Why are blocked meters added to a review queue for manual inspection in ReadingStore#store: reviewQueue.add(meter, reading);?",
+          "explanation": "Blocked meters are added to a review queue for manual inspection to allow for human oversight to verify and correct erroneous readings and ensure that potential issues with meter readings are addressed promptly.",
+          "evidenceIds": [
+            "M1.6"
+          ],
+          "answers": [
+            {
+              "label": "Allow human verification of readings",
+              "rule": "ReadingStore#store must add blocked meters to the reviewQueue for manual inspection",
+              "fits": true,
+              "reason": "Human oversight ensures the accuracy of meter readings.",
+              "consequence": "Erroneous readings may go unnoticed and lead to incorrect billing."
+            },
+            {
+              "label": "Ensure timely address of issues",
+              "rule": "ReadingStore#store must add blocked meters to the reviewQueue for prompt inspection",
+              "fits": true,
+              "reason": "Timely inspection helps in addressing potential issues quickly.",
+              "consequence": "Delays in inspection could lead to prolonged errors in meter readings."
+            },
+            {
+              "label": "Track and manage blocked meters",
+              "rule": "ReadingStore#store must maintain a record of blocked meters in the reviewQueue",
+              "fits": true,
+              "reason": "Tracking helps in managing and resolving blocked meters efficiently.",
+              "consequence": "Lack of tracking could lead to oversight of blocked meters."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "session-kept-after-logout",
+      "probe": true,
+      "questions": 1,
+      "precise": 1,
+      "withCase": 1,
+      "functions": 2,
+      "working": 2,
+      "seconds": 282,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "changed-behavior",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/session-kept-after-logout/SessionStore.java",
+            "className": "demo.SessionStore",
+            "fieldName": "end",
+            "symbol": "demo.SessionStore#end(Session)",
+            "lineNumber": 6,
+            "evidence": {
+              "methodFingerprint": "sha256:cc987a54b94e296a7e89b9bf4c1529696205759e98a068837d6f97611972a21b",
+              "citations": [
+                "Case: with any input: calls session.setActive(false), then sessions.save(session) (the case that changed); earlier version: calls sessions.delete(session)",
+                "Changed: with any input the earlier version calls sessions.delete(session), the current version calls session.setActive(false), then sessions.save(session)"
+              ],
+              "citationIds": [
+                "M1.C1",
+                "M1.D1"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with any input: calls session.setActive(false), then sessions.save(session) (the case that changed); earlier version: calls sessions.delete(session)"
+                },
+                {
+                  "id": "M1.D1",
+                  "text": "Changed: with any input the earlier version calls sessions.delete(session), the current version calls session.setActive(false), then sessions.save(session)"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "any input",
+                "result": "calls session.setActive(false), then sessions.save(session)"
+              }
+            }
+          },
+          "question": {
+            "category": "changed-behavior",
+            "considerationId": "discovery:result-with-any-input",
+            "question": "SessionStore#end now also uses Session#active. What is the purpose of setting the session's active status to false when ending a session?",
+            "explanation": "If the session's active status is not updated, other methods relying on this status may behave incorrectly. For any input, the earlier version calls sessions.delete(session), and the current version calls session.setActive(false), then sessions.save(session).",
+            "options": [
+              {
+                "label": "Update session's active status to false",
+                "reason": "SessionStore#end must use Session#active",
+                "consequence": "Other methods may incorrectly assume the session is still active if the status is not updated.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with any input the method calls session.setActive(false), then sessions.save(session).",
+                "proposedCondition": null,
+                "requirement": "SessionStore#end must use Session#active",
+                "expected": "calls session.setActive(false), then sessions.save(session)",
+                "version": "current"
+              },
+              {
+                "label": "Do not update session's active status",
+                "reason": "SessionStore#end must not depend on Session#active. Reason: Other methods should not rely on the session's active status being updated by SessionStore#end.",
+                "consequence": "Other methods may incorrectly assume the session is still active.",
+                "currentCodeImpact": "The current code does something else in the example: this answer expects \"calls sessions.delete(session)\". Computed: with any input the method calls session.setActive(false), then sessions.save(session).",
+                "proposedCondition": null,
+                "requirement": "SessionStore#end must not depend on Session#active. Reason: Other methods should not rely on the session's active status being updated by SessionStore#end.",
+                "expected": "calls sessions.delete(session)",
+                "version": "earlier"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.SessionStore#end(Session)",
+          "question": "Which decisions does the logic of this file rest on?",
+          "outcome": "none found"
+        },
+        {
+          "method": "demo.SessionStore#end(Session)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "any input: calls session.setActive(false), then sessions.save(session) (the case that changed)"
+        },
+        {
+          "method": "demo.SessionStore#end(Session)",
+          "question": "What changed since the last questions?",
+          "outcome": "with any input the earlier version calls sessions.delete(session), the current version calls session.setActive(false), then sessions.save(session)\n    Observed data access added: demo.Session#active\n    Call count changed: sessions.delete 1 → 0\n    Call count changed: session.setActive 0 → 1\n    Call count changed: sessions.save 0 → 1"
+        },
+        {
+          "method": "demo.SessionStore#end(Session)",
+          "question": "Which other methods rely on the value this method writes, or undo what it does?",
+          "code": "function analyze(data, params) {\n  const writtenProperty = 'demo.Session#active';\n  const methodsThatWrite = data.methods.filter(m => m.writes.includes(writtenProperty));\n  const relatedMethods = methodsThatWrite.map(m => m.owner + '#' + m.name);\n  return {answer: 'Methods that write to ' + writtenProperty, findings: relatedMethods};\n}",
+          "params": {},
+          "outcome": "Methods that write to demo.Session#active Found: demo.Session#setActive; demo.SessionStore#end"
+        },
+        {
+          "method": "demo.SessionStore#end(Session)",
+          "question": "Do other methods treat the same property in the same way, or with another condition?",
+          "code": "function analyze(data, params) {\n  const property = 'demo.Session#active';\n  const methodsThatRead = data.methods.filter(m => m.reads.includes(property));\n  const conditions = methodsThatRead.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0])));\n  return {answer: 'Conditions on ' + property + ' in other methods', findings: conditions};\n}",
+          "params": {},
+          "outcome": "Conditions on demo.Session#active in other methods Found: session.isActive()"
+        }
+      ],
+      "refused": [
+        "DevRecall: discovery question rejected (M1): the requirement of \"No, save first then set active\" does not describe the earlier behavior: it does not call sessions.save. With any input the earlier version calls sessions.delete(session). Write a rule that says this"
+      ],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "Which other methods rely on the value this method writes, or undo what it does?",
+              "name": "relying-methods",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const writtenProperty = 'demo.Session#active';\n  const methodsThatWrite = data.methods.filter(m => m.writes.includes(writtenProperty));\n  const relatedMethods = methodsThatWrite.map(m => m.owner + '#' + m.name);\n  return {answer: 'Methods that write to ' + writtenProperty, findings: relatedMethods};\n}"
+            },
+            {
+              "question": "Do other methods treat the same property in the same way, or with another condition?",
+              "name": "same-property-conditions",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const property = 'demo.Session#active';\n  const methodsThatRead = data.methods.filter(m => m.reads.includes(property));\n  const conditions = methodsThatRead.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0])));\n  return {answer: 'Conditions on ' + property + ' in other methods', findings: conditions};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "id": "Q1",
+              "purpose": "The session's active status is updated when ending a session.",
+              "question": "SessionStore#end now also uses Session#active. What is the purpose of setting the session's active status to false when ending a session?",
+              "explanation": "If the session's active status is not updated, other methods relying on this status may behave incorrectly.",
+              "earlier": {
+                "label": "Do not update session's active status",
+                "reason": "Other methods should not rely on the session's active status being updated by SessionStore#end.",
+                "consequence": "Other methods may incorrectly assume the session is still active."
+              },
+              "current": {
+                "label": "Update session's active status to false",
+                "reason": "Ensures that other methods can correctly determine the session's status.",
+                "consequence": "Other methods may incorrectly assume the session is still active if the status is not updated."
+              }
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "case": "M1.C1",
+              "evidenceIds": [
+                "M1.C1"
+              ],
+              "category": "workflow",
+              "concernKey": "session-activation",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "session.setActive(false) is called before sessions.save(session)",
+              "question": "SessionStore#end calls session.setActive(false) before sessions.save(session). Must the session's active status be set to false before saving the session?",
+              "explanation": "Setting the session's active status to false before saving it ensures that the session is marked as inactive in the store. If the order is reversed, the session might still be considered active in the store until it is saved, which could lead to inconsistencies.",
+              "options": [
+                {
+                  "label": "Yes, set active to false first",
+                  "version": "current",
+                  "expected": "calls session.setActive(false), then sessions.save(session)",
+                  "requirement": "SessionStore#end must call session.setActive(false) before sessions.save(session), so that the session is marked as inactive in the store",
+                  "consequence": "The session might still be considered active in the store until it is saved, leading to inconsistencies."
+                },
+                {
+                  "label": "No, save first then set active",
+                  "version": "earlier",
+                  "expected": "calls sessions.save(session), then session.setActive(false)",
+                  "requirement": "SessionStore#end must call sessions.save(session) before session.setActive(false), so that the session is saved with its current active status",
+                  "consequence": "The session might be saved with an incorrect active status, leading to inconsistencies."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scholarship-lowers-rent",
+      "probe": true,
+      "questions": 1,
+      "precise": 1,
+      "withCase": 0,
+      "functions": 4,
+      "working": 0,
+      "seconds": 187,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "design-intent",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/scholarship-lowers-rent/DormRent.java",
+            "className": "demo.DormRent",
+            "fieldName": "reduced",
+            "symbol": "demo.DormRent#reduced(Student)",
+            "lineNumber": 4,
+            "evidence": {
+              "methodFingerprint": "sha256:cd6d2cb4b48f599888022957ef68064c36801c96ae14f1265e6af8ea1af3ae28",
+              "citations": [
+                "Changed: Expression changed: returns student.getIncome() < 800 → student.getIncome() + student.getScholarship() < 800"
+              ],
+              "citationIds": [
+                "M1.D2"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.D2",
+                  "text": "Changed: Expression changed: returns student.getIncome() < 800 → student.getIncome() + student.getScholarship() < 800"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "design-intent",
+            "considerationId": "discovery:logic-return-student-get-income-student-get-scholarship",
+            "question": "DormRent#reduced returns true if the total income (including scholarship) is less than 800. Why is 800 the threshold, and how does this affect the student's financial aid?",
+            "explanation": "The threshold of 800 is used to determine if a student qualifies for reduced dorm rent based on their total income and scholarship. This decision affects the student's financial aid by potentially reducing their rent burden.",
+            "options": [
+              {
+                "label": "To provide financial assistance to students with lower income",
+                "reason": "DormRent#reduced must return true if student.getIncome() + student.getScholarship() < 800. Reason: Students with lower income benefit from reduced rent.",
+                "consequence": "Students with income close to 800 might not receive the intended financial aid.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "DormRent#reduced must return true if student.getIncome() + student.getScholarship() < 800. Reason: Students with lower income benefit from reduced rent."
+              },
+              {
+                "label": "To simplify the rent calculation process by using a fixed threshold",
+                "reason": "DormRent#reduced must use a fixed threshold of 800 for income and scholarship combined. Reason: Simplifies the calculation and decision-making process.",
+                "consequence": "Flexibility in determining aid based on individual circumstances is lost.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "DormRent#reduced must use a fixed threshold of 800 for income and scholarship combined. Reason: Simplifies the calculation and decision-making process."
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.DormRent#reduced(Student)",
+          "question": "Which decisions does the logic of this file rest on?",
+          "outcome": "DormRent#reduced: A student's dorm rent is reduced if their total income (including scholarship) is less than 800"
+        },
+        {
+          "method": "demo.DormRent#reduced(Student)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "student.getIncome() = 799, student.getScholarship() = 100: returns false (the case that changed)\n    student.getIncome() = 799, student.getScholarship() = 0: returns true (last value of student.getIncome() before the behavior changes)\n    student.getIncome() = 800, student.getScholarship() = 0: returns false (first value of student.getIncome() with the other behavior)\n    student.getIncome() = 0.5, student.getScholarship() = 799: returns true (last value of student.getScholarship() before the behavior changes)\n    student.getIncome() = 0.5, student.getScholarship() = 800: returns false (first value of student.getScholarship() with the other behavior)\n    student.getIncome() = 100, student.getScholarship() = 20: returns true (example of this outcome)\n    student.getIncome() = 801, student.getScholarship() = 799: returns false (example of this outcome)"
+        },
+        {
+          "method": "demo.DormRent#reduced(Student)",
+          "question": "What changed since the last questions?",
+          "outcome": "with student.getIncome() = 799, student.getScholarship() = 100 the earlier version returns true, the current version returns false\n    Expression changed: returns student.getIncome() < 800 → student.getIncome() + student.getScholarship() < 800\n    Observed data access added: demo.Student#scholarship\n    Call count changed: student.getScholarship 0 → 1\n    Boolean value changed: returned value: `student.getIncome() < 800` → `student.getIncome() + student.getScholarship() < 800`"
+        },
+        {
+          "method": "demo.DormRent#reduced(Student)",
+          "question": "Which other methods treat the same property in the same way, or with another condition?",
+          "code": "function analyze(data, params) {\n  const word = params.property.split('#')[1].toLowerCase();\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(params.property));\n  return {answer: 'Conditions on ' + params.property + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => text.toLowerCase().includes(word)).map(text => m.owner + '#' + m.name + ': ' + text))};\n}",
+          "params": {
+            "property": "demo.Student#scholarship"
+          },
+          "outcome": "Found nothing. That does not show there is nothing."
+        },
+        {
+          "method": "demo.DormRent#reduced(Student)",
+          "question": "What happens for inputs the cases leave out, such as two conditions at once?",
+          "code": "function analyze(data, params) {\n  const uncoveredCases = [];\n  for (let i = 0; i < data.cases.length; i++) {\n    for (let j = i + 1; j < data.cases.length; j++) {\n      const case1 = data.cases[i];\n      const case2 = data.cases[j];\n      const inputs1 = case1.match(/student\\.getIncome\\(\\) = (\\d+\\.?\\d*), student\\.getScholarship\\(\\) = (\\d+\\.?\\d*):/);\n      const inputs2 = case2.match(/student\\.getIncome\\(\\) = (\\d+\\.?\\d*), student\\.getScholarship\\(\\) = (\\d+\\.?\\d*):/);\n      if (inputs1 && inputs2) {\n        const income1 = parseFloat(inputs1[1]);\n        const scholarship1 = parseFloat(inputs1[2]);\n        const income2 = parseFloat(inputs2[1]);\n        const scholarship2 = parseFloat(inputs2[2]);\n        if (income1 !== income2 || scholarship1 !== scholarship2) {\n          uncoveredCases.push(`student.getIncome() = ${income1 + income2}, student.getScholarship() = ${scholarship1 + scholarship2}`);\n        }\n      }\n    }\n  }\n  return {answer: 'Uncovered inputs for the method', findings: uncoveredCases.map(c => `Uncovered case: ${c}`)};\n}",
+          "params": {},
+          "outcome": "Failed: Error: data.cases does not exist. data has before and after (the changed method in both versions), methods, delta and requirement"
+        },
+        {
+          "method": "demo.DormRent#reduced(Student)",
+          "question": "Which other methods treat the same property in the same way, or with another condition?",
+          "code": "function analyze(data, params) {\n  const properties = params.map(p => p.value);\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && properties.some(p => m.reads.includes(p)));\n  return {answer: 'Conditions on ' + properties.join(', ') + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => properties.some(p => text.toLowerCase().includes(p.split('#')[1].toLowerCase()))).map(text => m.owner + '#' + m.name + ': ' + text))};\n}",
+          "params": {
+            "property": "demo.Student#scholarship"
+          },
+          "outcome": "Failed: The code uses params.map but params gave no value. Add {\"name\":\"map\",\"value\":\"...\"} to params, taking the value from the input."
+        },
+        {
+          "method": "demo.DormRent#reduced(Student)",
+          "question": "What happens for inputs the cases leave out, such as two conditions at once?",
+          "code": "function analyze(data, params) {\n  const uncoveredCases = [];\n  const cases = data.cases.map(c => c.match(/student\\.getIncome\\(\\) = (\\d+\\.?\\d*), student\\.getScholarship\\(\\) = (\\d+\\.?\\d*):/));\n  for (let i = 0; i < cases.length; i++) {\n    for (let j = i + 1; j < cases.length; j++) {\n      const [_, income1, scholarship1] = cases[i];\n      const [__, income2, scholarship2] = cases[j];\n      if (income1 !== income2 || scholarship1 !== scholarship2) {\n        uncoveredCases.push(`student.getIncome() = ${parseFloat(income1) + parseFloat(income2)}, student.getScholarship() = ${parseFloat(scholarship1) + parseFloat(scholarship2)}`);\n      }\n    }\n  }\n  return {answer: 'Uncovered inputs for the method', findings: uncoveredCases.map(c => `Uncovered case: ${c}`)};\n}",
+          "params": {},
+          "outcome": "Failed: Error: data.cases does not exist. data has before and after (the changed method in both versions), methods, delta and requirement"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "decisions": [
+            {
+              "decision": "A student's dorm rent is reduced if their total income (including scholarship) is less than 800",
+              "method": "DormRent#reduced",
+              "detail": "return student.getIncome() + student.getScholarship() < 800;",
+              "unclear": "Why the threshold is 800, and how this decision affects other aspects of the student's financial aid",
+              "look": "How other parts of the system handle students with reduced rent, and if there are any side effects or additional benefits associated with this reduction",
+              "reasons": [
+                "To provide financial assistance to students with lower income",
+                "To simplify the rent calculation process by using a fixed threshold"
+              ],
+              "around": []
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "Which other methods treat the same property in the same way, or with another condition?",
+              "name": "same-property-conditions",
+              "params": [
+                {
+                  "name": "property",
+                  "value": "demo.Student#scholarship"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const word = params.property.split('#')[1].toLowerCase();\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(params.property));\n  return {answer: 'Conditions on ' + params.property + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => text.toLowerCase().includes(word)).map(text => m.owner + '#' + m.name + ': ' + text))};\n}"
+            },
+            {
+              "question": "What happens for inputs the cases leave out, such as two conditions at once?",
+              "name": "uncovered-inputs",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const uncoveredCases = [];\n  for (let i = 0; i < data.cases.length; i++) {\n    for (let j = i + 1; j < data.cases.length; j++) {\n      const case1 = data.cases[i];\n      const case2 = data.cases[j];\n      const inputs1 = case1.match(/student\\.getIncome\\(\\) = (\\d+\\.?\\d*), student\\.getScholarship\\(\\) = (\\d+\\.?\\d*):/);\n      const inputs2 = case2.match(/student\\.getIncome\\(\\) = (\\d+\\.?\\d*), student\\.getScholarship\\(\\) = (\\d+\\.?\\d*):/);\n      if (inputs1 && inputs2) {\n        const income1 = parseFloat(inputs1[1]);\n        const scholarship1 = parseFloat(inputs1[2]);\n        const income2 = parseFloat(inputs2[1]);\n        const scholarship2 = parseFloat(inputs2[2]);\n        if (income1 !== income2 || scholarship1 !== scholarship2) {\n          uncoveredCases.push(`student.getIncome() = ${income1 + income2}, student.getScholarship() = ${scholarship1 + scholarship2}`);\n        }\n      }\n    }\n  }\n  return {answer: 'Uncovered inputs for the method', findings: uncoveredCases.map(c => `Uncovered case: ${c}`)};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "Which other methods treat the same property in the same way, or with another condition?",
+              "name": "same-property-conditions",
+              "params": [
+                {
+                  "name": "property",
+                  "value": "demo.Student#income"
+                },
+                {
+                  "name": "property",
+                  "value": "demo.Student#scholarship"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const properties = params.map(p => p.value);\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && properties.some(p => m.reads.includes(p)));\n  return {answer: 'Conditions on ' + properties.join(', ') + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => properties.some(p => text.toLowerCase().includes(p.split('#')[1].toLowerCase()))).map(text => m.owner + '#' + m.name + ': ' + text))};\n}"
+            },
+            {
+              "question": "What happens for inputs the cases leave out, such as two conditions at once?",
+              "name": "uncovered-inputs",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const uncoveredCases = [];\n  const cases = data.cases.map(c => c.match(/student\\.getIncome\\(\\) = (\\d+\\.?\\d*), student\\.getScholarship\\(\\) = (\\d+\\.?\\d*):/));\n  for (let i = 0; i < cases.length; i++) {\n    for (let j = i + 1; j < cases.length; j++) {\n      const [_, income1, scholarship1] = cases[i];\n      const [__, income2, scholarship2] = cases[j];\n      if (income1 !== income2 || scholarship1 !== scholarship2) {\n        uncoveredCases.push(`student.getIncome() = ${parseFloat(income1) + parseFloat(income2)}, student.getScholarship() = ${parseFloat(scholarship1) + parseFloat(scholarship2)}`);\n      }\n    }\n  }\n  return {answer: 'Uncovered inputs for the method', findings: uncoveredCases.map(c => `Uncovered case: ${c}`)};\n}"
+            }
+          ]
+        },
+        {
+          "question": "DormRent#reduced returns true if the total income (including scholarship) is less than 800. Why is 800 the threshold, and how does this affect the student's financial aid?",
+          "explanation": "The threshold of 800 is used to determine if a student qualifies for reduced dorm rent based on their total income and scholarship. This decision affects the student's financial aid by potentially reducing their rent burden.",
+          "evidenceIds": [
+            "M1.D2"
+          ],
+          "answers": [
+            {
+              "label": "To provide financial assistance to students with lower income",
+              "rule": "DormRent#reduced must return true if student.getIncome() + student.getScholarship() < 800",
+              "fits": true,
+              "reason": "Students with lower income benefit from reduced rent.",
+              "consequence": "Students with income close to 800 might not receive the intended financial aid."
+            },
+            {
+              "label": "To simplify the rent calculation process by using a fixed threshold",
+              "rule": "DormRent#reduced must use a fixed threshold of 800 for income and scholarship combined",
+              "fits": true,
+              "reason": "Simplifies the calculation and decision-making process.",
+              "consequence": "Flexibility in determining aid based on individual circumstances is lost."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "discount-by-anyone",
+      "probe": true,
+      "questions": 1,
+      "precise": 1,
+      "withCase": 0,
+      "functions": 4,
+      "working": 0,
+      "seconds": 166,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "design-intent",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/discount-by-anyone/VoucherDesk.java",
+            "className": "demo.VoucherDesk",
+            "fieldName": "redeem",
+            "symbol": "demo.VoucherDesk#redeem(Bill, int)",
+            "lineNumber": 6,
+            "evidence": {
+              "methodFingerprint": "sha256:45b159a947356f7099922aa116af5b983eb4c641c0443a74695cb9d44be0f7fd",
+              "citations": [
+                "Call: bill.setDiscount",
+                "Call: bills.save"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.2"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: bill.setDiscount"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Call: bills.save"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "design-intent",
+            "considerationId": "discovery:logic-bill-set-discount-percent-bills-save-bill",
+            "question": "In VoucherDesk#redeem, what happens if the discount is invalid or exceeds the bill's total? Why is the discount applied directly without validation?",
+            "explanation": "The code applies a discount directly without checking if it is valid or exceeds the bill's total, which could lead to incorrect billing.",
+            "options": [
+              {
+                "label": "Apply discount without validation",
+                "reason": "VoucherDesk#redeem must call bill.setDiscount and bills.save without validating the discount. Reason: Simplicity in the redemption process for customers.",
+                "consequence": "Incorrect billing if the discount is invalid or exceeds the bill's total.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "VoucherDesk#redeem must call bill.setDiscount and bills.save without validating the discount. Reason: Simplicity in the redemption process for customers."
+              },
+              {
+                "label": "Validate discount before applying",
+                "reason": "VoucherDesk#redeem must validate the discount before calling bill.setDiscount and bills.save. Reason: Ensures accurate billing and prevents errors.",
+                "consequence": "Redemption process may be delayed or fail if the discount is invalid.",
+                "currentCodeImpact": "The current code does something else, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "VoucherDesk#redeem must validate the discount before calling bill.setDiscount and bills.save. Reason: Ensures accurate billing and prevents errors."
+              },
+              {
+                "label": "Limit discount to bill's total",
+                "reason": "VoucherDesk#redeem must limit the discount to the bill's total before calling bill.setDiscount and bills.save. Reason: Prevents over-discounting and maintains accurate billing.",
+                "consequence": "Potential loss of revenue if the discount exceeds the bill's total.",
+                "currentCodeImpact": "The current code does something else, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "VoucherDesk#redeem must limit the discount to the bill's total before calling bill.setDiscount and bills.save. Reason: Prevents over-discounting and maintains accurate billing."
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.VoucherDesk#redeem(Bill, int)",
+          "question": "Which decisions does the logic of this file rest on?",
+          "outcome": "VoucherDesk#redeem: A voucher can be redeemed to apply a discount to a bill"
+        },
+        {
+          "method": "demo.VoucherDesk#redeem(Bill, int)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "percent = 100: calls bill.setDiscount(100), then bills.save(bill) (example of this outcome)"
+        },
+        {
+          "method": "demo.VoucherDesk#redeem(Bill, int)",
+          "question": "How are invalid discounts handled in this method?",
+          "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.owner === 'demo.VoucherDesk' && m.name === 'redeem');\n  const ifStmts = nodes(method.tree, 'IfStmt');\n  const condition = ifStmts.find(n => code(n.children[0]).includes('percent'));\n  return {\n    answer: 'Invalid discounts are handled by checking the discount percentage',\n    findings: condition ? [method.owner + '#' + method.name + ': ' + code(condition.children[0])] : []\n  };\n}",
+          "params": {
+            "method": "demo.VoucherDesk#redeem"
+          },
+          "outcome": "Found nothing. That does not show there is nothing."
+        },
+        {
+          "method": "demo.VoucherDesk#redeem(Bill, int)",
+          "question": "What are the constraints on the discount percentage?",
+          "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.owner === 'demo.VoucherDesk' && m.name === 'redeem');\n  const ifStmts = nodes(method.tree, 'IfStmt');\n  const condition = ifStmts.find(n => code(n.children[0]).includes('percent'));\n  return {\n    answer: 'The discount percentage is constrained to be between 0 and 100',\n    findings: condition ? [method.owner + '#' + method.name + ': ' + code(condition.children[0])] : []\n  };\n}",
+          "params": {
+            "method": "demo.VoucherDesk#redeem"
+          },
+          "outcome": "Found nothing. That does not show there is nothing."
+        },
+        {
+          "method": "demo.VoucherDesk#redeem(Bill, int)",
+          "question": "How are invalid discounts handled in this method?",
+          "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.owner === 'demo.VoucherDesk' && m.name === 'redeem');\n  const ifStmts = nodes(method.tree, 'IfStmt');\n  const condition = ifStmts.find(n => code(n.children[0]).includes('percent'));\n  return {\n    answer: 'Invalid discounts are handled by checking the discount percentage',\n    findings: condition ? [method.owner + '#' + method.name + ': ' + code(condition.children[0])] : []\n  };\n}",
+          "params": {},
+          "outcome": "Found nothing. That does not show there is nothing."
+        },
+        {
+          "method": "demo.VoucherDesk#redeem(Bill, int)",
+          "question": "What are the constraints on the discount percentage?",
+          "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.owner === 'demo.VoucherDesk' && m.name === 'redeem');\n  const ifStmts = nodes(method.tree, 'IfStmt');\n  const condition = ifStmts.find(n => code(n.children[0]).includes('percent'));\n  return {\n    answer: 'The discount percentage is constrained to be between 0 and 100',\n    findings: condition ? [method.owner + '#' + method.name + ': ' + code(condition.children[0])] : []\n  };\n}",
+          "params": {},
+          "outcome": "Found nothing. That does not show there is nothing."
+        }
+      ],
+      "refused": [
+        "DevRecall: discovery question rejected (M1): the answer \"To allow customers to use vouchers for discounts\" needs a rule that starts with \"VoucherDesk#redeem must\", a reason that says who or what gains from it, and a consequence"
+      ],
+      "replies": [
+        {
+          "decisions": [
+            {
+              "decision": "A voucher can be redeemed to apply a discount to a bill",
+              "method": "VoucherDesk#redeem",
+              "detail": "bill.setDiscount(percent); bills.save(bill);",
+              "unclear": "What happens if the discount is invalid or exceeds the bill's total",
+              "look": "How are invalid discounts handled, and what are the constraints on the discount percentage",
+              "reasons": [
+                "To allow customers to use vouchers for discounts",
+                "To update the bill with the new discount information"
+              ],
+              "around": [
+                "package demo;\n\npublic class ManagerDesk {\n\n    private final BillRepository bills;\n\n    public void grant(User user, Bill bill, int percent) {\n        if (!user.isManager()) {\n            throw new SecurityException(\"managers only\");\n        }\n        bill.setDiscount(percent);\n        bills.save(bill);\n    }\n}\n"
+              ]
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "How are invalid discounts handled in this method?",
+              "name": "invalid-discount-handling",
+              "params": [
+                {
+                  "name": "method",
+                  "value": "demo.VoucherDesk#redeem"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.owner === 'demo.VoucherDesk' && m.name === 'redeem');\n  const ifStmts = nodes(method.tree, 'IfStmt');\n  const condition = ifStmts.find(n => code(n.children[0]).includes('percent'));\n  return {\n    answer: 'Invalid discounts are handled by checking the discount percentage',\n    findings: condition ? [method.owner + '#' + method.name + ': ' + code(condition.children[0])] : []\n  };\n}"
+            },
+            {
+              "question": "What are the constraints on the discount percentage?",
+              "name": "discount-constraints",
+              "params": [
+                {
+                  "name": "method",
+                  "value": "demo.VoucherDesk#redeem"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.owner === 'demo.VoucherDesk' && m.name === 'redeem');\n  const ifStmts = nodes(method.tree, 'IfStmt');\n  const condition = ifStmts.find(n => code(n.children[0]).includes('percent'));\n  return {\n    answer: 'The discount percentage is constrained to be between 0 and 100',\n    findings: condition ? [method.owner + '#' + method.name + ': ' + code(condition.children[0])] : []\n  };\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "How are invalid discounts handled in this method?",
+              "name": "invalid-discount-handling",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.owner === 'demo.VoucherDesk' && m.name === 'redeem');\n  const ifStmts = nodes(method.tree, 'IfStmt');\n  const condition = ifStmts.find(n => code(n.children[0]).includes('percent'));\n  return {\n    answer: 'Invalid discounts are handled by checking the discount percentage',\n    findings: condition ? [method.owner + '#' + method.name + ': ' + code(condition.children[0])] : []\n  };\n}"
+            },
+            {
+              "question": "What are the constraints on the discount percentage?",
+              "name": "discount-constraints",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const method = data.methods.find(m => m.owner === 'demo.VoucherDesk' && m.name === 'redeem');\n  const ifStmts = nodes(method.tree, 'IfStmt');\n  const condition = ifStmts.find(n => code(n.children[0]).includes('percent'));\n  return {\n    answer: 'The discount percentage is constrained to be between 0 and 100',\n    findings: condition ? [method.owner + '#' + method.name + ': ' + code(condition.children[0])] : []\n  };\n}"
+            }
+          ]
+        },
+        {
+          "question": "In VoucherDesk#redeem, why does the code set a discount without checking if it is valid or exceeds the bill's total?",
+          "explanation": "The code directly applies a discount to a bill without validating the discount's validity or its relation to the bill's total, which could lead to incorrect billing.",
+          "evidenceIds": [
+            "M1.1",
+            "M1.2"
+          ],
+          "answers": [
+            {
+              "label": "To allow customers to use vouchers for discounts",
+              "rule": "VoucherDesk#redeem must check if the discount is valid and does not exceed the bill's total before setting it.",
+              "fits": false,
+              "reason": "Customers expect their vouchers to be applied correctly.",
+              "consequence": "Incorrect discounts could lead to customer dissatisfaction or financial errors."
+            },
+            {
+              "label": "To update the bill with the new discount information",
+              "rule": "VoucherDesk#redeem must check if the discount is valid and does not exceed the bill's total before setting it.",
+              "fits": false,
+              "reason": "Accurate billing is necessary for financial records.",
+              "consequence": "Incorrect discounts could lead to inaccurate financial records."
+            },
+            {
+              "label": "To prevent invalid or excessive discounts",
+              "rule": "VoucherDesk#redeem must check if the discount is valid and does not exceed the bill's total before setting it.",
+              "fits": false,
+              "reason": "Preventing invalid discounts protects the business from financial loss.",
+              "consequence": "Invalid or excessive discounts could lead to financial loss."
+            }
+          ]
+        },
+        {
+          "question": "In VoucherDesk#redeem, what happens if the discount is invalid or exceeds the bill's total? Why is the discount applied directly without validation?",
+          "explanation": "The code applies a discount directly without checking if it is valid or exceeds the bill's total, which could lead to incorrect billing.",
+          "evidenceIds": [
+            "M1.1",
+            "M1.2"
+          ],
+          "answers": [
+            {
+              "label": "Apply discount without validation",
+              "rule": "VoucherDesk#redeem must call bill.setDiscount and bills.save without validating the discount",
+              "fits": true,
+              "reason": "Simplicity in the redemption process for customers.",
+              "consequence": "Incorrect billing if the discount is invalid or exceeds the bill's total."
+            },
+            {
+              "label": "Validate discount before applying",
+              "rule": "VoucherDesk#redeem must validate the discount before calling bill.setDiscount and bills.save",
+              "fits": false,
+              "reason": "Ensures accurate billing and prevents errors.",
+              "consequence": "Redemption process may be delayed or fail if the discount is invalid."
+            },
+            {
+              "label": "Limit discount to bill's total",
+              "rule": "VoucherDesk#redeem must limit the discount to the bill's total before calling bill.setDiscount and bills.save",
+              "fits": false,
+              "reason": "Prevents over-discounting and maintains accurate billing.",
+              "consequence": "Potential loss of revenue if the discount exceeds the bill's total."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cart-shared-by-all",
+      "probe": true,
+      "questions": 1,
+      "precise": 0,
+      "withCase": 0,
+      "functions": 2,
+      "working": 1,
+      "seconds": 101,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "design-intent",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/cart-shared-by-all/CartService.java",
+            "className": "demo.CartService",
+            "fieldName": "add",
+            "symbol": "demo.CartService#add(String, int)",
+            "lineNumber": 11,
+            "evidence": {
+              "methodFingerprint": "sha256:49d80bea1039372d3d42f397bdad02ff407607b7d9a360a355b38abc20717423",
+              "citations": [
+                "Call: items.put",
+                "Generated analysis (unreviewed): What happens when the same item is added to the cart again? add: adding some text again with amount 30 gives undefined, calls items.put(\"some text\", 30)"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.T1"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: items.put"
+                },
+                {
+                  "id": "M1.T1",
+                  "text": "Generated analysis (unreviewed): What happens when the same item is added to the cart again? add: adding some text again with amount 30 gives undefined, calls items.put(\"some text\", 30)"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "design-intent",
+            "considerationId": "discovery:logic-items-put-article-amount",
+            "question": "CartService#add stores items with their quantities without checking for existing entries. Why not update the quantity if the item already exists?",
+            "explanation": "The code directly adds items to the cart without checking if they already exist, which might lead to unexpected behavior if the same item is added multiple times.",
+            "options": [
+              {
+                "label": "Simplicity in implementation",
+                "reason": "CartService#add must call items.put(article, amount) without checking for existing entries. Reason: Simplifies the code and avoids the need for additional checks.",
+                "consequence": "If the same item is added multiple times, only the last quantity will be stored.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "CartService#add must call items.put(article, amount) without checking for existing entries. Reason: Simplifies the code and avoids the need for additional checks."
+              },
+              {
+                "label": "Assumption of new transactions",
+                "reason": "CartService#add must call items.put(article, amount) without updating existing entries. Reason: Each call to add represents a new transaction or order.",
+                "consequence": "If the same item is added multiple times, only the last quantity will be stored.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "CartService#add must call items.put(article, amount) without updating existing entries. Reason: Each call to add represents a new transaction or order."
+              },
+              {
+                "label": "Update quantity if item exists",
+                "reason": "CartService#add must check if the item already exists and update the quantity accordingly. Reason: Ensures that the cart accurately reflects the total quantity of each item.",
+                "consequence": "If the same item is added multiple times, the quantities will be summed up.",
+                "currentCodeImpact": "The current code does something else, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "CartService#add must check if the item already exists and update the quantity accordingly. Reason: Ensures that the cart accurately reflects the total quantity of each item."
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.CartService#add(String, int)",
+          "question": "Which decisions does the logic of this file rest on?",
+          "outcome": "CartService#add: The cart stores items with their quantities without checking for existing entries."
+        },
+        {
+          "method": "demo.CartService#add(String, int)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "article = \"some text\", amount = 20: calls items.put(\"some text\", 20) (example of this outcome)"
+        },
+        {
+          "method": "demo.CartService#add(String, int)",
+          "question": "What happens when the same item is added to the cart again?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const article = 'some text';\n  const amount1 = 20;\n  const amount2 = 30;\n\n  // First add the item\n  run(data.after, { 'article': article, 'amount': amount1 });\n\n  // Then add the same item again with a different amount\n  const out = run(data.after, { 'article': article, 'amount': amount2 });\n\n  if (!out.undecided) {\n    findings.push(data.after.name + ': adding ' + article + ' again with amount ' + amount2 + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  }\n\n  return { answer: 'Handling of duplicate items', findings };\n}",
+          "params": {},
+          "outcome": "Handling of duplicate items Found: add: adding some text again with amount 30 gives undefined, calls items.put(\"some text\", 30)"
+        },
+        {
+          "method": "demo.CartService#add(String, int)",
+          "question": "What happens when the same item is added to the cart again?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out1 = run(data.after, {'article': 'some text', 'amount': 20});\n  const out2 = run(data.after, {'article': 'some text', 'amount': 30});\n  if (!out1.undecided && !out2.undecided) {\n    findings.push(data.after.name + ': adding ",
+          "params": {},
+          "outcome": "Failed: SyntaxError: unexpected end of string. Send one complete plain JavaScript function named analyze."
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "decisions": [
+            {
+              "decision": "The cart stores items with their quantities without checking for existing entries.",
+              "method": "CartService#add",
+              "detail": "items.put(article, amount);",
+              "unclear": "Why not update the quantity if the item already exists.",
+              "look": "How does the cart handle duplicate entries, and what is the expected behavior when adding the same item again?",
+              "reasons": [
+                "Simplicity in implementation, avoiding the need for additional checks.",
+                "Assumption that each call to add represents a new transaction or order."
+              ],
+              "around": []
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "What happens when the same item is added to the cart again?",
+              "name": "duplicate-item",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const article = 'some text';\n  const amount1 = 20;\n  const amount2 = 30;\n\n  // First add the item\n  run(data.after, { 'article': article, 'amount': amount1 });\n\n  // Then add the same item again with a different amount\n  const out = run(data.after, { 'article': article, 'amount': amount2 });\n\n  if (!out.undecided) {\n    findings.push(data.after.name + ': adding ' + article + ' again with amount ' + amount2 + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  }\n\n  return { answer: 'Handling of duplicate items', findings };\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "What happens when the same item is added to the cart again?",
+              "name": "duplicate-item",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out1 = run(data.after, {'article': 'some text', 'amount': 20});\n  const out2 = run(data.after, {'article': 'some text', 'amount': 30});\n  if (!out1.undecided && !out2.undecided) {\n    findings.push(data.after.name + ': adding "
+            }
+          ]
+        },
+        {
+          "question": "CartService#add stores items with their quantities without checking for existing entries. Why not update the quantity if the item already exists?",
+          "explanation": "The code directly adds items to the cart without checking if they already exist, which might lead to unexpected behavior if the same item is added multiple times.",
+          "evidenceIds": [
+            "M1.1",
+            "M1.T1"
+          ],
+          "answers": [
+            {
+              "label": "Simplicity in implementation",
+              "rule": "CartService#add must call items.put(article, amount) without checking for existing entries",
+              "fits": true,
+              "reason": "Simplifies the code and avoids the need for additional checks.",
+              "consequence": "If the same item is added multiple times, only the last quantity will be stored."
+            },
+            {
+              "label": "Assumption of new transactions",
+              "rule": "CartService#add must call items.put(article, amount) without updating existing entries",
+              "fits": true,
+              "reason": "Each call to add represents a new transaction or order.",
+              "consequence": "If the same item is added multiple times, only the last quantity will be stored."
+            },
+            {
+              "label": "Update quantity if item exists",
+              "rule": "CartService#add must check if the item already exists and update the quantity accordingly",
+              "fits": false,
+              "reason": "Ensures that the cart accurately reflects the total quantity of each item.",
+              "consequence": "If the same item is added multiple times, the quantities will be summed up."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "export-limit-raised",
+      "probe": true,
+      "questions": 1,
+      "precise": 1,
+      "withCase": 0,
+      "functions": 0,
+      "working": 0,
+      "seconds": 58,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "design-intent",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-HllC0R/after/export-limit-raised/ReportExport.java",
+            "className": "demo.ReportExport",
+            "fieldName": "export",
+            "symbol": "demo.ReportExport#export(Report)",
+            "lineNumber": 8,
+            "evidence": {
+              "methodFingerprint": "sha256:d315c98d23cddcffc7c5f2dafb1e30e6cd526b4d82591a286a2979a49d6bf635",
+              "citations": [
+                "Call: writer.write"
+              ],
+              "citationIds": [
+                "M1.1"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: writer.write"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "design-intent",
+            "considerationId": "discovery:logic-writer-write-report",
+            "question": "ReportExport#export delegates the actual writing of the report to a separate writer component. Why is this done?",
+            "explanation": "The code delegates report writing to a separate writer component, which suggests a separation of concerns and the ability to handle different writing strategies or formats without changing the export logic.",
+            "options": [
+              {
+                "label": "To separate concerns and promote clean separation of responsibilities",
+                "reason": "ReportExport#export must delegate the writing of the report to a separate writer component to maintain clear separation of concerns. Reason: Maintaining clean separation of responsibilities improves code maintainability and scalability.",
+                "consequence": "If the writing logic is tightly coupled with the export logic, changes in one area may affect the other, leading to maintenance challenges.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReportExport#export must delegate the writing of the report to a separate writer component to maintain clear separation of concerns. Reason: Maintaining clean separation of responsibilities improves code maintainability and scalability."
+              },
+              {
+                "label": "To allow for different writing strategies or formats without changing the export logic",
+                "reason": "ReportExport#export must delegate the writing of the report to a separate writer component to support various writing strategies or formats. Reason: Allowing different writing strategies or formats enhances flexibility and adaptability to changing requirements.",
+                "consequence": "If the writing logic is hardcoded, adding new formats or strategies would require modifying the export logic, leading to potential errors and increased complexity.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "ReportExport#export must delegate the writing of the report to a separate writer component to support various writing strategies or formats. Reason: Allowing different writing strategies or formats enhances flexibility and adaptability to changing requirements."
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.ReportExport#export(Report)",
+          "question": "Which decisions does the logic of this file rest on?",
+          "outcome": "ReportExport#export: The export functionality delegates the actual writing of the report to a separate writer component"
+        },
+        {
+          "method": "demo.ReportExport#export(Report)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "any input: calls writer.write(report) (example of this outcome)"
+        },
+        {
+          "method": "demo.ReportExport#export(Report)",
+          "question": "What changed since the last questions?",
+          "outcome": "removed: Explicit annotation: io.github.resilience4j.ratelimiter.annotation.RateLimiter\n    removed: Annotation value: RateLimiter(name = \"exports\")"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "decisions": [
+            {
+              "decision": "The export of a report is rate-limited to prevent overwhelming the system",
+              "method": "ReportExport#export",
+              "detail": "@RateLimiter",
+              "unclear": "What is the specific rate limit configuration and how does it impact the system",
+              "look": "Check the rate limiter configuration and its impact on the system's performance and responsiveness",
+              "reasons": [
+                "To prevent the system from being overwhelmed by too many export requests",
+                "To ensure fair usage of system resources among different clients"
+              ]
+            },
+            {
+              "decision": "The export functionality delegates the actual writing of the report to a separate writer component",
+              "method": "ReportExport#export",
+              "detail": "writer.write(report);",
+              "unclear": "What is the responsibility of the writer component and how it handles different types of reports",
+              "look": "Review the ReportWriter class and its implementation details",
+              "reasons": [
+                "To separate concerns and promote a clean separation of responsibilities",
+                "To allow for different writing strategies or formats without changing the export logic"
+              ],
+              "around": []
+            }
+          ]
+        },
+        {
+          "question": "ReportExport#export delegates the actual writing of the report to a separate writer component. Why is this done?",
+          "explanation": "The code delegates report writing to a separate writer component, which suggests a separation of concerns and the ability to handle different writing strategies or formats without changing the export logic.",
+          "evidenceIds": [
+            "M1.1"
+          ],
+          "answers": [
+            {
+              "label": "To separate concerns and promote clean separation of responsibilities",
+              "rule": "ReportExport#export must delegate the writing of the report to a separate writer component to maintain clear separation of concerns.",
+              "fits": true,
+              "reason": "Maintaining clean separation of responsibilities improves code maintainability and scalability.",
+              "consequence": "If the writing logic is tightly coupled with the export logic, changes in one area may affect the other, leading to maintenance challenges."
+            },
+            {
+              "label": "To allow for different writing strategies or formats without changing the export logic",
+              "rule": "ReportExport#export must delegate the writing of the report to a separate writer component to support various writing strategies or formats.",
+              "fits": true,
+              "reason": "Allowing different writing strategies or formats enhances flexibility and adaptability to changing requirements.",
+              "consequence": "If the writing logic is hardcoded, adding new formats or strategies would require modifying the export logic, leading to potential errors and increased complexity."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -84,7 +84,12 @@ const __constants = given => {
     return view;
 };
 const __method = m => m && {...m, shape: undefined, tree: __parse(m.shape), constants: __constants(m.constants)};
-const __data = {...__in.data, before: __method(__in.data.before), after: __method(__in.data.after), methods: __in.data.methods.map(__method)};
+/** Models read owner, reads and writes of the reviewed method as they do for the others. */
+const __reviewed = m => {
+    const own = __in.data.methods.find(other => other.symbol === m.symbol) || {};
+    return {owner: own.owner || "", reads: own.reads || [], writes: own.writes || [], annotations: own.annotations || [], parameters: own.parameters || [], ...m};
+};
+const __data = {...__in.data, before: __method(__in.data.before), after: __method(__reviewed(__in.data.after)), methods: __in.data.methods.map(__method)};
 const __projectMethods = __data.methods;
 /** A wrong field name is undefined in JavaScript, and the error it causes later does not say what was wrong. */
 const __documented = data => new Proxy(data, {get: (target, name) => {
@@ -92,6 +97,7 @@ const __documented = data => new Proxy(data, {get: (target, name) => {
     // The input calls it changedMethod, so the model does too.
     if (["changedMethod", "method", "current", "new"].includes(name)) return target.after;
     if (["recorded", "previous", "old"].includes(name)) return target.before;
+    if (name === "constants" && target.after) return target.after.constants;
     throw new Error("data." + name + " does not exist. data has before and after (the changed method in both versions), methods, delta and requirement");
 }});
 const __run = (() => {

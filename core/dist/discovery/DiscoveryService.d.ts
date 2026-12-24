@@ -4,6 +4,7 @@ import type { AnalyzerOutput, MethodFacts } from "../models/Analysis.js";
 import type { SupportedCheck } from "../memory/MonitoringCondition.js";
 import type { InvestigatedSource } from "./Provenance.js";
 import type { MethodCase } from "./MethodCases.js";
+import { type LogicDecision } from "./SpecificQuestions.js";
 type Fact = {
     id: string;
     text: string;
@@ -174,6 +175,11 @@ export interface ProbedMethod {
     };
 }
 export interface DiscoveryAugment {
+    /** What to ask about the logic of the method, with the code to read. The change itself is then asked about only when it broke a decision. */
+    logic?: {
+        code: string;
+        decisions: LogicDecision[];
+    };
     facts?: Record<string, string[]>;
     /** Provenance aligned index-for-index with `facts`; undefined for a finding about no other method. */
     sources?: Record<string, (InvestigatedSource | undefined)[]>;
@@ -185,6 +191,13 @@ export declare class DiscoveryService {
     constructor(provider: AIProvider);
     generate(output: AnalyzerOutput, root: string, registeredChecks: SupportedCheck[], catalogQuestions: GeneratedQuestion[], limit: number, augment?: DiscoveryAugment, anchorIds?: string[]): Promise<GeneratedQuestion[]>;
     private generateBatch;
+    /** Why the method works the way it does. The answers are different intents, whether or not anything changed. */
+    private askAboutLogic;
+    /**
+     * What the change did is computed, so DevRecall decides what is asked and which rule each answer saves. The model words it.
+     * Where generated code found another method that matters, the model may add a question of its own about that.
+     */
+    private askAboutChange;
     private accept;
 }
 export {};

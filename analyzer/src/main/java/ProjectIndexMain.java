@@ -43,7 +43,7 @@ public final class ProjectIndexMain {
                 SourceFacts facts = new SourceFactsExtractor().extract(
                     StaticJavaParser.parse(new String(data,StandardCharsets.UTF_8)),file);
                 String fingerprint = "sha256:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
-                sources.add(new SourceFacts(facts.filePath(),facts.methods(),facts.methodLinks(),fingerprint,facts.constants()));
+                sources.add(new SourceFacts(facts.filePath(),facts.methods(),facts.methodLinks(),fingerprint,facts.constants(),facts.code()));
             } catch (Exception error) {
                 skipped++;
             }

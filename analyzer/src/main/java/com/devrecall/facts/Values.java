@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 final class Values {
     static final int SHORT = 48;
     static final int LONG = 200;
+    private static final int CODE = 40000;
     private static final String HIDDEN = "REDACTED_LITERAL";
     private static final Set<String> DECIMAL_TYPES = Set.of("BigDecimal","BigInteger");
     private static final Pattern SECRET_NAME = Pattern.compile("(^|_)(password|passwd|pwd|passphrase|passcode|secret|secrets|credential|credentials|" +
@@ -62,6 +63,19 @@ final class Values {
                 copy.findAll(ObjectCreationExpr.class).stream().anyMatch(n->n.getAnonymousClassBody().isPresent()))
             return "(nested implementation omitted)";
         return copy.toString().replaceAll("\\s+"," ").trim();
+    }
+
+    /** Readable code for the local model. Hides the same values as facts do, and comments that hold one. */
+    static String code(Node original) {
+        Node copy = original.clone();
+        List<LiteralExpr> from = original.findAll(LiteralExpr.class), to = copy.findAll(LiteralExpr.class);
+        for (int i = 0; i < to.size(); i++) if (isValue(from.get(i))) to.get(i).replace(new NameExpr(value(from.get(i),LONG).orElse(HIDDEN)));
+        for (Node node : copy.findAll(Node.class)) {
+            if (node.getComment().filter(comment -> secretValue(comment.getContent())).isPresent()) node.removeComment();
+            for (var comment : new ArrayList<>(node.getOrphanComments())) if (secretValue(comment.getContent())) node.removeOrphanComment(comment);
+        }
+        String text = copy.toString();
+        return text.length() <= CODE ? text : text.substring(0,CODE);
     }
 
     /** What a constant is declared with: a literal, a negative number, joined texts, or a decimal made from a literal. */

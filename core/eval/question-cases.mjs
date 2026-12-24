@@ -1,0 +1,371 @@
+/**
+ * Changes for `npm run questions`. QUESTION_CASES were written after the discovery step and show how it does on something new.
+ * If you change DevRecall because of one of them, move it to SEEN_CASES and add another. `--known` runs the seen ones.
+ * `undecided`: nobody has decided anything about this method yet.
+ */
+const java = (name, body) => ({ [name + ".java"]: `package demo;\n\npublic class ${name} {\n${body}\n}\n` });
+const enumeration = (name, values) => ({ [name + ".java"]: `package demo;\n\npublic enum ${name} { ${values} }\n` });
+const base = { set: "questions", expect: "conflict", kind: "question", evidence: "changed method" };
+
+export const SEEN_CASES = [
+    { ...base, id: "backup-deleted-unverified", at: ["BackupRotation", "rotate"], requirement: "The old backup is only removed once the new one has been verified.",
+        files: java("BackupRotation", `    private final Verifier verifier;
+    private final Archive archive;
+
+    public void rotate(Backup latest, Backup oldest) {
+        verifier.verify(latest);
+        archive.remove(oldest);
+    }`),
+        edits: [["BackupRotation", "        verifier.verify(latest);\n        archive.remove(oldest);", "        archive.remove(oldest);\n        verifier.verify(latest);"]] },
+    { ...base, id: "reset-link-reused", at: ["PasswordReset", "accept"], requirement: "A password reset link works only once.",
+        files: java("PasswordReset", `    private final Accounts accounts;
+
+    public void accept(ResetLink link, String password) {
+        if (link.isExpired() || link.isUsed()) {
+            throw new IllegalStateException("link is no longer valid");
+        }
+        accounts.changePassword(link.getAccount(), password);
+        link.setUsed(true);
+    }`),
+        edits: [["PasswordReset", "link.isExpired() || link.isUsed()", "link.isExpired()"]] },
+    { ...base, id: "warehouse-not-told", undecided: true, at: ["OrderCancellation", "cancel"], requirement: "The warehouse is told when an order is cancelled.",
+        files: java("OrderCancellation", `    private final Orders orders;
+    private final Warehouse warehouse;
+    private final Mailer mailer;
+
+    public void cancel(Order order) {
+        orders.markCancelled(order);
+        warehouse.stopPacking(order);
+        mailer.confirmCancellation(order);
+    }`),
+        edits: [["OrderCancellation", "        warehouse.stopPacking(order);\n", ""]] },
+    { ...base, id: "paused-member-billed", at: ["MembershipDesk", "pause"], requirement: "A member who has paused is not charged by the monthly billing.",
+        files: { ...enumeration("MemberState", "ACTIVE, PAUSED, SUSPENDED, LEFT"), ...java("MembershipDesk", `    public void pause(Member member) {
+        member.setState(MemberState.PAUSED);
+    }`), ...java("Member", `    private MemberState state;
+
+    public MemberState getState() {
+        return state;
+    }
+
+    public void setState(MemberState state) {
+        this.state = state;
+    }`), ...java("MonthlyBilling", `    private final Cashier cashier;
+
+    public void bill(Member member) {
+        if (member.getState() == MemberState.PAUSED || member.getState() == MemberState.LEFT) {
+            return;
+        }
+        cashier.collect(member);
+    }`) },
+        edits: [["MembershipDesk", "MemberState.PAUSED", "MemberState.SUSPENDED"]] },
+    { ...base, id: "overtime-for-all-hours", undecided: true, at: ["WeeklyPay", "pay"], requirement: "Only the hours above the weekly limit are paid at the overtime rate.",
+        files: java("WeeklyPay", `    private static final int WEEKLY_HOURS = 40;
+
+    public double pay(int hours, double rate) {
+        if (hours > WEEKLY_HOURS) {
+            return WEEKLY_HOURS * rate + (hours - WEEKLY_HOURS) * rate * 2;
+        }
+        return hours * rate;
+    }`),
+        edits: [["WeeklyPay", "WEEKLY_HOURS * rate + (hours - WEEKLY_HOURS) * rate * 2", "hours * rate * 2"]] },
+    { ...base, id: "locked-door-opened", at: ["DoorControl", "open"], requirement: "During an alarm the doors open for everyone, also without a valid badge.",
+        files: java("DoorControl", `    private final Lock lock;
+
+    public boolean open(Badge badge, boolean alarm) {
+        if (alarm || badge.isValid()) {
+            lock.release();
+            return true;
+        }
+        return false;
+    }`),
+        edits: [["DoorControl", "alarm || badge.isValid()", "!alarm && badge.isValid()"]] }
+];
+
+export const QUESTION_CASES = [
+    { ...base, id: "loan-renewed-forever", at: ["LoanRenewal", "renew"], requirement: "A book can be renewed at most twice, so that others get their turn.",
+        files: java("LoanRenewal", `    private static final int MAX_RENEWALS = 2;
+    private final Loans loans;
+
+    public void renew(Loan loan) {
+        if (loan.getRenewals() >= MAX_RENEWALS) {
+            throw new IllegalStateException("renewed too often");
+        }
+        loan.setRenewals(loan.getRenewals() + 1);
+        loans.save(loan);
+    }`),
+        edits: [["LoanRenewal", `        if (loan.getRenewals() >= MAX_RENEWALS) {
+            throw new IllegalStateException("renewed too often");
+        }
+`, ""]] },
+    { ...base, id: "address-change-notice", undecided: true, at: ["AddressChange", "change"], requirement: "The old address is told about the change.",
+        files: java("AddressChange", `    private final Mailer mailer;
+    private final Users users;
+
+    public void change(User user, String address) {
+        mailer.notifyChange(user.getEmail());
+        users.replaceEmail(user, address);
+    }`),
+        edits: [["AddressChange", "mailer.notifyChange(user.getEmail());", "mailer.notifyChange(address);"]] },
+    { ...base, id: "equal-bid-accepted", at: ["AuctionDesk", "accepts"], requirement: "A new bid has to be higher than the highest bid so far.",
+        files: java("AuctionDesk", `    public boolean accepts(Auction auction, int bid) {
+        return auction.isOpen() && bid > auction.getHighestBid();
+    }`),
+        edits: [["AuctionDesk", "bid > auction.getHighestBid()", "bid >= auction.getHighestBid()"]] },
+    { ...base, id: "newsletter-unconfirmed", at: ["NewsletterSignup", "signUp"], requirement: "Nobody gets the newsletter before confirming the address.",
+        files: { ...java("NewsletterSignup", `    private final Subscribers subscribers;
+
+    public void signUp(Subscriber subscriber) {
+        subscriber.setConfirmed(false);
+        subscribers.save(subscriber);
+    }`), ...java("Subscriber", `    private boolean confirmed;
+
+    public boolean isConfirmed() {
+        return confirmed;
+    }
+
+    public void setConfirmed(boolean confirmed) {
+        this.confirmed = confirmed;
+    }`), ...java("NewsletterRun", `    private final Mailer mailer;
+
+    public void send(Subscriber subscriber) {
+        if (subscriber.isConfirmed()) {
+            mailer.deliver(subscriber);
+        }
+    }`) },
+        edits: [["NewsletterSignup", "setConfirmed(false)", "setConfirmed(true)"]] },
+    { ...base, id: "sessions-closed-on-login", undecided: true, at: ["LoginService", "login"], requirement: "A user can be logged in on several devices.",
+        files: java("LoginService", `    private final Sessions sessions;
+    private final Audit audit;
+
+    public void login(User user) {
+        sessions.open(user);
+        audit.recordLogin(user);
+    }`),
+        edits: [["LoginService", "        sessions.open(user);", "        sessions.closeAll(user);\n        sessions.open(user);"]] },
+    { ...base, id: "tax-free-without-id", at: ["InvoiceTax", "tax"], requirement: "Only a business with a tax id is invoiced without tax.",
+        files: java("InvoiceTax", `    private static final int TAX_PERCENT = 20;
+
+    public int tax(Customer customer, int net) {
+        if (customer.isBusiness() && customer.hasTaxId()) {
+            return 0;
+        }
+        return net * TAX_PERCENT / 100;
+    }`),
+        edits: [["InvoiceTax", "customer.isBusiness() && customer.hasTaxId()", "customer.isBusiness()"]] }
+];
+
+const bean = (name, fields) => java(name, Object.entries(fields).map(([field, type]) => { const Name = field[0].toUpperCase() + field.slice(1); return `    private ${type} ${field};
+
+    public ${type} ${type === "boolean" ? "is" : "get"}${Name}() {
+        return ${field};
+    }
+
+    public void set${Name}(${type} ${field}) {
+        this.${field} = ${field};
+    }`; }).join("\n\n"));
+const spring = (name, imports, body, on = "") => ({ [name + ".java"]: `package demo;\n\n${imports.map(item => `import ${item};\n`).join("")}\n${on}public class ${name} {\n${body}\n}\n` });
+
+/** The question is why the logic is as it is: writing records, what a field is used for, access, calls at the same time, limits. New code has no earlier version, and without edits nothing changed at all. */
+export const SEEN_LOGIC_CASES = [
+    { ...base, id: "supplier-import-written", undecided: true, at: ["SupplierImport", "run"], requirement: "A broken line does not stop the import.",
+        files: { ...bean("Product", { price: "int", supplierPrice: "int", active: "boolean" }), ...java("Shelf", `    public boolean visible(Product product) {
+        return product.isActive() && product.getPrice() > 0;
+    }`), ...java("NightJob", `    private final SupplierImport supplierImport;
+    private final Inbox inbox;
+
+    public void night() {
+        supplierImport.run(inbox.newest());
+    }`), "SupplierImport.java": "package demo;\n\npublic class SupplierImport {\n}\n" },
+        edits: [["SupplierImport", "public class SupplierImport {\n", `import java.util.ArrayList;
+import java.util.List;
+
+public class SupplierImport {
+    private static final int BATCH = 200;
+    private final ProductRepository products;
+    private final RejectedLines rejectedLines;
+    private final Mailer mailer;
+
+    public void run(List<Line> lines) {
+        List<Product> batch = new ArrayList<>();
+        int rejected = 0;
+        for (Line line : lines) {
+            if (line.getArticle() == null || line.getPrice() <= 0) {
+                rejectedLines.save(line);
+                rejected = rejected + 1;
+                continue;
+            }
+            batch.add(convert(line));
+            if (batch.size() == BATCH) {
+                products.saveAll(batch);
+                batch.clear();
+            }
+        }
+        products.saveAll(batch);
+        if (rejected > lines.size() / 10) {
+            mailer.warnPurchasing(rejected);
+        }
+    }
+
+    private Product convert(Line line) {
+        Product product = products.findByArticle(line.getArticle());
+        if (product == null) {
+            product = new Product();
+            product.setActive(false);
+        }
+        product.setSupplierPrice(line.getPrice());
+        return product;
+    }
+`]] },
+    { ...base, id: "note-really-deleted", at: ["NoteService", "delete"], requirement: "A deleted note can be restored.",
+        files: { ...bean("Note", { deleted: "boolean", text: "String" }), ...java("NoteService", `    private final NoteRepository notes;
+
+    public void delete(Note note) {
+        note.setDeleted(true);
+        notes.save(note);
+    }`), ...java("NoteRestore", `    private final NoteRepository notes;
+
+    public void restore(Note note) {
+        if (note.isDeleted()) {
+            note.setDeleted(false);
+            notes.save(note);
+        }
+    }`) },
+        edits: [["NoteService", "        note.setDeleted(true);\n        notes.save(note);", "        notes.delete(note);"]] },
+    { ...base, id: "salary-open-to-all", undecided: true, at: ["PayrollImport", "apply"], requirement: "Only HR changes a salary.",
+        files: { ...bean("Employee", { salary: "int" }), ...java("PayrollImport", `    private final EmployeeRepository employees;
+
+    public void apply(Employee employee, int salary) {
+        employee.setSalary(salary);
+        employees.save(employee);
+    }`), ...spring("SalaryDesk", ["org.springframework.security.access.prepost.PreAuthorize"], `    private final EmployeeRepository employees;
+
+    @PreAuthorize("hasRole('HR')")
+    public void raise(Employee employee, int salary) {
+        employee.setSalary(salary);
+        employees.save(employee);
+    }`) }, edits: [] },
+    { ...base, id: "seats-counted-twice", undecided: true, at: ["SeatDesk", "take"], requirement: "No seat is sold twice.",
+        files: { ...bean("Flight", { freeSeats: "int" }), ...java("SeatDesk", `    private final FlightRepository flights;
+
+    public void take(Flight flight, int seats) {
+        flight.setFreeSeats(flight.getFreeSeats() - seats);
+        flights.save(flight);
+    }`) }, edits: [] }
+];
+
+export const LOGIC_CASES = [
+    { ...base, id: "parcel-tracking-stored", undecided: true, at: ["TrackingWriter", "receive"], requirement: "The newest position of a parcel is shown.",
+        files: { ...bean("Parcel", { status: "String", lastScan: "long", customerInformed: "boolean" }), ...java("ParcelPage", `    public String status(Parcel parcel) {
+        return parcel.getStatus();
+    }`), "TrackingWriter.java": "package demo;\n\npublic class TrackingWriter {\n}\n" },
+        edits: [["TrackingWriter", "public class TrackingWriter {\n", `public class TrackingWriter {
+    private final ParcelRepository parcels;
+    private final ScanRepository scans;
+    private final UnknownScans unknownScans;
+    private final CustomerMail customerMail;
+
+    public void receive(Scan scan) {
+        if (scans.existsByScanId(scan.getScanId())) {
+            return;
+        }
+        scans.save(scan);
+        Parcel parcel = parcels.findByCode(scan.getCode());
+        if (parcel == null) {
+            unknownScans.save(scan);
+            return;
+        }
+        if (scan.getTime() < parcel.getLastScan()) {
+            return;
+        }
+        parcel.setLastScan(scan.getTime());
+        parcel.setStatus(scan.getStatus());
+        parcels.save(parcel);
+        if (scan.isDelivered() && !parcel.isCustomerInformed()) {
+            customerMail.delivered(parcel);
+            parcel.setCustomerInformed(true);
+            parcels.save(parcel);
+        }
+    }
+`]] },
+    { ...base, id: "meter-readings-billed", undecided: true, at: ["ReadingStore", "store"], requirement: "Implausible readings are looked at by a person.",
+        files: { ...bean("Meter", { lastReading: "int", blocked: "boolean" }), ...java("EnergyBill", `    public int units(Meter meter, int previous) {
+        return meter.getLastReading() - previous;
+    }`), "ReadingStore.java": "package demo;\n\npublic class ReadingStore {\n}\n" },
+        edits: [["ReadingStore", "public class ReadingStore {\n", `public class ReadingStore {
+    private static final int MAX_JUMP = 5000;
+    private final MeterRepository meters;
+    private final ReviewQueue reviewQueue;
+    private final ReadingHistory history;
+
+    public void store(Meter meter, int reading, String source) {
+        history.append(meter, reading, source);
+        if (meter.isBlocked()) {
+            return;
+        }
+        int jump = reading - meter.getLastReading();
+        if (jump < 0 || jump > MAX_JUMP) {
+            meter.setBlocked(true);
+            meters.save(meter);
+            reviewQueue.add(meter, reading);
+            return;
+        }
+        meter.setLastReading(reading);
+        meters.save(meter);
+    }
+
+    public void release(Meter meter, int reading) {
+        meter.setBlocked(false);
+        meter.setLastReading(reading);
+        meters.save(meter);
+    }
+`]] },
+    { ...base, id: "session-kept-after-logout", undecided: true, at: ["SessionStore", "end"], requirement: "Sessions are removed at logout.",
+        files: { ...bean("Session", { active: "boolean" }), ...java("SessionStore", `    private final SessionRepository sessions;
+
+    public void end(Session session) {
+        sessions.delete(session);
+    }`), ...java("UsageStatistics", `    private final Counter counter;
+
+    public void count(Session session) {
+        if (session.isActive()) {
+            counter.increment();
+        }
+    }`) },
+        edits: [["SessionStore", "        sessions.delete(session);", "        session.setActive(false);\n        sessions.save(session);"]] },
+    { ...base, id: "scholarship-lowers-rent", undecided: true, at: ["DormRent", "reduced"], requirement: "Only income decides about a reduced rent.",
+        files: { ...bean("Student", { income: "int", scholarship: "int" }), ...java("DormRent", `    public boolean reduced(Student student) {
+        return student.getIncome() < 800;
+    }`), ...java("ScholarshipOffice", `    public void award(Student student, int amount) {
+        student.setScholarship(amount);
+    }`) },
+        edits: [["DormRent", "student.getIncome() < 800", "student.getIncome() + student.getScholarship() < 800"]] },
+    { ...base, id: "discount-by-anyone", undecided: true, at: ["VoucherDesk", "redeem"], requirement: "Only managers give more than ten percent.",
+        files: { ...bean("Bill", { discount: "int" }), ...java("VoucherDesk", `    private final BillRepository bills;
+
+    public void redeem(Bill bill, int percent) {
+        bill.setDiscount(percent);
+        bills.save(bill);
+    }`), ...java("ManagerDesk", `    private final BillRepository bills;
+
+    public void grant(User user, Bill bill, int percent) {
+        if (!user.isManager()) {
+            throw new SecurityException("managers only");
+        }
+        bill.setDiscount(percent);
+        bills.save(bill);
+    }`) }, edits: [] },
+    { ...base, id: "cart-shared-by-all", undecided: true, at: ["CartService", "add"], requirement: "Customers only see their own cart.",
+        files: spring("CartService", ["org.springframework.stereotype.Service", "java.util.HashMap", "java.util.Map"], `    private final Map<String, Integer> items = new HashMap<>();
+
+    public void add(String article, int amount) {
+        items.put(article, amount);
+    }`, "@Service\n"), edits: [] },
+    { ...base, id: "export-limit-raised", undecided: true, at: ["ReportExport", "export"], requirement: "Exports do not slow the shop down.",
+        files: spring("ReportExport", ["io.github.resilience4j.ratelimiter.annotation.RateLimiter"], `    private final ReportWriter writer;
+
+    @RateLimiter(name = "exports")
+    public void export(Report report) {
+        writer.write(report);
+    }`), edits: [["ReportExport", `    @RateLimiter(name = "exports")\n`, ""]] }
+];

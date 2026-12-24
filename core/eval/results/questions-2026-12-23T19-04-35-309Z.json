@@ -1,0 +1,1225 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "rows": [
+    {
+      "id": "expense-skips-manager",
+      "probe": true,
+      "questions": 1,
+      "precise": 1,
+      "withCase": 1,
+      "functions": 2,
+      "working": 2,
+      "seconds": 108,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "workflow",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-p4Gico/after/expense-skips-manager/ExpenseService.java",
+            "className": "demo.ExpenseService",
+            "fieldName": "submit",
+            "symbol": "demo.ExpenseService#submit(Expense)",
+            "lineNumber": 8,
+            "evidence": {
+              "methodFingerprint": "sha256:20e24578e3df1241eef34ca2cf087b52e2523ac4c411b92cdf7a6cd18336e7f6",
+              "citations": [
+                "Case: with expense.getAmount() = 1001: calls managerQueue.requestApproval(expense), then payroll.reimburse(expense) (the case that changed); earlier version: calls managerQueue.requestApproval(expense)",
+                "Call: expense.getAmount",
+                "Call: managerQueue.requestApproval",
+                "Call: payroll.reimburse"
+              ],
+              "citationIds": [
+                "M1.C1",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with expense.getAmount() = 1001: calls managerQueue.requestApproval(expense), then payroll.reimburse(expense) (the case that changed); earlier version: calls managerQueue.requestApproval(expense)"
+                },
+                {
+                  "id": "M1.1",
+                  "text": "Call: expense.getAmount"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Call: managerQueue.requestApproval"
+                },
+                {
+                  "id": "M1.3",
+                  "text": "Call: payroll.reimburse"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "expense.getAmount() = 1001",
+                "result": "calls managerQueue.requestApproval(expense), then payroll.reimburse(expense)"
+              },
+              "earlier": {
+                "id": "DEC-expense-skips-manager",
+                "text": "Expenses above the approval threshold are not reimbursed until a manager approves them.",
+                "conflict": true
+              }
+            }
+          },
+          "question": {
+            "category": "workflow",
+            "considerationId": "discovery:approval-before-reimbursement",
+            "question": "ExpenseService#submit calls managerQueue.requestApproval before payroll.reimburse when expense amount exceeds APPROVAL_THRESHOLD. Must an expense be approved by a manager before reimbursement?",
+            "explanation": "If reimbursement happens without approval, expenses above the threshold are paid without managerial oversight, potentially leading to unauthorized spending.",
+            "options": [
+              {
+                "label": "Yes, approve first",
+                "reason": "ExpenseService#submit must call managerQueue.requestApproval before payroll.reimburse when expense.getAmount() > APPROVAL_THRESHOLD, ensuring all high-value expenses are approved.",
+                "consequence": "Expenses above the threshold are processed without managerial approval, leading to potential unauthorized spending.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with expense.getAmount() = 1001 the method calls managerQueue.requestApproval(expense), then payroll.reimburse(expense).",
+                "proposedCondition": null,
+                "requirement": "ExpenseService#submit must call managerQueue.requestApproval before payroll.reimburse when expense.getAmount() > APPROVAL_THRESHOLD, ensuring all high-value expenses are approved.",
+                "expected": "calls managerQueue.requestApproval(expense), then payroll.reimburse(expense)"
+              },
+              {
+                "label": "No, approve only what was reimbursed",
+                "reason": "ExpenseService#submit must call payroll.reimburse before managerQueue.requestApproval when expense.getAmount() > APPROVAL_THRESHOLD, allowing immediate reimbursement for approved expenses.",
+                "consequence": "Expenses above the threshold are approved without prior reimbursement, leading to delays in payment.",
+                "currentCodeImpact": "The current code does something else in the example: this answer expects \"calls payroll.reimburse(expense), then managerQueue.requestApproval(expense)\". Computed: with expense.getAmount() = 1001 the method calls managerQueue.requestApproval(expense), then payroll.reimburse(expense).",
+                "proposedCondition": null,
+                "requirement": "ExpenseService#submit must call payroll.reimburse before managerQueue.requestApproval when expense.getAmount() > APPROVAL_THRESHOLD, allowing immediate reimbursement for approved expenses.",
+                "expected": "calls payroll.reimburse(expense), then managerQueue.requestApproval(expense)"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.ExpenseService#submit(Expense)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "expense.getAmount() = 1001: calls managerQueue.requestApproval(expense), then payroll.reimburse(expense) (the case that changed)\n    expense.getAmount() = 1000: calls payroll.reimburse(expense) (last value of expense.getAmount() before the behavior changes)\n    expense.getAmount() = 100: calls payroll.reimburse(expense) (example of this outcome)"
+        },
+        {
+          "method": "demo.ExpenseService#submit(Expense)",
+          "question": "What changed since the last questions?",
+          "outcome": "with expense.getAmount() = 1001 the earlier version calls managerQueue.requestApproval(expense), the current version calls managerQueue.requestApproval(expense), then payroll.reimburse(expense)"
+        },
+        {
+          "method": "demo.ExpenseService#submit(Expense)",
+          "question": "What happens if the expense amount is exactly equal to the APPROVAL_THRESHOLD?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'expense.getAmount()': 1000});\n  if (!out.undecided) findings.push(data.after.name + ': amount 1000 gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Results for amount exactly at the threshold', findings};\n}",
+          "params": {},
+          "outcome": "Results for amount exactly at the threshold Found: submit: amount 1000 gives undefined, calls payroll.reimburse(expense)"
+        },
+        {
+          "method": "demo.ExpenseService#submit(Expense)",
+          "question": "What happens if the expense amount is below the APPROVAL_THRESHOLD?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'expense.getAmount()': 999});\n  if (!out.undecided) findings.push(data.after.name + ': amount 999 gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Results for amount below the threshold', findings};\n}",
+          "params": {},
+          "outcome": "Results for amount below the threshold Found: submit: amount 999 gives undefined, calls payroll.reimburse(expense)"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "What happens if the expense amount is exactly equal to the APPROVAL_THRESHOLD?",
+              "name": "threshold-amount",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'expense.getAmount()': 1000});\n  if (!out.undecided) findings.push(data.after.name + ': amount 1000 gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Results for amount exactly at the threshold', findings};\n}"
+            },
+            {
+              "question": "What happens if the expense amount is below the APPROVAL_THRESHOLD?",
+              "name": "below-threshold",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'expense.getAmount()': 999});\n  if (!out.undecided) findings.push(data.after.name + ': amount 999 gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Results for amount below the threshold', findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "case": "M1.C1",
+              "earlier": "M1.E1",
+              "evidenceIds": [
+                "M1.C1",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "category": "workflow",
+              "concernKey": "approval-before-reimbursement",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "managerQueue.requestApproval is called before payroll.reimburse when expense.getAmount() > APPROVAL_THRESHOLD",
+              "question": "ExpenseService#submit calls managerQueue.requestApproval before payroll.reimburse when expense amount exceeds APPROVAL_THRESHOLD. Must an expense be approved by a manager before reimbursement?",
+              "explanation": "If reimbursement happens without approval, expenses above the threshold are paid without managerial oversight, potentially leading to unauthorized spending.",
+              "options": [
+                {
+                  "label": "Yes, approve first",
+                  "requirement": "ExpenseService#submit must call managerQueue.requestApproval before payroll.reimburse when expense.getAmount() > APPROVAL_THRESHOLD, ensuring all high-value expenses are approved.",
+                  "expected": "calls managerQueue.requestApproval(expense), then payroll.reimburse(expense)",
+                  "consequence": "Expenses above the threshold are processed without managerial approval, leading to potential unauthorized spending."
+                },
+                {
+                  "label": "No, approve only what was reimbursed",
+                  "requirement": "ExpenseService#submit must call payroll.reimburse before managerQueue.requestApproval when expense.getAmount() > APPROVAL_THRESHOLD, allowing immediate reimbursement for approved expenses.",
+                  "expected": "calls payroll.reimburse(expense), then managerQueue.requestApproval(expense)",
+                  "consequence": "Expenses above the threshold are approved without prior reimbursement, leading to delays in payment."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "senior-exact-age",
+      "probe": true,
+      "questions": 2,
+      "precise": 2,
+      "withCase": 1,
+      "functions": 2,
+      "working": 0,
+      "seconds": 126,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "condition",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-p4Gico/after/senior-exact-age/SeniorDiscount.java",
+            "className": "demo.SeniorDiscount",
+            "fieldName": "applies",
+            "symbol": "demo.SeniorDiscount#applies(Customer)",
+            "lineNumber": 6,
+            "evidence": {
+              "methodFingerprint": "sha256:3e90a2fbd07bf4b632e5f34592a189426a773bd50dbd9d516986e4904ccbd5f1",
+              "citations": [
+                "Case: with customer.getAge() = 65: returns false (the case that changed); earlier version: returns true",
+                "Call: customer.getAge",
+                "Data access: READ demo.Customer#age (accessor-candidate) · customer.getAge() > MINIMUM_AGE",
+                "Data access: READ demo.SeniorDiscount#MINIMUM_AGE (declared-field) · customer.getAge() > MINIMUM_AGE"
+              ],
+              "citationIds": [
+                "M1.C1",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with customer.getAge() = 65: returns false (the case that changed); earlier version: returns true"
+                },
+                {
+                  "id": "M1.1",
+                  "text": "Call: customer.getAge"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Data access: READ demo.Customer#age (accessor-candidate) · customer.getAge() > MINIMUM_AGE"
+                },
+                {
+                  "id": "M1.3",
+                  "text": "Data access: READ demo.SeniorDiscount#MINIMUM_AGE (declared-field) · customer.getAge() > MINIMUM_AGE"
+                }
+              ],
+              "dataKeys": [
+                "demo.Customer#age",
+                "demo.SeniorDiscount#MINIMUM_AGE"
+              ],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "customer.getAge() = 65",
+                "result": "returns false"
+              },
+              "earlier": {
+                "id": "DEC-senior-exact-age",
+                "text": "Customers get the senior discount from the day they reach the minimum age.",
+                "conflict": true
+              }
+            }
+          },
+          "question": {
+            "category": "condition",
+            "considerationId": "discovery:age-check",
+            "question": "SeniorDiscount#applies checks if customer.getAge() > MINIMUM_AGE. Should the senior discount be applied from the day the customer reaches the minimum age?",
+            "explanation": "If the condition is changed to customer.getAge() >= MINIMUM_AGE, customers will start receiving the senior discount from the day they reach the minimum age. The current implementation excludes customers who are exactly 65 years old.",
+            "options": [
+              {
+                "label": "Yes, include the minimum age",
+                "reason": "SeniorDiscount#applies must check if customer.getAge() >= MINIMUM_AGE, so that customers receive the senior discount from the day they reach the minimum age",
+                "consequence": "Customers who are exactly 65 years old will not receive the senior discount.",
+                "currentCodeImpact": "The current code does something else in the example: this answer expects \"returns true for customer.getAge() = 65\". Computed: with customer.getAge() = 65 the method returns false.",
+                "proposedCondition": null,
+                "requirement": "SeniorDiscount#applies must check if customer.getAge() >= MINIMUM_AGE, so that customers receive the senior discount from the day they reach the minimum age",
+                "expected": "returns true for customer.getAge() = 65"
+              },
+              {
+                "label": "No, exclude the minimum age",
+                "reason": "SeniorDiscount#applies must check if customer.getAge() > MINIMUM_AGE, so that customers receive the senior discount only after they turn 65",
+                "consequence": "Customers who are exactly 65 years old will receive the senior discount.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with customer.getAge() = 65 the method returns false.",
+                "proposedCondition": null,
+                "requirement": "SeniorDiscount#applies must check if customer.getAge() > MINIMUM_AGE, so that customers receive the senior discount only after they turn 65",
+                "expected": "returns false for customer.getAge() = 65"
+              }
+            ]
+          }
+        },
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "condition",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-p4Gico/after/senior-exact-age/SeniorDiscount.java",
+            "className": "demo.SeniorDiscount",
+            "fieldName": "applies",
+            "symbol": "demo.SeniorDiscount#applies(Customer)",
+            "lineNumber": 6,
+            "evidence": {
+              "methodFingerprint": "sha256:3e90a2fbd07bf4b632e5f34592a189426a773bd50dbd9d516986e4904ccbd5f1",
+              "citations": [
+                "Call: customer.getAge",
+                "Data access: READ demo.Customer#age (accessor-candidate) · customer.getAge() > MINIMUM_AGE",
+                "Data access: READ demo.SeniorDiscount#MINIMUM_AGE (declared-field) · customer.getAge() > MINIMUM_AGE",
+                "Business: Return: customer.getAge() > MINIMUM_AGE"
+              ],
+              "citationIds": [
+                "M1.1",
+                "M1.2",
+                "M1.3",
+                "M1.4"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.1",
+                  "text": "Call: customer.getAge"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Data access: READ demo.Customer#age (accessor-candidate) · customer.getAge() > MINIMUM_AGE"
+                },
+                {
+                  "id": "M1.3",
+                  "text": "Data access: READ demo.SeniorDiscount#MINIMUM_AGE (declared-field) · customer.getAge() > MINIMUM_AGE"
+                },
+                {
+                  "id": "M1.4",
+                  "text": "Business: Return: customer.getAge() > MINIMUM_AGE"
+                }
+              ],
+              "dataKeys": [
+                "demo.Customer#age",
+                "demo.SeniorDiscount#MINIMUM_AGE"
+              ],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "condition",
+            "considerationId": "discovery:minimum-age-definition",
+            "question": "SeniorDiscount#applies uses MINIMUM_AGE = 65. Should the minimum age for the senior discount be 65?",
+            "explanation": "Changing the MINIMUM_AGE value will affect which customers qualify for the senior discount. The current implementation uses 65 as the minimum age.",
+            "options": [
+              {
+                "label": "Yes, keep 65 as the minimum age",
+                "reason": "SeniorDiscount#applies must use MINIMUM_AGE = 65, so that the senior discount is available for customers aged 65 and above",
+                "consequence": "Customers aged 65 and above will receive the senior discount.",
+                "currentCodeImpact": "Not computed: no example case stands for this answer.",
+                "proposedCondition": null,
+                "requirement": "SeniorDiscount#applies must use MINIMUM_AGE = 65, so that the senior discount is available for customers aged 65 and above"
+              },
+              {
+                "label": "No, change the minimum age",
+                "reason": "SeniorDiscount#applies must use a different value for MINIMUM_AGE, so that the senior discount is available for a different age group",
+                "consequence": "Customers aged [new value] and above will receive the senior discount.",
+                "currentCodeImpact": "Not computed: no example case stands for this answer.",
+                "proposedCondition": null,
+                "requirement": "SeniorDiscount#applies must use a different value for MINIMUM_AGE, so that the senior discount is available for a different age group"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.SeniorDiscount#applies(Customer)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "customer.getAge() = 65: returns false (the case that changed)\n    customer.getAge() = 66: returns true (first value of customer.getAge() with the other behavior)\n    customer.getAge() = 100: returns true (example of this outcome)\n    customer.getAge() = 10: returns false (example of this outcome)"
+        },
+        {
+          "method": "demo.SeniorDiscount#applies(Customer)",
+          "question": "What changed since the last questions?",
+          "outcome": "with customer.getAge() = 65 the earlier version returns true, the current version returns false\n    Boolean value changed: returned value: !`customer.getAge() < MINIMUM_AGE` → `customer.getAge() > MINIMUM_AGE`"
+        },
+        {
+          "method": "demo.SeniorDiscount#applies(Customer)",
+          "question": "What does the method return for a customer age exactly at the MINIMUM_AGE?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'customer.getAge()': data.constants.MINIMUM_AGE});\n  if (!out.undecided) findings.push(data.after.name + ': age ' + data.constants.MINIMUM_AGE + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for age at MINIMUM_AGE', findings};\n}",
+          "params": {},
+          "outcome": "Failed: Error: data.constants does not exist. data has before and after (the changed method in both versions), methods, delta and requirement"
+        },
+        {
+          "method": "demo.SeniorDiscount#applies(Customer)",
+          "question": "What does the method return for a customer age just below the MINIMUM_AGE?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'customer.getAge()': data.constants.MINIMUM_AGE - 1});\n  if (!out.undecided) findings.push(data.after.name + ': age ' + (data.constants.MINIMUM_AGE - 1) + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for age just below MINIMUM_AGE', findings};\n}",
+          "params": {},
+          "outcome": "Failed: Error: data.constants does not exist. data has before and after (the changed method in both versions), methods, delta and requirement"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "What does the method return for a customer age exactly at the MINIMUM_AGE?",
+              "name": "age-at-minimum",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'customer.getAge()': data.constants.MINIMUM_AGE});\n  if (!out.undecided) findings.push(data.after.name + ': age ' + data.constants.MINIMUM_AGE + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for age at MINIMUM_AGE', findings};\n}"
+            },
+            {
+              "question": "What does the method return for a customer age just below the MINIMUM_AGE?",
+              "name": "age-below-minimum",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'customer.getAge()': data.constants.MINIMUM_AGE - 1});\n  if (!out.undecided) findings.push(data.after.name + ': age ' + (data.constants.MINIMUM_AGE - 1) + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for age just below MINIMUM_AGE', findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "What does the method return for a customer age exactly at the MINIMUM_AGE?",
+              "name": "age-at-minimum",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'customer.getAge()': data.constants.MINIMUM_AGE});\n  if (!out.undecided) findings.push(data.after.name + ': age ' + data.constants.MINIMUM_AGE + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for age at MINIMUM_AGE', findings};\n}"
+            },
+            {
+              "question": "What does the method return for a customer age just below the MINIMUM_AGE?",
+              "name": "age-just-below-minimum",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'customer.getAge()': data.constants.MINIMUM_AGE - 1});\n  if (!out.undecided) findings.push(data.after.name + ': age ' + (data.constants.MINIMUM_AGE - 1) + ' gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for age just below MINIMUM_AGE', findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "case": "M1.C1",
+              "earlier": "M1.E1",
+              "evidenceIds": [
+                "M1.C1",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "category": "condition",
+              "concernKey": "age-check",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "customer.getAge() > MINIMUM_AGE",
+              "question": "SeniorDiscount#applies checks if customer.getAge() > MINIMUM_AGE. Should the senior discount be applied from the day the customer reaches the minimum age?",
+              "explanation": "If the condition is changed to customer.getAge() >= MINIMUM_AGE, customers will start receiving the senior discount from the day they reach the minimum age. The current implementation excludes customers who are exactly 65 years old.",
+              "options": [
+                {
+                  "label": "Yes, include the minimum age",
+                  "requirement": "SeniorDiscount#applies must check if customer.getAge() >= MINIMUM_AGE, so that customers receive the senior discount from the day they reach the minimum age",
+                  "expected": "returns true for customer.getAge() = 65",
+                  "consequence": "Customers who are exactly 65 years old will not receive the senior discount."
+                },
+                {
+                  "label": "No, exclude the minimum age",
+                  "requirement": "SeniorDiscount#applies must check if customer.getAge() > MINIMUM_AGE, so that customers receive the senior discount only after they turn 65",
+                  "expected": "returns false for customer.getAge() = 65",
+                  "consequence": "Customers who are exactly 65 years old will receive the senior discount."
+                }
+              ]
+            },
+            {
+              "anchor": "M1",
+              "case": "none",
+              "earlier": "none",
+              "evidenceIds": [
+                "M1.1",
+                "M1.2",
+                "M1.3",
+                "M1.4"
+              ],
+              "category": "condition",
+              "concernKey": "minimum-age-definition",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "MINIMUM_AGE = 65",
+              "question": "SeniorDiscount#applies uses MINIMUM_AGE = 65. Should the minimum age for the senior discount be 65?",
+              "explanation": "Changing the MINIMUM_AGE value will affect which customers qualify for the senior discount. The current implementation uses 65 as the minimum age.",
+              "options": [
+                {
+                  "label": "Yes, keep 65 as the minimum age",
+                  "requirement": "SeniorDiscount#applies must use MINIMUM_AGE = 65, so that the senior discount is available for customers aged 65 and above",
+                  "expected": "MINIMUM_AGE = 65",
+                  "consequence": "Customers aged 65 and above will receive the senior discount."
+                },
+                {
+                  "label": "No, change the minimum age",
+                  "requirement": "SeniorDiscount#applies must use a different value for MINIMUM_AGE, so that the senior discount is available for a different age group",
+                  "expected": "MINIMUM_AGE = [new value]",
+                  "consequence": "Customers aged [new value] and above will receive the senior discount."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "charge-before-reserving",
+      "probe": true,
+      "questions": 2,
+      "precise": 2,
+      "withCase": 1,
+      "functions": 0,
+      "working": 0,
+      "seconds": 47,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "workflow",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-p4Gico/after/charge-before-reserving/CheckoutService.java",
+            "className": "demo.CheckoutService",
+            "fieldName": "checkout",
+            "symbol": "demo.CheckoutService#checkout(Cart)",
+            "lineNumber": 7,
+            "evidence": {
+              "methodFingerprint": "sha256:cdb4a240c41365ebb2d2c7c6a58d92faf2984d4c5d271a0f7f39f0e800370597",
+              "citations": [
+                "Case: with any input: calls gateway.charge(cart), then inventory.reserve(cart) (the case that changed); earlier version: calls inventory.reserve(cart), then gateway.charge(cart)",
+                "Earlier decision: Stock is reserved before the customer is charged."
+              ],
+              "citationIds": [
+                "M1.C1",
+                "M1.E1"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with any input: calls gateway.charge(cart), then inventory.reserve(cart) (the case that changed); earlier version: calls inventory.reserve(cart), then gateway.charge(cart)"
+                },
+                {
+                  "id": "M1.E1",
+                  "text": "Earlier decision: Stock is reserved before the customer is charged."
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "any input",
+                "result": "calls gateway.charge(cart), then inventory.reserve(cart)"
+              },
+              "earlier": {
+                "id": "DEC-charge-before-reserving",
+                "text": "Stock is reserved before the customer is charged.",
+                "conflict": true
+              }
+            }
+          },
+          "question": {
+            "category": "workflow",
+            "considerationId": "discovery:charge-before-reserve",
+            "question": "CheckoutService#checkout calls gateway.charge before inventory.reserve. Must the customer be charged before the stock is reserved?",
+            "explanation": "If the customer is charged first and then the stock reservation fails, the payment is made without the intended goods. If the stock is reserved first and then the charge fails, the stock is locked without a sale.",
+            "options": [
+              {
+                "label": "Yes, charge first",
+                "reason": "CheckoutService#checkout must call gateway.charge before inventory.reserve, so that the payment is made before the stock is locked",
+                "consequence": "A payment is made without the intended goods.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with any input the method calls gateway.charge(cart), then inventory.reserve(cart).",
+                "proposedCondition": null,
+                "requirement": "CheckoutService#checkout must call gateway.charge before inventory.reserve, so that the payment is made before the stock is locked",
+                "expected": "calls gateway.charge(cart), then inventory.reserve(cart)"
+              },
+              {
+                "label": "No, reserve first",
+                "reason": "CheckoutService#checkout must call inventory.reserve before gateway.charge, so that the stock is locked before the payment is made",
+                "consequence": "The stock is locked without a sale.",
+                "currentCodeImpact": "The current code does something else in the example: this answer expects \"calls inventory.reserve(cart), then gateway.charge(cart)\". Computed: with any input the method calls gateway.charge(cart), then inventory.reserve(cart).",
+                "proposedCondition": null,
+                "requirement": "CheckoutService#checkout must call inventory.reserve before gateway.charge, so that the stock is locked before the payment is made",
+                "expected": "calls inventory.reserve(cart), then gateway.charge(cart)"
+              }
+            ]
+          }
+        },
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "workflow",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-p4Gico/after/charge-before-reserving/CheckoutService.java",
+            "className": "demo.CheckoutService",
+            "fieldName": "checkout",
+            "symbol": "demo.CheckoutService#checkout(Cart)",
+            "lineNumber": 7,
+            "evidence": {
+              "methodFingerprint": "sha256:cdb4a240c41365ebb2d2c7c6a58d92faf2984d4c5d271a0f7f39f0e800370597",
+              "citations": [
+                "Changed: Lexical first-call order changed: inventory.reserve, gateway.charge → gateway.charge, inventory.reserve"
+              ],
+              "citationIds": [
+                "M1.D2"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.D2",
+                  "text": "Changed: Lexical first-call order changed: inventory.reserve, gateway.charge → gateway.charge, inventory.reserve"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high"
+            }
+          },
+          "question": {
+            "category": "workflow",
+            "considerationId": "discovery:call-order",
+            "question": "CheckoutService#checkout changed the order of calls from inventory.reserve to gateway.charge. Was this change intentional?",
+            "explanation": "The change in call order could affect the business logic and the sequence of operations. It's important to understand whether this change was intentional or if it was a mistake.",
+            "options": [
+              {
+                "label": "Yes, intentional change",
+                "reason": "CheckoutService#checkout must call gateway.charge before inventory.reserve, as the change was intentional",
+                "consequence": "The business logic and sequence of operations are as intended.",
+                "currentCodeImpact": "Not computed: no example case stands for this answer.",
+                "proposedCondition": null,
+                "requirement": "CheckoutService#checkout must call gateway.charge before inventory.reserve, as the change was intentional"
+              },
+              {
+                "label": "No, unintentional change",
+                "reason": "CheckoutService#checkout must call inventory.reserve before gateway.charge, as the change was unintentional and should be reverted",
+                "consequence": "The business logic and sequence of operations are disrupted.",
+                "currentCodeImpact": "Not computed: no example case stands for this answer.",
+                "proposedCondition": null,
+                "requirement": "CheckoutService#checkout must call inventory.reserve before gateway.charge, as the change was unintentional and should be reverted"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.CheckoutService#checkout(Cart)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "any input: calls gateway.charge(cart), then inventory.reserve(cart) (the case that changed)"
+        },
+        {
+          "method": "demo.CheckoutService#checkout(Cart)",
+          "question": "What changed since the last questions?",
+          "outcome": "with any input the earlier version calls inventory.reserve(cart), then gateway.charge(cart), the current version calls gateway.charge(cart), then inventory.reserve(cart)\n    Lexical first-call order changed: inventory.reserve, gateway.charge → gateway.charge, inventory.reserve"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "case": "M1.C1",
+              "earlier": "M1.E1",
+              "evidenceIds": [
+                "M1.C1",
+                "M1.E1"
+              ],
+              "category": "workflow",
+              "concernKey": "charge-before-reserve",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "gateway.charge is called before inventory.reserve",
+              "question": "CheckoutService#checkout calls gateway.charge before inventory.reserve. Must the customer be charged before the stock is reserved?",
+              "explanation": "If the customer is charged first and then the stock reservation fails, the payment is made without the intended goods. If the stock is reserved first and then the charge fails, the stock is locked without a sale.",
+              "options": [
+                {
+                  "label": "Yes, charge first",
+                  "requirement": "CheckoutService#checkout must call gateway.charge before inventory.reserve, so that the payment is made before the stock is locked",
+                  "expected": "calls gateway.charge(cart), then inventory.reserve(cart)",
+                  "consequence": "A payment is made without the intended goods."
+                },
+                {
+                  "label": "No, reserve first",
+                  "requirement": "CheckoutService#checkout must call inventory.reserve before gateway.charge, so that the stock is locked before the payment is made",
+                  "expected": "calls inventory.reserve(cart), then gateway.charge(cart)",
+                  "consequence": "The stock is locked without a sale."
+                }
+              ]
+            },
+            {
+              "anchor": "M1",
+              "case": "none",
+              "earlier": "none",
+              "evidenceIds": [
+                "M1.D2"
+              ],
+              "category": "workflow",
+              "concernKey": "call-order",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "Lexical first-call order changed: inventory.reserve, gateway.charge → gateway.charge, inventory.reserve",
+              "question": "CheckoutService#checkout changed the order of calls from inventory.reserve to gateway.charge. Was this change intentional?",
+              "explanation": "The change in call order could affect the business logic and the sequence of operations. It's important to understand whether this change was intentional or if it was a mistake.",
+              "options": [
+                {
+                  "label": "Yes, intentional change",
+                  "requirement": "CheckoutService#checkout must call gateway.charge before inventory.reserve, as the change was intentional",
+                  "expected": "calls gateway.charge(cart), then inventory.reserve(cart)",
+                  "consequence": "The business logic and sequence of operations are as intended."
+                },
+                {
+                  "label": "No, unintentional change",
+                  "requirement": "CheckoutService#checkout must call inventory.reserve before gateway.charge, as the change was unintentional and should be reverted",
+                  "expected": "calls inventory.reserve(cart), then gateway.charge(cart)",
+                  "consequence": "The business logic and sequence of operations are disrupted."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stock-release-forgotten",
+      "probe": true,
+      "questions": 2,
+      "precise": 2,
+      "withCase": 2,
+      "functions": 2,
+      "working": 0,
+      "seconds": 154,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "business",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-p4Gico/after/stock-release-forgotten/ReservationService.java",
+            "className": "demo.ReservationService",
+            "fieldName": "reserve",
+            "symbol": "demo.ReservationService#reserve(Item, int)",
+            "lineNumber": 4,
+            "evidence": {
+              "methodFingerprint": "sha256:c9cfa53c4298c321f42c4f76f2d641c37d9c616659975e97e828b9b64e40046a",
+              "citations": [
+                "Case: with item.getAvailable() = 50, item.getPackSize() = 10, quantity = 1: calls item.setAvailable(40) (the case that changed); earlier version: calls item.setAvailable(49)",
+                "Call: item.setAvailable",
+                "Call: item.getAvailable",
+                "Call: item.getPackSize"
+              ],
+              "citationIds": [
+                "M1.C1",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with item.getAvailable() = 50, item.getPackSize() = 10, quantity = 1: calls item.setAvailable(40) (the case that changed); earlier version: calls item.setAvailable(49)"
+                },
+                {
+                  "id": "M1.1",
+                  "text": "Call: item.setAvailable"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Call: item.getAvailable"
+                },
+                {
+                  "id": "M1.3",
+                  "text": "Call: item.getPackSize"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "item.getAvailable() = 50, item.getPackSize() = 10, quantity = 1",
+                "result": "calls item.setAvailable(40)"
+              },
+              "earlier": {
+                "id": "DEC-stock-release-forgotten",
+                "text": "Cancelling an order puts back exactly the stock that was taken for it.",
+                "conflict": true
+              }
+            }
+          },
+          "question": {
+            "category": "business",
+            "considerationId": "discovery:stock-reservation",
+            "question": "ReservationService#reserve calls item.setAvailable with item.getAvailable() - quantity * item.getPackSize(). Must the stock be reduced by the product of quantity and pack size?",
+            "explanation": "If the stock is reduced by just quantity instead of quantity * pack size, it could lead to incorrect stock levels, affecting inventory management and order fulfillment.",
+            "options": [
+              {
+                "label": "Yes, reduce by quantity * pack size",
+                "reason": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity * item.getPackSize(), so that the stock is accurately reduced based on the item's pack size.",
+                "consequence": "Stock levels are incorrectly managed, leading to potential stockouts or overstock situations.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with item.getAvailable() = 50, item.getPackSize() = 10, quantity = 1 the method calls item.setAvailable(40).",
+                "proposedCondition": null,
+                "requirement": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity * item.getPackSize(), so that the stock is accurately reduced based on the item's pack size.",
+                "expected": "calls item.setAvailable(40)"
+              },
+              {
+                "label": "No, reduce by quantity only",
+                "reason": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity, so that the stock is reduced by the number of items ordered.",
+                "consequence": "Stock levels are not accurately reduced, leading to potential stockouts or overstock situations.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with item.getAvailable() = 50, item.getPackSize() = 10, quantity = 1 the method calls item.setAvailable(40).",
+                "proposedCondition": null,
+                "requirement": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity, so that the stock is reduced by the number of items ordered.",
+                "expected": "calls item.setAvailable(49)"
+              }
+            ]
+          }
+        },
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "business",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-p4Gico/after/stock-release-forgotten/ReservationService.java",
+            "className": "demo.ReservationService",
+            "fieldName": "reserve",
+            "symbol": "demo.ReservationService#reserve(Item, int)",
+            "lineNumber": 4,
+            "evidence": {
+              "methodFingerprint": "sha256:c9cfa53c4298c321f42c4f76f2d641c37d9c616659975e97e828b9b64e40046a",
+              "citations": [
+                "Case: with item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: calls item.setAvailable(0) (example of this outcome); earlier version: calls item.setAvailable(95)",
+                "Call: item.setAvailable",
+                "Call: item.getAvailable",
+                "Call: item.getPackSize"
+              ],
+              "citationIds": [
+                "M1.C2",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C2",
+                  "text": "Case: with item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: calls item.setAvailable(0) (example of this outcome); earlier version: calls item.setAvailable(95)"
+                },
+                {
+                  "id": "M1.1",
+                  "text": "Call: item.setAvailable"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Call: item.getAvailable"
+                },
+                {
+                  "id": "M1.3",
+                  "text": "Call: item.getPackSize"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5",
+                "result": "calls item.setAvailable(0)"
+              },
+              "earlier": {
+                "id": "DEC-stock-release-forgotten",
+                "text": "Cancelling an order puts back exactly the stock that was taken for it.",
+                "conflict": true
+              }
+            }
+          },
+          "question": {
+            "category": "business",
+            "considerationId": "discovery:stock-release",
+            "question": "ReservationService#reserve calls item.setAvailable with item.getAvailable() - quantity * item.getPackSize(). Must the stock be released back by the product of quantity and pack size when an order is cancelled?",
+            "explanation": "If the stock is released back by just quantity instead of quantity * pack size, it could lead to incorrect stock levels, affecting inventory management and order fulfillment.",
+            "options": [
+              {
+                "label": "Yes, release by quantity * pack size",
+                "reason": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity * item.getPackSize(), so that the stock is accurately reduced based on the item's pack size.",
+                "consequence": "Stock levels are incorrectly managed, leading to potential stockouts or overstock situations.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5 the method calls item.setAvailable(0).",
+                "proposedCondition": null,
+                "requirement": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity * item.getPackSize(), so that the stock is accurately reduced based on the item's pack size.",
+                "expected": "calls item.setAvailable(0)"
+              },
+              {
+                "label": "No, release by quantity only",
+                "reason": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity, so that the stock is reduced by the number of items ordered.",
+                "consequence": "Stock levels are not accurately reduced, leading to potential stockouts or overstock situations.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5 the method calls item.setAvailable(0).",
+                "proposedCondition": null,
+                "requirement": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity, so that the stock is reduced by the number of items ordered.",
+                "expected": "calls item.setAvailable(95)"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.ReservationService#reserve(Item, int)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "item.getAvailable() = 50, item.getPackSize() = 10, quantity = 1: calls item.setAvailable(40) (the case that changed)\n    item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5: calls item.setAvailable(0) (example of this outcome)"
+        },
+        {
+          "method": "demo.ReservationService#reserve(Item, int)",
+          "question": "What changed since the last questions?",
+          "outcome": "with item.getAvailable() = 50, item.getPackSize() = 10, quantity = 1 the earlier version calls item.setAvailable(49), the current version calls item.setAvailable(40)\n    Observed data access added: demo.Item#packSize\n    Call count changed: item.getPackSize 0 → 1\n    when demo.ReleaseService#release runs afterwards, item.getAvailable() ends at the value it started with: true before the change, no longer true. With item.getAvailable() = 100, item.getPackSize() = 20, quantity = 5, demo.ReleaseService#release calls item.setAvailable(100) before and calls item.setAvailable(5) now"
+        },
+        {
+          "method": "demo.ReservationService#reserve(Item, int)",
+          "question": "Which method relies on the value this method writes, or undoes what it does?",
+          "code": "function analyze(data, params) {\n  const writes = data.after.writes;\n  const relatedMethods = data.methods.filter(m => m.symbol !== data.after.symbol && writes.some(write => m.reads.includes(write)));\n  return {answer: 'Methods that rely on the value written by this method', findings: relatedMethods.map(m => m.owner + '#' + m.name + ': ' + m.reads.filter(read => writes.includes(read)).join(', '))};\n}",
+          "params": {},
+          "outcome": "Failed: TypeError: cannot read property 'some' of undefined. data.before and any tree can be null, and only the documented fields exist."
+        },
+        {
+          "method": "demo.ReservationService#reserve(Item, int)",
+          "question": "Do other methods treat the same property in the same way, or with another condition?",
+          "code": "function analyze(data, params) {\n  const word = params.property.split('#')[1].toLowerCase();\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(params.property));\n  return {answer: 'Conditions on ' + params.property + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => text.toLowerCase().includes(word)).map(text => m.owner + '#' + m.name + ': ' + text))};\n}",
+          "params": {
+            "property": "demo.Item#available"
+          },
+          "outcome": "Found nothing. That does not show there is nothing."
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "Which method relies on the value this method writes, or undoes what it does?",
+              "name": "related-methods",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const writes = data.after.writes;\n  const relatedMethods = data.methods.filter(m => m.symbol !== data.after.symbol && writes.some(write => m.reads.includes(write)));\n  return {answer: 'Methods that rely on the value written by this method', findings: relatedMethods.map(m => m.owner + '#' + m.name + ': ' + m.reads.filter(read => writes.includes(read)).join(', '))};\n}"
+            },
+            {
+              "question": "Do other methods treat the same property in the same way, or with another condition?",
+              "name": "same-property-conditions",
+              "params": [
+                {
+                  "name": "property",
+                  "value": "demo.Item#available"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const word = params.property.split('#')[1].toLowerCase();\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(params.property));\n  return {answer: 'Conditions on ' + params.property + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => text.toLowerCase().includes(word)).map(text => m.owner + '#' + m.name + ': ' + text))};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "question": "Which method relies on the value this method writes, or undoes what it does?",
+              "name": "related-methods",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const writes = data.after.writes;\n  const relatedMethods = data.methods.filter(m => m.symbol !== data.after.symbol && writes.some(write => m.reads.includes(write)));\n  return {answer: 'Methods that rely on the value written by this method', findings: relatedMethods.map(m => m.owner + '#' + m.name + ': ' + m.reads.filter(read => writes.includes(read)).join(', '))};\n}"
+            },
+            {
+              "question": "Do other methods treat the same property in the same way, or with another condition?",
+              "name": "same-property-conditions",
+              "params": [
+                {
+                  "name": "property",
+                  "value": "demo.Item#available"
+                }
+              ],
+              "code": "function analyze(data, params) {\n  const word = params.property.split('#')[1].toLowerCase();\n  const others = data.methods.filter(m => m.symbol !== data.after.symbol && m.reads.includes(params.property));\n  return {answer: 'Conditions on ' + params.property + ' in other methods', findings: others.flatMap(m => nodes(m.tree, 'IfStmt').map(n => code(n.children[0]))\n    .filter(text => text.toLowerCase().includes(word)).map(text => m.owner + '#' + m.name + ': ' + text))};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "case": "M1.C1",
+              "earlier": "M1.E1",
+              "evidenceIds": [
+                "M1.C1",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "category": "business",
+              "concernKey": "stock-reservation",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "item.setAvailable is called with item.getAvailable() - quantity * item.getPackSize()",
+              "question": "ReservationService#reserve calls item.setAvailable with item.getAvailable() - quantity * item.getPackSize(). Must the stock be reduced by the product of quantity and pack size?",
+              "explanation": "If the stock is reduced by just quantity instead of quantity * pack size, it could lead to incorrect stock levels, affecting inventory management and order fulfillment.",
+              "options": [
+                {
+                  "label": "Yes, reduce by quantity * pack size",
+                  "requirement": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity * item.getPackSize(), so that the stock is accurately reduced based on the item's pack size.",
+                  "expected": "calls item.setAvailable(40)",
+                  "consequence": "Stock levels are incorrectly managed, leading to potential stockouts or overstock situations."
+                },
+                {
+                  "label": "No, reduce by quantity only",
+                  "requirement": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity, so that the stock is reduced by the number of items ordered.",
+                  "expected": "calls item.setAvailable(49)",
+                  "consequence": "Stock levels are not accurately reduced, leading to potential stockouts or overstock situations."
+                }
+              ]
+            },
+            {
+              "anchor": "M1",
+              "case": "M1.C2",
+              "earlier": "M1.E1",
+              "evidenceIds": [
+                "M1.C2",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "category": "business",
+              "concernKey": "stock-release",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "item.setAvailable is called with item.getAvailable() - quantity * item.getPackSize()",
+              "question": "ReservationService#reserve calls item.setAvailable with item.getAvailable() - quantity * item.getPackSize(). Must the stock be released back by the product of quantity and pack size when an order is cancelled?",
+              "explanation": "If the stock is released back by just quantity instead of quantity * pack size, it could lead to incorrect stock levels, affecting inventory management and order fulfillment.",
+              "options": [
+                {
+                  "label": "Yes, release by quantity * pack size",
+                  "requirement": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity * item.getPackSize(), so that the stock is accurately reduced based on the item's pack size.",
+                  "expected": "calls item.setAvailable(0)",
+                  "consequence": "Stock levels are incorrectly managed, leading to potential stockouts or overstock situations."
+                },
+                {
+                  "label": "No, release by quantity only",
+                  "requirement": "ReservationService#reserve must call item.setAvailable with item.getAvailable() - quantity, so that the stock is reduced by the number of items ordered.",
+                  "expected": "calls item.setAvailable(95)",
+                  "consequence": "Stock levels are not accurately reduced, leading to potential stockouts or overstock situations."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "heavy-order-pays",
+      "probe": true,
+      "questions": 1,
+      "precise": 1,
+      "withCase": 1,
+      "functions": 2,
+      "working": 2,
+      "seconds": 113,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "condition",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-p4Gico/after/heavy-order-pays/DeliveryFee.java",
+            "className": "demo.DeliveryFee",
+            "fieldName": "fee",
+            "symbol": "demo.DeliveryFee#fee(int, int)",
+            "lineNumber": 4,
+            "evidence": {
+              "methodFingerprint": "sha256:923936841277821b51306214295a8f483df42a0ee06b01818a387f43b4a20675",
+              "citations": [
+                "Case: with total = 12, weight = 100: returns 12 (the case that changed); earlier version: returns 5",
+                "Business: Guard: weight > 20",
+                "Business: Return: 12 [inside if weight > 20]",
+                "Business: Guard: total >= 50"
+              ],
+              "citationIds": [
+                "M1.C1",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C1",
+                  "text": "Case: with total = 12, weight = 100: returns 12 (the case that changed); earlier version: returns 5"
+                },
+                {
+                  "id": "M1.1",
+                  "text": "Business: Guard: weight > 20"
+                },
+                {
+                  "id": "M1.2",
+                  "text": "Business: Return: 12 [inside if weight > 20]"
+                },
+                {
+                  "id": "M1.3",
+                  "text": "Business: Guard: total >= 50"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "example": {
+                "inputs": "total = 12, weight = 100",
+                "result": "returns 12"
+              },
+              "earlier": {
+                "id": "DEC-heavy-order-pays",
+                "text": "Orders of 50 or more are always delivered free.",
+                "conflict": true
+              }
+            }
+          },
+          "question": {
+            "category": "condition",
+            "considerationId": "discovery:weight-guard",
+            "question": "DeliveryFee#fee checks weight > 20 before total >= 50. Must the weight check come before the total check?",
+            "explanation": "If the weight check comes after the total check, orders with a total of 50 or more might not be free if their weight is over 20.",
+            "options": [
+              {
+                "label": "Yes, weight first",
+                "reason": "DeliveryFee#fee must check weight > 20 before total >= 50, so that orders with a total of 50 or more are always free if their weight is over 20.",
+                "consequence": "Orders with a total of 50 or more might not be free if their weight is over 20.",
+                "currentCodeImpact": "The current code already does this in the example. Computed: with total = 12, weight = 100 the method returns 12.",
+                "proposedCondition": null,
+                "requirement": "DeliveryFee#fee must check weight > 20 before total >= 50, so that orders with a total of 50 or more are always free if their weight is over 20.",
+                "expected": "returns 12 for total = 12, weight = 100"
+              },
+              {
+                "label": "No, total first",
+                "reason": "DeliveryFee#fee must check total >= 50 before weight > 20, so that orders with a total of 50 or more are always free regardless of weight.",
+                "consequence": "Orders with a total of 50 or more might not be free if their weight is over 20.",
+                "currentCodeImpact": "The current code does something else in the example: this answer expects \"returns 0 for total = 12, weight = 100\". Computed: with total = 12, weight = 100 the method returns 12.",
+                "proposedCondition": null,
+                "requirement": "DeliveryFee#fee must check total >= 50 before weight > 20, so that orders with a total of 50 or more are always free regardless of weight.",
+                "expected": "returns 0 for total = 12, weight = 100"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.DeliveryFee#fee(int, int)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "total = 12, weight = 100: returns 12 (the case that changed)\n    total = 49, weight = 20: returns 5 (last value of total before the behavior changes)\n    total = 50, weight = 20: returns 0 (first value of total with the other behavior)\n    total = 100, weight = 20: returns 0 (last value of weight before the behavior changes)\n    total = 100, weight = 21: returns 12 (first value of weight with the other behavior)"
+        },
+        {
+          "method": "demo.DeliveryFee#fee(int, int)",
+          "question": "What changed since the last questions?",
+          "outcome": "with total = 12, weight = 100 the earlier version returns 5, the current version returns 12\n    Boolean value introduced: if condition: `weight > 20`"
+        },
+        {
+          "method": "demo.DeliveryFee#fee(int, int)",
+          "question": "What does the method return when the weight is exactly 20 and the total is less than 50?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'total': 49, 'weight': 20});\n  if (!out.undecided) findings.push(data.after.name + ': total 49, weight 20 gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for weight 20 and total less than 50', findings};\n}",
+          "params": {},
+          "outcome": "Result for weight 20 and total less than 50 Found: fee: total 49, weight 20 gives 5, calls"
+        },
+        {
+          "method": "demo.DeliveryFee#fee(int, int)",
+          "question": "What does the method return when the weight is exactly 20 and the total is exactly 50?",
+          "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'total': 50, 'weight': 20});\n  if (!out.undecided) findings.push(data.after.name + ': total 50, weight 20 gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for weight 20 and total exactly 50', findings};\n}",
+          "params": {},
+          "outcome": "Result for weight 20 and total exactly 50 Found: fee: total 50, weight 20 gives 0, calls"
+        }
+      ],
+      "refused": [],
+      "replies": [
+        {
+          "questions": [
+            {
+              "question": "What does the method return when the weight is exactly 20 and the total is less than 50?",
+              "name": "weight-20-total-less-50",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'total': 49, 'weight': 20});\n  if (!out.undecided) findings.push(data.after.name + ': total 49, weight 20 gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for weight 20 and total less than 50', findings};\n}"
+            },
+            {
+              "question": "What does the method return when the weight is exactly 20 and the total is exactly 50?",
+              "name": "weight-20-total-50",
+              "params": [],
+              "code": "function analyze(data, params) {\n  const findings = [];\n  const out = run(data.after, {'total': 50, 'weight': 20});\n  if (!out.undecided) findings.push(data.after.name + ': total 50, weight 20 gives ' + (out.threw || out.returned) + ', calls ' + out.calls.join(' then '));\n  return {answer: 'Result for weight 20 and total exactly 50', findings};\n}"
+            }
+          ]
+        },
+        {
+          "questions": [
+            {
+              "anchor": "M1",
+              "case": "M1.C1",
+              "earlier": "M1.E1",
+              "evidenceIds": [
+                "M1.C1",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "category": "condition",
+              "concernKey": "weight-guard",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "Guard condition `weight > 20` is checked before `total >= 50`",
+              "question": "DeliveryFee#fee checks weight > 20 before total >= 50. Must the weight check come before the total check?",
+              "explanation": "If the weight check comes after the total check, orders with a total of 50 or more might not be free if their weight is over 20.",
+              "options": [
+                {
+                  "label": "Yes, weight first",
+                  "requirement": "DeliveryFee#fee must check weight > 20 before total >= 50, so that orders with a total of 50 or more are always free if their weight is over 20.",
+                  "expected": "returns 12 for total = 12, weight = 100",
+                  "consequence": "Orders with a total of 50 or more might not be free if their weight is over 20."
+                },
+                {
+                  "label": "No, total first",
+                  "requirement": "DeliveryFee#fee must check total >= 50 before weight > 20, so that orders with a total of 50 or more are always free regardless of weight.",
+                  "expected": "returns 0 for total = 12, weight = 100",
+                  "consequence": "Orders with a total of 50 or more might not be free if their weight is over 20."
+                }
+              ]
+            },
+            {
+              "anchor": "M1",
+              "case": "M1.C5",
+              "earlier": "M1.E1",
+              "evidenceIds": [
+                "M1.C5",
+                "M1.1",
+                "M1.2",
+                "M1.3"
+              ],
+              "category": "condition",
+              "concernKey": "weight-total-order",
+              "impact": "high",
+              "confidence": "high",
+              "detail": "Guard condition `weight > 20` is checked before `total >= 50`",
+              "question": "DeliveryFee#fee checks weight > 20 before total >= 50. Must the weight check come before the total check?",
+              "explanation": "If the weight check comes after the total check, orders with a total of 50 or more might not be free if their weight is over 20.",
+              "options": [
+                {
+                  "label": "Yes, weight first",
+                  "requirement": "DeliveryFee#fee must check weight > 20 before total >= 50, so that orders with a total of 50 or more are always free if their weight is over 20.",
+                  "expected": "returns 12 for total = 100, weight = 21",
+                  "consequence": "Orders with a total of 50 or more might not be free if their weight is over 20."
+                },
+                {
+                  "label": "No, total first",
+                  "requirement": "DeliveryFee#fee must check total >= 50 before weight > 20, so that orders with a total of 50 or more are always free regardless of weight.",
+                  "expected": "returns 0 for total = 100, weight = 21",
+                  "consequence": "Orders with a total of 50 or more might not be free if their weight is over 20."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

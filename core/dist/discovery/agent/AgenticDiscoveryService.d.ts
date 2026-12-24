@@ -41,6 +41,8 @@ export declare class AgenticDiscoveryService {
     generate(output: AnalyzerOutput, root: string, registeredChecks: SupportedCheck[], catalogQuestions: GeneratedQuestion[], limit: number): Promise<GeneratedQuestion[]>;
     /** One method at a time: a small model asks about details only when it does not have to divide its attention. */
     private probeMethods;
+    /** The model reads the whole file and names the decisions its logic rests on, for the methods they show in. */
+    private readLogic;
     private investigate;
     private stepPrompt;
 }

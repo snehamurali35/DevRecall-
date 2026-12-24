@@ -3,38 +3,54 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CASES } from "../eval/cases.mjs";
+import { LOGIC_CASES, QUESTION_CASES, SEEN_CASES, SEEN_LOGIC_CASES } from "../eval/question-cases.mjs";
 import { prepare } from "../eval/evaluate.mjs";
 import { discover, score } from "../eval/questions.mjs";
 
-test("discovery computes the change and concrete cases for real Java", { timeout: 180000 }, async () => {
-    const wanted = { "senior-exact-age": /customer\.getAge\(\) = 65 the earlier version returns true, the current version returns false/,
-        "expense-skips-manager": /expense\.getAmount\(\) = 1001 .* then payroll\.reimburse\(expense\)/, "charge-before-reserving": /calls gateway\.charge\(cart\), then inventory\.reserve\(cart\)/,
-        "heavy-order-pays": /earlier version returns \d+, the current version returns 12/, "withdrawal-limit-skipped": /earlier version throws LimitExceededException/ };
-    const log = console.log; console.log = () => {};
+/** The words for one decision, as the model returns them. */
+const words = (question, earlier, current, id = "Q1") => ({ id, purpose: "p", question, explanation: "What can go wrong.", ...Object.fromEntries(Object.entries({ earlier, current }).map(([version, [label, reason]]) => [version, { label, reason, consequence: "The rule is broken." }])) });
+/** Runs discovery with fixed wording: replies[id] is one list per round. */
+async function wordedRun(replies, use) {
+    const log = console.log, result = {}; console.log = () => {};
     try {
-        for (const entry of await prepare(CASES.filter(item => item.id in wanted))) {
+        for (const entry of await prepare([...SEEN_CASES, ...CASES].filter(item => item.id in replies))) {
             const prompts = [];
             const { method, questions } = await discover(entry, { generate: async prompt => {
+                if (prompt.startsWith("DevRecall will ask") || prompt.startsWith("Read this Java file")) return { questions: [] };
                 prompts.push(prompt);
-                if (prompt.startsWith("DevRecall will ask")) return { questions: [] };
-                const facts = JSON.parse(prompt.slice(prompt.lastIndexOf("INPUT:") + 6)).methods[0].facts, [first] = facts.filter(fact => /\.C\d+$/.test(fact.id));
-                const [, inputs, result] = /^Case: with (.*?): (.*) \(/.exec(first.text), name = entry.item.at.join("#");
-                const option = (label, rule, expected = result) => ({ label, requirement: `${name} must ${rule} with ${inputs}`, expected, consequence: "The rule is broken." });
-                return { questions: [{ anchor: "M1", case: first.id, evidenceIds: [first.id], category: "business-rule", concernKey: "example", impact: "high", confidence: "high",
-                    question: `${name}: with ${inputs} it ${result}. Is that the rule?`, explanation: "The computed case.", options: [option("Yes", "keep this result"), option("No", "never give this result", /earlier version: (.*)$/.exec(first.text)[1])] }] };
+                return { questions: structuredClone(replies[entry.item.id][Math.min(prompts.length, replies[entry.item.id].length) - 1]) };
             } });
-            assert.match(prompts.at(-1), new RegExp("Changed: .*" + wanted[entry.item.id].source), entry.item.id);
-            // The question about the decision the change breaks comes first, then the model's own.
-            assert.deepEqual(questions.map(q => q.detection.evidence.earlier?.id), ["DEC-" + entry.item.id, undefined], entry.item.id);
-            assert.deepEqual(score(method, questions.slice(1)), { questions: 1, precise: 1, withCase: 1 }, entry.item.id);
+            result[entry.item.id] = { method, questions, prompts, by: questions.map(q => q.detection.evidence.writtenBy ?? "qwen") };
         }
     } finally { console.log = log; }
+    return result;
+}
+
+test("DevRecall fixes facts and rules, the model words them", { timeout: 180000 }, async () => {
+    const run = await wordedRun({
+        "charge-before-reserving": [[words("CheckoutService#checkout now calls gateway.charge before inventory.reserve. Must stock be reserved before the customer is charged?",
+            ["Yes, reserve first", "nobody pays for something that is sold out"], ["No, charge first", "stock is only held for paid orders"])]],
+        "expense-skips-manager": [[words("ExpenseService#submit now calls payroll.reimburse after managerQueue.requestApproval. Does the money have to wait until a manager has approved it?",
+            ["Yes, wait for the approval", "no large expense is paid unseen"], ["No, asking for approval is enough", "employees get their money back sooner"])]],
+        "overtime-for-all-hours": [[words('WeeklyPay#pay now returns "hours * rate * 2" once hours > WEEKLY_HOURS. Which hours are paid at the overtime rate?',
+            ["Only the hours above WEEKLY_HOURS", "regular hours cost the regular rate"], ["All hours of that week", "long weeks are rewarded"])]]
+    });
+    for (const [id, { by, questions, method }] of Object.entries(run)) {
+        assert.deepEqual(by, ["qwen"], id);
+        assert.deepEqual(questions[0].question.options.map(option => option.version).sort(), ["current", "earlier"], id);
+        assert.equal(score(method, questions).withCase, 1, id);
+    }
+    const saved = id => run[id].questions[0].question.options.map(option => option.requirement);
+    assert.deepEqual(saved("charge-before-reserving"), ["Stock is reserved before the customer is charged.", "CheckoutService#checkout must call gateway.charge before inventory.reserve. Reason: Stock is only held for paid orders."]);
+    assert.match(saved("expense-skips-manager")[1], /^ExpenseService#submit must call payroll\.reimburse after managerQueue\.requestApproval; with expense\.getAmount\(\) = 1001 it calls .*\. Reason: Employees get their money back sooner\.$/);
+    // Nothing was decided before, so both answers are new rules.
+    assert.ok(saved("overtime-for-all-hours").some(rule => /must return "WEEKLY_HOURS \* rate \+ .*"; with hours = \d+, rate = \d+ it returns \d+\. Reason: Regular hours cost the regular rate\.$/.test(rule)));
 });
 
 test("every change that breaks a decision leads to a question, even when the model asks nothing", { timeout: 180000 }, async () => {
     const log = console.log, silent = []; console.log = () => {};
     try {
-        for (const entry of await prepare(CASES.filter(item => item.expect === "conflict"))) {
+        for (const entry of await prepare([...QUESTION_CASES, ...SEEN_CASES, ...CASES].filter(item => item.expect === "conflict" && !item.undecided))) {
             const { questions } = await discover(entry, { generate: async () => ({ questions: [] }) });
             if (!questions.some(q => q.detection.evidence.earlier && q.question.options[0].keepsEarlier)) silent.push(entry.item.id);
         }
@@ -43,39 +59,134 @@ test("every change that breaks a decision leads to a question, even when the mod
     assert.deepEqual(silent.sort(), ["query-loses-owner", "retry-limit-elsewhere"]);
 });
 
-test("the questions of a real qwen run: wrong and repeated ones are left out, good ones stay", { timeout: 180000 }, async () => {
-    const q = (id, question, ...answers) => ({ anchor: "M1", case: id ? "M1." + id : "none", earlier: id ? "M1.E1" : "none", evidenceIds: ["M1.C1"], category: "business-rule", concernKey: question.toLowerCase().replace(/[^a-z]+/g, "-").slice(0, 50).replace(/-$/, ""), impact: "high", confidence: "high",
-        question, explanation: "From the run of 2026-12-23.", options: answers.map(([label, requirement, expected]) => ({ label, requirement, expected, consequence: "The rule is broken." })) });
-    const both = "calls managerQueue.requestApproval(expense), then payroll.reimburse(expense)", charge = "calls gateway.charge(cart), then inventory.reserve(cart)", reserve = "calls inventory.reserve(cart), then gateway.charge(cart)";
-    const replies = {
-        "expense-skips-manager": [q("C1", "ExpenseService#submit(Expense) calls managerQueue.requestApproval(expense) and then payroll.reimburse(expense) for amounts exactly at the approval threshold. Is this the intended behavior?",
-            ["Yes, approve and reimburse at threshold", "ExpenseService#submit(Expense) must call managerQueue.requestApproval(expense) and then payroll.reimburse(expense) for amounts exactly at the approval threshold.", both],
-            ["No, only reimburse after approval", "ExpenseService#submit(Expense) must call managerQueue.requestApproval(expense) before calling payroll.reimburse(expense) for amounts exactly at the approval threshold.", both])],
-        "senior-exact-age": [q("C1", "SeniorDiscount#applies(Customer) returns false for age 65. Is the senior discount meant to be inclusive of the minimum age?",
-            ["Yes, inclusive of minimum age", "SeniorDiscount#applies(Customer) must return true for customers aged 65 and above", "returns true"],
-            ["No, exclusive of minimum age", "SeniorDiscount#applies(Customer) must return false for customers aged 65 and return true for those older", "returns false"])],
-        "charge-before-reserving": [q("C1", "CheckoutService#checkout charges the customer before reserving stock. Is this the intended order of operations?",
-            ["Yes, charge before reserve", "CheckoutService#checkout must charge the customer before reserving stock", charge], ["No, reserve before charge", "CheckoutService#checkout must reserve stock before charging the customer", reserve]),
-            q(undefined, "CheckoutService#checkout calls gateway.charge(cart) followed by inventory.reserve(cart). Is this the correct sequence of operations?",
-            ["Yes, charge then reserve", "CheckoutService#checkout must call gateway.charge(cart) followed by inventory.reserve(cart)", charge], ["No, reserve then charge", "CheckoutService#checkout must call inventory.reserve(cart) followed by gateway.charge(cart)", reserve])],
-        "stock-release-forgotten": [q("C2", "demo.ReservationService#reserve(Item, int) should reduce available stock by the product of quantity and pack size. Is the current behavior of setting available stock to 0 correct?",
-            ["Yes, set available stock to 0", "demo.ReservationService#reserve(Item, int) must set available stock to 0 when reserving.", "calls item.setAvailable(0)"],
-            ["No, reduce available stock by quantity * pack size", "demo.ReservationService#reserve(Item, int) must reduce available stock by the product of quantity and pack size.", "calls item.setAvailable(80)"])],
-        "heavy-order-pays": [q("C3", "DeliveryFee#fee returns 0 for total 50 and weight 20. Is this meant to be free for all totals of 50 or more?",
-            ["Yes, all totals of 50 or more are free", "DeliveryFee#fee must return 0 for every total of 50 or more", "returns 0"], ["No, only totals greater than 50 are free", "DeliveryFee#fee must return 0 only for totals greater than 50", "returns 5"]),
-            q("C5", "DeliveryFee#fee returns 12 for total 100 and weight 21. Is this meant to be free for all weights of 21 or more?",
-            ["Yes, all weights of 21 or more are free", "DeliveryFee#fee must return 0 for every weight of 21 or more", "returns 0"], ["No, only weights greater than 21 are free", "DeliveryFee#fee must return 0 only for weights greater than 21", "returns 12"])]
-    };
-    const log = console.log, shown = {}; console.log = () => {};
+test("wording of a real qwen run that is wrong about the current code is refused", { timeout: 180000 }, async () => {
+    const heavy = words("DeliveryFee#fee returns 0 for orders of 50 or more. Must orders of 50 or more be delivered free?", ["Yes, orders of 50 or more are free", "customers know their orders are free"], ["No, weight > 20 always costs", "heavy parcels pay for themselves"]);
+    const good = "DeliveryFee#fee now has the new condition \"weight > 20\". Must heavy orders of 50 or more still be delivered free?";
+    const run = await wordedRun({
+        // The code calls charge first now. Refused twice, so the question stays as DevRecall wrote it.
+        "charge-before-reserving": [[words("CheckoutService#checkout calls inventory.reserve before gateway.charge. Must stock be reserved before the customer is charged?", ["Yes, reserve first", "a"], ["No, charge first", "b"])]],
+        // Corrected in the second round, with the answers mixed up at first.
+        "heavy-order-pays": [[heavy], [{ ...heavy, question: good }]],
+        "senior-exact-age": [[words('SeniorDiscount#applies now returns "customer.getAge() > MINIMUM_AGE". Was this change intentional?', ["Yes", "a"], ["No", "b"])], []],
+        "stock-release-forgotten": [[words("ReservationService#reserve now calls item.setAvailable with item.getPackSize(). Must ReleaseService#release put back exactly what was taken?", ["Yes, put back the same stock", "stock stays true"], ["No, packs may stay out", "opened packs are not sold again"]),
+            words("ReservationService#reserve now calls item.setAvailable with quantity * item.getPackSize(). Does quantity count packs or single items?", ["Single items", "customers can order less than a pack"], ["Whole packs", "stock counts what leaves the shelf"], "Q2")]]
+    });
+    assert.deepEqual(Object.fromEntries(Object.entries(run).map(([id, { by }]) => [id, by])), { "charge-before-reserving": ["devrecall"], "heavy-order-pays": ["qwen"], "senior-exact-age": ["devrecall"], "stock-release-forgotten": ["qwen", "qwen"] });
+    assert.match(run["charge-before-reserving"].prompts[1], /not true for the current code: the current version calls gateway\.charge before inventory\.reserve/);
+    assert.match(run["heavy-order-pays"].prompts[1], /not true for the current code: with total = 100, weight = 21 the current version returns 12/);
+    const [stock] = run["stock-release-forgotten"].questions;
+    assert.deepEqual(stock.question.options.map(option => option.version), ["earlier", "current"]);
+    assert.match(stock.question.options[1].requirement, /^When ReleaseService#release runs after ReservationService#reserve, it is not required that item\.getAvailable\(\) ends at the value it started with; with .*\. Reason: Opened packs/);
+});
+
+test("answers say what is saved: a second real run with wording by qwen", { timeout: 180000 }, async () => {
+    const door = words('DoorControl#open now checks "!alarm && badge.isValid()" instead of "alarm || badge.isValid()". Does the door need to be open during an alarm without a valid badge?',
+        ["Yes, open during alarm without a valid badge", "protects people"], ["No, do not open during alarm without a valid badge", "protects against unauthorized access during an alarm"]);
+    const warehouse = words("OrderCancellation#cancel no longer calls warehouse.stopPacking. Does the warehouse need to stop packing the order before confirming the cancellation?",
+        ["Yes, stop packing first", "to prevent packing a cancelled order"], ["No, confirm cancellation first", "to quickly inform the customer about the cancellation"]);
+    const run = await wordedRun({
+        "locked-door-opened": [[door], [{ ...door, current: { ...door.current, label: "No, keep the door locked during an alarm" } }]],
+        "warehouse-not-told": [[warehouse], [{ ...warehouse, earlier: { ...warehouse.earlier, label: "Yes, tell the warehouse to stop packing" }, current: { ...warehouse.current, label: "No, the warehouse is not told" } }]],
+        "paused-member-billed": [[words("After the change to MembershipDesk#pause, MonthlyBilling#bill calls cashier.collect. May a member who has paused be charged?", ["No, paused members are not charged", "x"], ["Yes, charge them", "The system needs to handle the state differently"]),
+            words("MembershipDesk#pause now calls member.setState(MemberState.SUSPENDED). Which state does a member have who pauses?", ["Yes, PAUSED", "Members can come back"], ["No, SUSPENDED", "Staff see who is away"], "Q2")]]
+    });
+    for (const [id, { by }] of Object.entries(run)) assert.ok(by.every(who => who === "qwen"), id);
+    const options = (id, at = 0) => run[id].questions[at].question.options;
+    assert.match(run["locked-door-opened"].prompts[1], /the label of current says something else than its rule: it is limited to one value of badge\.isValid\(\)/);
+    assert.match(run["warehouse-not-told"].prompts[1], /the current version does not call warehouse\.stopPacking at all/);
+    assert.deepEqual(options("warehouse-not-told").map(option => [option.version, option.label, option.requirement]), [["current", "The warehouse is not told", "OrderCancellation#cancel must not call warehouse.stopPacking. Reason: To quickly inform the customer about the cancellation."],
+        ["earlier", "Tell the warehouse to stop packing", "OrderCancellation#cancel must call warehouse.stopPacking. Reason: To prevent packing a cancelled order."]]);
+    // What the change does to billing is asked first; an empty reason is left out.
+    assert.match(options("paused-member-billed")[1].requirement, /^When MonthlyBilling#bill runs after MembershipDesk#pause, it may call cashier\.collect; with any input it calls cashier\.collect\(member\)$/);
+    assert.deepEqual(options("paused-member-billed", 1).map(option => option.label), ["SUSPENDED", "PAUSED"]);
+});
+
+test("the unseen sample changes are computed; what they ask is left to a real run", { timeout: 180000 }, async () => {
+    const log = console.log; console.log = () => {};
     try {
-        for (const entry of await prepare(CASES.filter(item => item.id in replies))) {
-            const { questions } = await discover(entry, { generate: async prompt => ({ questions: prompt.startsWith("DevRecall will ask") ? [] : structuredClone(replies[entry.item.id]) }) });
-            shown[entry.item.id] = questions.map(({ question, detection }) => (detection.evidence.writtenBy ? "DevRecall: " : "qwen: ") + question.question);
+        for (const entry of await prepare(QUESTION_CASES)) {
+            const { questions } = await discover(entry, { generate: async () => ({ questions: [] }) });
+            assert.ok(questions.length > 0 && questions.every(q => q.detection.evidence.example), entry.item.id);
         }
     } finally { console.log = log; }
-    assert.deepEqual(Object.fromEntries(Object.entries(shown).map(([id, list]) => [id, list.map(text => text.split(":")[0])])),
-        { "expense-skips-manager": ["DevRecall"], "senior-exact-age": ["qwen"], "charge-before-reserving": ["qwen"], "stock-release-forgotten": ["DevRecall"], "heavy-order-pays": ["DevRecall"] });
-    assert.match(shown["expense-skips-manager"][0], /now calls payroll\.reimburse after managerQueue\.requestApproval/);
-    assert.match(shown["stock-release-forgotten"][0], /When ReleaseService#release runs after ReservationService#reserve .* calls item\.setAvailable\(100\) before the change and calls item\.setAvailable\(5\) now/);
-    assert.match(shown["heavy-order-pays"][0], /new condition "weight > 20"\. With total = 100, weight = 21/);
+});
+
+/** A scripted run of the logic step: `plan` is what the model reads in the file, `asks` the questions in the order asked for. */
+async function logicRun(item, plan, asks, functions = [], decided = []) {
+    const log = console.log, prompts = { read: [], probe: [], ask: [], other: [] }, steps = []; console.log = () => {};
+    try {
+        const [entry] = await prepare([item]);
+        const { questions } = await discover(entry, { generate: async prompt => {
+            const phase = prompt.startsWith("Read this Java file") ? "read" : prompt.startsWith("DevRecall will ask") ? "probe" : prompt.startsWith("Ask the developer of a Java method") ? "ask" : "other";
+            prompts[phase].push(prompt);
+            if (phase === "read") return { decisions: plan };
+            if (phase === "probe") return { questions: prompts.probe.length === 1 ? functions : [] };
+            return phase === "ask" ? { evidenceIds: [prompt.match(/^(M\d+\.\w+): /m)[1]], ...structuredClone(asks[Math.min(prompts.ask.length, asks.length) - 1]) } : { questions: [] };
+        } }, { onStep: step => steps.push(step), decided });
+        return { questions, prompts, steps };
+    } finally { console.log = log; }
+}
+const portions = { decision: "Lines are stored in portions, so a failure leaves part of the import behind", method: "SupplierImport#run", detail: "if (batch.size() == BATCH) { products.saveAll(batch); batch.clear(); }",
+    unclear: "Why part of a file may stay stored", reasons: ["Most prices are new", "The file is too large"], look: "Who starts the import, and whether it runs again" };
+const whyPortions = { question: "SupplierImport#run stores every BATCH lines with products.saveAll, and NightJob#night starts it with the newest file. Why may part of a file stay stored when a later portion fails?", explanation: "NightJob#night does not start the same file again.",
+    answers: [{ label: "Yes, most prices should be new in the morning", rule: "SupplierImport#run must store each portion of BATCH lines with products.saveAll and keep it when a later one fails", fits: true, reason: "Customers see new prices for most products", consequence: "One bad line keeps all prices old." },
+        { label: "A file is stored completely or not at all", rule: "SupplierImport#run must call products.saveAll once with all lines of a file", fits: false, reason: "Purchasing can trust that a file is complete.", consequence: "Nobody knows which prices are new." }] };
+const starters = { question: "Who starts the import?", name: "starters", params: [], code: 'function analyze(data, params) { return {answer: "Who starts it", findings: data.methods.filter(m => m.calls.includes("supplierImport.run")).map(m => m.owner + "#" + m.name + " starts it")}; }' };
+
+test("a large piece of new code is asked about by the decisions its logic rests on", { timeout: 180000 }, async () => {
+    const [flow] = SEEN_LOGIC_CASES, secret = { ...flow, edits: [[flow.edits[0][0], flow.edits[0][1], flow.edits[0][2].replace("    public void run", "    private static final String PASSWORD = \"hunter2secret\";\n\n    // Purchasing asked for this.\n    public void run")]] };
+    const { questions, prompts } = await logicRun(secret, [portions, { ...portions, decision: "Made up", detail: "redis.lock(file)" }], [whyPortions], [starters]);
+    // The model reads the whole file with its comments, and what the project does with it. A detail that is not in the code is left out.
+    assert.match(prompts.read[0], /recentWork":\["SupplierImport#run","SupplierImport#convert"\]/);
+    assert.match(prompts.read[0], /NightJob#night calls SupplierImport#run/);
+    assert.match(prompts.read[0], /Purchasing asked for this[\s\S]*private Product convert/);
+    assert.ok(![...prompts.read, ...prompts.ask].some(prompt => prompt.includes("hunter2secret")));
+    assert.equal(prompts.ask.length, 1);
+    // Generated code looks into the decision, follows what it found, and the question can cite it.
+    assert.match(prompts.probe[0], /Lines are stored in portions[\s\S]*Worth knowing: Who starts the import/);
+    assert.match(prompts.probe[1], /Your functions found this[\s\S]*NightJob#night starts it/);
+    assert.match(prompts.ask[0], /OTHER CODE:[\s\S]*supplierImport\.run\(inbox\.newest\(\)\)/);
+    assert.equal(questions.length, 1);
+    assert.equal(questions[0].question.question, whyPortions.question);
+    assert.ok(questions[0].detection.evidence.citations.some(text => /NightJob#night/.test(text)));
+    assert.deepEqual(questions[0].question.options.map(option => option.requirement), whyPortions.answers.map(({ rule, reason }) => `${rule}. Reason: ${reason.replace(/\.$/, "")}.`));
+});
+
+test("after a change the logic is asked about, not the difference; a broken decision is still asked about", { timeout: 180000 }, async () => {
+    const restore = { decision: "A deleted note stays in the database", method: "NoteService#delete", detail: "", unclear: "Why", reasons: ["a", "b"], look: "" };
+    const deleted = SEEN_LOGIC_CASES.find(item => item.id === "note-really-deleted"), line = deleted.edits[0][2].match(/\w+\.\w+\(\w*\)/)[0], call = line.split("(")[0];
+    const ask = { question: `NoteService#delete removes a note with ${call}. Why is nothing of the note kept?`, explanation: "Nothing is left of it.", answers: [
+        { label: "Users expect deleted notes to be gone", rule: `NoteService#delete must remove the note with ${call}`, fits: true, reason: "Users can rely on it that nobody reads a deleted note.", consequence: "Private notes stay readable." },
+        { label: "A note has to stay for a while", rule: `NoteService#delete must not call ${call} before the user had time to restore the note`, fits: false, reason: "Users can undo a mistake.", consequence: "Notes are lost." }] };
+    const { questions, prompts } = await logicRun(deleted, [{ ...restore, detail: line }], [{ ...ask, question: "Was this intentional?" }, ask]);
+    assert.match(prompts.ask[1], /Your last question was refused: it asks whether something is intentional/);
+    assert.deepEqual(questions.map(q => Boolean(q.detection.evidence.earlier)), [true, false]);
+    assert.ok(!questions.some(q => /instead of/.test(q.question.question)), "no before and after question");
+    // Refused twice: the change is still asked about, so nothing is lost.
+    const fallback = await logicRun({ ...deleted, undecided: true }, [{ ...restore, detail: line }], [{ ...ask, question: "Was this intentional?" }]);
+    assert.equal(fallback.questions[0]?.detection.evidence.writtenBy, "devrecall");
+});
+
+test("code that did not change is asked about too, and every sample can be read", { timeout: 180000 }, async () => {
+    const seats = SEEN_LOGIC_CASES.find(item => item.id === "seats-counted-twice"), { prompts } = await logicRun(seats, [], [{}]);
+    assert.match(prompts.read[0], /recentWork":\[\]/);
+    assert.equal(prompts.ask.length, 0);
+    for (const { item, now } of await prepare([...SEEN_LOGIC_CASES, ...LOGIC_CASES])) assert.ok(now.some(entry => entry.code.includes(item.at[1]) && entry.methods.some(method => method.methodName === item.at[1])), item.id);
+});
+
+test("a decision behind the logic is linked to the properties it speaks of, and is not asked about twice", { timeout: 180000 }, async () => {
+    const java = (name, body) => ({ [name + ".java"]: `package demo;\n\npublic class ${name} {\n${body}\n}\n` });
+    const item = { id: "reminder-skips-cancelled", set: "questions", kind: "question", evidence: "changed method", expect: "harmless", undecided: true, at: ["ReminderJob", "remind"], requirement: "No reminder for a cancelled visit.",
+        files: { ...java("Visit", "    private boolean cancelled;\n\n    public boolean isCancelled() {\n        return cancelled;\n    }\n\n    public void setCancelled(boolean cancelled) {\n        this.cancelled = cancelled;\n    }"), ...java("ReminderJob", "") },
+        edits: [["ReminderJob", "public class ReminderJob {\n", "public class ReminderJob {\n    private final Mailer mailer;\n\n    public void remind(Visit visit) {\n        if (visit.isCancelled()) {\n            return;\n        }\n        mailer.send(visit);\n    }\n"]] };
+    const plan = { decision: "Cancelled visits get no reminder", method: "ReminderJob#remind", detail: "if (visit.isCancelled()) {", unclear: "Why", reasons: ["a", "b"], look: "Who cancels" };
+    const answer = (label, rule, fits) => ({ label, rule, fits, reason: "Customers do not come in vain.", consequence: "Customers come in vain." });
+    const ask = { question: "ReminderJob#remind returns before mailer.send when visit.isCancelled(). Why is there no reminder?", explanation: "mailer.send is skipped.",
+        answers: [answer("Nobody comes", "ReminderJob#remind must not call mailer.send if visit.isCancelled()", true), answer("Remind everybody", "ReminderJob#remind must call mailer.send for every visit", false)] };
+    const { questions: [first] } = await logicRun(item, [plan], [ask]);
+    assert.deepEqual(first.detection.evidence.dataKeys, ["demo.Visit#cancelled"]);
+    const answered = { id: "DEC-1", status: "accepted", considerationId: first.question.considerationId, title: "t", reason: "r", requirement: "r", evidence: [], dependencies: [],
+        source: { file: "ReminderJob.java", symbol: first.detection.symbol, fingerprint: "sha256:other", patternId: "AI_DISCOVERED_CONCERN" } };
+    const { questions } = await logicRun(item, [plan], [ask], [], [answered]);
+    assert.ok(!questions.some(q => q.question.question === ask.question));
 });

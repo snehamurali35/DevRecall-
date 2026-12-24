@@ -1,0 +1,5 @@
+{
+    "devrecall.experimentalDiscovery": true,
+    "devrecall.experimentalAgenticDiscovery": true,
+    "devrecall.experimentalSemanticVerification": true
+}

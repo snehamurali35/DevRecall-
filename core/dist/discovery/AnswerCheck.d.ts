@@ -6,6 +6,22 @@ import type { MethodCase } from "./MethodCases.js";
 export declare const inputValues: (inputs: string) => Map<string, string>;
 /** Whether the change made a difference for these inputs; undefined when the earlier version was not run on them. */
 export declare const affected: (item: MethodCase | undefined) => boolean | undefined;
+/** Which version an answer keeps: what the model says, or what its expected outcome shows. */
+export declare function versionOf(given: unknown, expected: string | undefined, example: MethodCase): "earlier" | "current" | undefined;
+/**
+ * After a change the two answers are known: the behavior before and the behavior now. An answer that is said to keep one of
+ * them must describe it. "Approve before reimbursing" is no rule for a version that did not reimburse at all in that case.
+ */
+export declare function mismatched(options: RawAnswer[], example: MethodCase, changes: string[]): string | undefined;
+/**
+ * The developer picks an answer together with its reason, so a reason must not say the opposite of what that version does: "so that
+ * orders of 50 or more are free if they weigh over 20", where it charges them. Such a reason is cut off; the rule stays.
+ */
+export declare function withoutFalseReason(option: RawAnswer, probed: ProbedMethod): RawAnswer;
+/** What a sentence says about one version although the runs show otherwise. Questions, wishes and looks back claim nothing. */
+export declare function falseClaim(text: string, version: "earlier" | "current", probed: ProbedMethod): string | undefined;
+/** Why a label would tell the developer something else than what the answer saves. */
+export declare function misleadingLabel(label: string, version: "earlier" | "current", probed: ProbedMethod): string | undefined;
 /** Two questions that offer the same outcomes are one decision in other words. */
 export declare function sameDecision(a: {
     options: RawAnswer[];

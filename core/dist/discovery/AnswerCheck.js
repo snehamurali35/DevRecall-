@@ -1,4 +1,10 @@
 import { limitsIn } from "../semantic/AnalysisSandbox.js";
+/**
+ * A question can name exact values and still be wrong: "free from weight 21" when both versions charge there. Whatever a rule
+ * says about inputs the method was run on is compared with those runs. Wording this cannot read is left alone, never refused.
+ */
+/** The reason behind a rule is not part of what is tested. */
+const REASON = /\.?\s+Reason: .*$|,?\s*\b(?:so that|because|in order to|ensuring|allowing|to ensure)\b.*$|,\s+as\b.*$/is;
 const LITERAL = String.raw `("[^"]*"|-?\d+(?:\.\d+)?|true|false|null)(?![\w.(])`;
 const stem = (word) => word.toLowerCase().slice(0, Math.max(3, word.length - 2));
 /** customer.getAge() is spoken of as "age". */
@@ -10,6 +16,9 @@ export const inputValues = (inputs) => new Map([...inputs.matchAll(/([A-Za-z_$][
 export const affected = (item) => item?.before === undefined ? undefined : item.before !== item.result;
 function demandOf(text) {
     const returned = new RegExp(String.raw `\breturns?\s+` + LITERAL, "i").exec(text)?.[1], threw = /\bthrows?\s+(?:an?\s+|new\s+)?([A-Z]\w*)/.exec(text)?.[1];
+    // returns "hours * rate" quotes code and not a text.
+    if (returned !== undefined && /^".*(?:[()*+/<>=&|]| - |\w\.\w).*"$/.test(returned))
+        return undefined;
     if (returned !== undefined)
         return { returned: returned.toLowerCase() };
     if (threw)
@@ -30,9 +39,9 @@ function meets(result, { returned, threw, set }) {
     return written === undefined || !Number.isFinite(Number(written)) ? undefined : same(written, set.value);
 }
 /** What a rule demands for these inputs. Undefined when it says nothing about them, or in words that are not understood. */
-function claimsAt(requirement, values) {
+function claimsAt(requirement, values, inputFor) {
     const obeys = (v, { op, n }) => op === ">=" ? v >= n : op === ">" ? v > n : op === "<" ? v < n : op === "<=" ? v <= n : v === n;
-    return requirement.replace(/,?\s*\b(?:so that|because|in order to)\b.*$/is, "").split(/(?:,|;|\band\b|\bbut\b)\s+(?=(?:must\s+|then\s+)*(?:not\s+)?(?:return|throw|call|charge|set)s?\b)/i).flatMap((clause) => {
+    return requirement.replace(REASON, "").split(/(?:,|;|\band\b|\bbut\b)\s+(?=(?:must\s+|then\s+)*(?:not\s+)?(?:return|throw|call|charge|set)s?\b)/i).flatMap((clause) => {
         const demand = demandOf(clause);
         if (!demand || /\b(?:not|never|unless|except|otherwise)\b/i.test(clause))
             return [];
@@ -50,7 +59,9 @@ function claimsAt(requirement, values) {
             return [];
         const numeric = [...values].filter(([, value]) => Number.isFinite(Number(value))), words = rest.toLowerCase();
         const named = numeric.map(([name, value]) => ({ value, at: words.search(new RegExp(`\\b${stem(spoken(name)).replace(/\W/g, "")}`)) })).filter(item => item.at >= 0).sort((a, b) => a.at - b.at);
-        const subjects = named.length ? named : numeric.length === 1 && values.size === 1 ? [{ value: numeric[0][1], at: 0 }] : [];
+        // "orders of 50 or more" names no input, but only the total was tried around 50.
+        const guessed = named.length || limits.length !== 1 ? undefined : values.get(inputFor?.(limits[0].n) ?? "");
+        const subjects = guessed !== undefined ? [{ value: guessed, at: 0 }] : named.length ? named : numeric.length === 1 && values.size === 1 ? [{ value: numeric[0][1], at: 0 }] : [];
         limits.sort((a, b) => words.indexOf(String(a.n)) - words.indexOf(String(b.n)));
         if (!subjects.length || subjects.length !== 1 && subjects.length !== limits.length)
             return [];
@@ -74,8 +85,136 @@ function outcome(option, withCase) {
     const list = text === option.expected ? [...text.matchAll(/([\w$]+\.[\w$]+)\s*(\([^()]*\))/g)].map(m => m[1] + (/^\([-\d., ]+\)$/.test(m[2]) ? m[2] : "")) : calls(text);
     return list.length > 1 || list.length && text === option.expected ? list.join(" > ") : undefined;
 }
+const bare = (option) => (option.requirement ?? "").replace(REASON, "").toLowerCase().replace(/[^a-z0-9<>=+*/-]+/g, " ").trim();
+const short = (text) => text.length <= 120 ? text : text.slice(0, 119) + "…";
+/** Which version an answer keeps: what the model says, or what its expected outcome shows. */
+export function versionOf(given, expected, example) {
+    if (given === "earlier" || given === "current")
+        return given;
+    if (given !== undefined)
+        return undefined;
+    // Arguments may be abbreviated, as long as they are not what differs.
+    const full = (text) => (text ?? "").replace(/[^\w.]+/g, " ").trim().toLowerCase(), plain = (text) => full((text ?? "").replace(/\([^()]*\)/g, ""));
+    const same = plain(example.before) === plain(example.result) ? full : plain;
+    return same(expected) === same(example.before) ? "earlier" : same(expected) === same(example.result) ? "current" : undefined;
+}
+/**
+ * After a change the two answers are known: the behavior before and the behavior now. An answer that is said to keep one of
+ * them must describe it. "Approve before reimbursing" is no rule for a version that did not reimburse at all in that case.
+ */
+export function mismatched(options, example, changes) {
+    const results = { earlier: example.before, current: example.result }, missing = ["earlier", "current"].filter(version => !options.some(option => option.version === version));
+    if (missing.length) {
+        return `no answer keeps the ${missing.join(" or the ")} behavior. With ${short(example.inputs)} the earlier version ${short(results.earlier)}, and the current version ${short(results.current)}. ` +
+            'Write one answer with version "earlier" and one with version "current", each with a rule that describes that behavior';
+    }
+    const callsIn = (text) => calls(text).filter(call => !/\.(?:get|is|has)[A-Z]/.test(call)), known = [...new Set([...callsIn(results.earlier), ...callsIn(results.current)])];
+    const condition = changes.map(text => /^Boolean value changed: [^:]+: (.+) → (.+)$/.exec(text)).find(Boolean), code = (text) => text.replace(/[`\s]/g, "");
+    for (const option of options) {
+        if (!option.version)
+            continue;
+        const rule = (option.requirement ?? "").replace(REASON, ""), result = results[option.version], done = callsIn(result);
+        const wrong = (why) => `the requirement of "${option.label}" does not describe the ${option.version} behavior: ${why}. With ${short(example.inputs)} the ${option.version} version ${short(result)}. Write a rule that says this`;
+        const refused = [...rule.matchAll(/\b(?:not|never|without)\s+(?:be\s+)?(?:call(?:ing)?\s+)?([\w$]+\.[\w$]+)/gi)].map(m => m[1]).filter(call => known.includes(call));
+        const extra = refused.find(call => done.includes(call));
+        if (extra)
+            return wrong(`it calls ${extra}`);
+        if (!/\b(?:not|never|without|no longer|unless|only after|until)\b/i.test(rule)) {
+            const named = known.map(call => ({ call, at: rule.search(new RegExp(`(?<![\\w.])${call.replace(/[.$]/g, "\\$&")}(?!\\w)`)) })).filter(item => item.at >= 0).sort((a, b) => a.at - b.at).map(item => item.call);
+            const absent = named.find(call => !done.includes(call));
+            if (absent)
+                return wrong(`it does not call ${absent}`);
+            const steps = /\bafter\b/i.test(rule) && !/\bbefore\b/i.test(rule) ? named.reverse() : named;
+            if (steps.length === 2 && done.indexOf(steps[0]) > done.lastIndexOf(steps[1]))
+                return wrong(`it calls ${steps[1]} before ${steps[0]}`);
+        }
+        if (condition) {
+            const [own, other] = option.version === "earlier" ? [condition[1], condition[2]] : [condition[2], condition[1]];
+            if (code(rule).includes(code(other)) && !code(rule).includes(code(own)) && !code(own).includes(code(other)))
+                return wrong(`it does not decide with ${code(other)}`);
+        }
+    }
+    return undefined;
+}
+/**
+ * The developer picks an answer together with its reason, so a reason must not say the opposite of what that version does: "so that
+ * orders of 50 or more are free if they weigh over 20", where it charges them. Such a reason is cut off; the rule stays.
+ */
+export function withoutFalseReason(option, probed) {
+    if (!option.version)
+        return option;
+    const requirement = option.requirement ?? "", reason = REASON.exec(requirement)?.[0];
+    if (!reason)
+        return option;
+    const claimed = reason.replace(/^[.,\s]*(?:Reason:|so that|because|in order to|ensuring(?: that)?|allowing|to ensure(?: that)?|as)\s+/i, "");
+    if (!falseClaim(claimed, option.version, probed))
+        return option;
+    const rule = requirement.replace(REASON, "").trim();
+    return { ...option, requirement: rule, reason: rule };
+}
+/** "are free" is "return 0". */
+const inCodeWords = (text) => text.replace(/\b(?:(?:are|is|be|stay|remain)s?\s+(?:always\s+)?(?:delivered\s+|shipped\s+)?free(?:\s+of\s+charge)?|costs?\s+nothing|(?:pay|charge)s?\s+nothing)\b/i, "return 0")
+    .replace(/\b(?:always|regardless of \w+)\b/gi, " ").replace(/^(?:yes|no)\b[,:]?\s*/i, "");
+/** What a sentence says about one version although the runs show otherwise. Questions, wishes and looks back claim nothing. */
+export function falseClaim(text, version, probed) {
+    const inputFor = (n) => {
+        const names = new Set(probed.cases.flatMap(item => [...inputValues(item.inputs)].filter(([, value]) => value !== "" && Math.abs(Number(value) - n) <= 1).map(([name]) => name)));
+        return names.size === 1 ? [...names][0] : undefined;
+    };
+    for (const sentence of text.match(/[^.?!]+(?:[.](?=\S)[^.?!]+)*[.?!]*/g) ?? []) {
+        if (sentence.trim().endsWith("?") || /\b(?:earlier|before the change|previous(?:ly)?|used to|formerly|no longer|instead of|you decided)\b/i.test(sentence))
+            continue;
+        for (const run of [...probed.cases, ...probed.trials ?? []]) {
+            const result = version === "current" ? run.result : run.before;
+            if (result === undefined)
+                continue;
+            if (claimsAt(inCodeWords(sentence), inputValues(run.inputs), inputFor).some(claim => breaks(result, claim)))
+                return `with ${short(run.inputs)} the ${version} version ${short(result)}`;
+        }
+        const example = probed.cases.find(item => affected(item)), done = calls((version === "current" ? example?.result : example?.before) ?? "");
+        const other = calls((version === "current" ? example?.before : example?.result) ?? "");
+        if (!example || done.length < 2 || /\b(?:not|never|without|must|should|only)\b/i.test(sentence))
+            continue;
+        const at = (call) => sentence.indexOf(call), steps = [...new Set([...done, ...other])].filter(call => at(call) >= 0).sort((a, b) => at(a) - at(b));
+        if (steps.length === 2) {
+            const [first, second] = /\bafter\b/i.test(sentence) && !/\bbefore\b/i.test(sentence) ? [steps[1], steps[0]] : steps;
+            if (done.includes(first) && done.includes(second) && done.indexOf(first) > done.lastIndexOf(second))
+                return `the ${version} version calls ${second} before ${first}`;
+        }
+        // "Reserve first" is said of the call that comes first.
+        const lead = /\b(\w{4,})(?: \w+){0,3} first\b/i.exec(sentence)?.[1].toLowerCase(), verb = (call) => stem(call.split(".").pop().replace(/([a-z])[A-Z].*$/, "$1"));
+        const meant = lead ? done.filter(call => lead.startsWith(verb(call))) : [];
+        if (meant.length === 1 && done[0] !== meant[0] && other[0] === meant[0])
+            return `the ${version} version calls ${done[0]} first`;
+    }
+    return undefined;
+}
+/** Why a label would tell the developer something else than what the answer saves. */
+export function misleadingLabel(label, version, probed) {
+    const runs = [...probed.cases, ...probed.trials ?? []], changed = runs.filter(run => affected(run));
+    const verbs = (text = "") => new Set(calls(text).filter(call => !/\.(?:get|is|has|set)[A-Z]/.test(call)));
+    // "Stop packing first" is no answer when the question is whether packing is stopped at all.
+    const [example] = changed, now = verbs(example?.result), gone = [...verbs(example?.before)].filter(call => !now.has(call) && !changed.some(run => verbs(run.result).has(call)));
+    if (gone.length && /\b(?:first|before|after|afterwards|later)\b/i.test(label))
+        return `it is about an order, but the current version does not call ${gone[0]} at all. Say whether that step is needed`;
+    if (version === "earlier" || /\b(?:regardless|whether|also|even|always|never)\b/i.test(label))
+        return undefined;
+    // "Not during an alarm without a valid badge" leaves out that a valid badge does not help either.
+    if (new Set(changed.map(run => run.result.replace(/ and makes no calls$/, ""))).size !== 1)
+        return undefined;
+    for (const name of new Set(changed.flatMap(run => [...inputValues(run.inputs).keys()]))) {
+        const seen = new Set(changed.map(run => inputValues(run.inputs).get(name))), word = spoken(name);
+        if (seen.has("true") && seen.has("false") && word.length > 2 && new RegExp(`\\b(?:with|without|if|when|unless|only|for|in)\\b.*\\b${stem(word)}`, "i").test(label)) {
+            return `it is limited to one value of ${name}, but the current version does the same with ${name} = true and with ${name} = false. Leave ${name} out`;
+        }
+    }
+    return undefined;
+}
 /** Two questions that offer the same outcomes are one decision in other words. */
 export function sameDecision(a, b) {
+    const rules = [a, b].map(({ options }) => options.map(bare).sort().join("|"));
+    if (rules[0] === rules[1])
+        return true;
     const all = [a, b].map(({ options, example }) => options.map(option => outcome(option, example)?.replace(/\([^()]*\)/g, "")).sort());
     return all.every(list => list.every(Boolean)) && all[0].join("|") === all[1].join("|") && all[0].some(text => text.includes(" > "));
 }

@@ -7,12 +7,14 @@ import type { Condition } from "../models/Decision.js";
 import type { SupportedCheck } from "../memory/MonitoringCondition.js";
 import { conditionProblem } from "../memory/MonitoringCondition.js";
 import { businessFacts, dataKeyFromFact } from "../semantic/BusinessFacts.js";
+import { semanticFacts } from "../semantic/SemanticEvidence.js";
 import { controlContextFacts } from "../semantic/ControlContext.js";
 import { DISCOVERY_PATTERN, isQuestionReviewed, methodFingerprint, summarizeDiscoveryFeedback } from "./DiscoveryEvidence.js";
 import type { InvestigatedSource } from "./Provenance.js";
 import type { MethodCase } from "./MethodCases.js";
-import { affected, sameDecision, untrue } from "./AnswerCheck.js";
-import { caseImpact, changeQuestion, earlierQuestion, specificPrompt, specificSchema, unspecific } from "./SpecificQuestions.js";
+import { affected, mismatched, sameDecision, untrue, versionOf, withoutFalseReason } from "./AnswerCheck.js";
+import { logicQuestion, worded, wordingPrompt, wordingSchema } from "./QuestionWording.js";
+import { caseImpact, intentPrompt, intentSchema, type LogicDecision, changeQuestion, earlierQuestion, fittingCase, specificPrompt, specificSchema, unspecific, type Draft } from "./SpecificQuestions.js";
 
 type Obj = Record<string, unknown>;
 type Fact = { id: string; text: string; origin?: {
@@ -111,13 +113,15 @@ export function buildAnchors(methods: MethodFacts[]): Anchor[] {
         });
 }
 
-function option(value: unknown, checks: SupportedCheck[], specific = false, example?: MethodCase): RawAnswer | undefined {
+function option(value: unknown, checks: SupportedCheck[], specific = false, example?: MethodCase, builtIn = false): RawAnswer | undefined {
     const given = object(value);
     if (!given) return undefined;
-    const requirement = specific ? string(given.requirement, 400) : undefined, expected = specific && example ? string(given.expected, 200) : undefined;
+    const requirement = specific ? string(given.requirement, 400) : undefined, version = specific && example && affected(example) ? versionOf(given.version, string(given.expected, 200), example) : undefined;
+    // What a version did in the case is known. The model only says which one the answer keeps.
+    const known = version && (version === "earlier" ? example!.before! : example!.result), expected = known ? string(known, 200) : specific && example ? string(given.expected, 200) : undefined;
     if (specific && !requirement) return undefined;
     // What the current code does in the case is known, so it is stated instead of estimated by the model.
-    const raw: Obj = specific ? { ...given, reason: requirement, currentCodeImpact: caseImpact(example, expected) } : given;
+    const raw: Obj = specific ? { ...given, reason: requirement, currentCodeImpact: (builtIn && !example && string(given.currentCodeImpact)) || caseImpact(example, expected) } : given;
     const label = string(raw.label), reason = string(raw.reason), consequence = string(raw.consequence),
         currentCodeImpact = string(raw.currentCodeImpact);
  
@@ -136,7 +140,7 @@ function option(value: unknown, checks: SupportedCheck[], specific = false, exam
         };
         if (!conditionProblem(candidate, checks)) proposedCondition = candidate;
     }
-    return { label, reason, consequence, currentCodeImpact, proposedCondition, ...(requirement ? { requirement } : {}), ...(expected ? { expected } : {}), ...(given.keepsEarlier === true ? { keepsEarlier: true } : {}) };
+    return { label, reason, consequence, currentCodeImpact, proposedCondition, ...(requirement ? { requirement } : {}), ...(expected ? { expected } : {}), ...(version ? { version } : {}), ...(given.keepsEarlier === true ? { keepsEarlier: true } : {}) };
 }
 
 /** Method anchors that have no accepted, dismissed or unresolved decision for their current snapshot. */
@@ -165,6 +169,8 @@ export interface ProbedMethod {
 }
 
 export interface DiscoveryAugment {
+    /** What to ask about the logic of the method, with the code to read. The change itself is then asked about only when it broke a decision. */
+    logic?: { code: string; decisions: LogicDecision[] };
     facts?: Record<string, string[]>;
     /** Provenance aligned index-for-index with `facts`; undefined for a finding about no other method. */
     sources?: Record<string, (InvestigatedSource | undefined)[]>;
@@ -226,6 +232,24 @@ function referencesAreCited(anchor: Anchor, evidenceIds: string[], text: string,
         }
     }
     return true;
+}
+
+/** A method that the question or an answer names has to be cited, or the question would be refused as a whole. */
+function citingOthers(question: Record<string, unknown>, facts: Anchor["facts"]): Record<string, unknown> {
+    const text = JSON.stringify([question.question, question.explanation, question.options]), named = new Map(facts.flatMap(fact => {
+        const name = fact.origin?.symbol.split("(")[0].split(".").pop();
+        return name && new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$&")}(?![\\w$])`).test(text) ? [[fact.origin!.symbol, fact.id] as const] : [];
+    }));
+    return { ...question, evidenceIds: [...new Set([...named.values(), ...question.evidenceIds as string[]])].slice(0, 4) };
+}
+
+/** What an answer says about appointment.isCancelled() also depends on the methods that set it, so the decision is linked to that property. */
+function citingData(question: Record<string, unknown>, facts: Anchor["facts"]): Record<string, unknown> {
+    const text = JSON.stringify([question.question, question.options]), ids = question.evidenceIds as string[], own = new Map(facts.flatMap(fact => {
+        const property = fact.origin ? undefined : /^Data access: \w+ \S+#(\w+) \((?!declared-field)/.exec(fact.text)?.[1];
+        return property && new RegExp(`\\b(?:get|is|has|set)${property[0].toUpperCase()}${property.slice(1)}\\b`).test(text) ? [[property, fact.id] as const] : [];
+    }));
+    return { ...question, evidenceIds: [...new Set([...own.values(), ...ids])].slice(0, 4) };
 }
 
 export class DiscoveryService {
@@ -391,6 +415,15 @@ ${JSON.stringify(input)}`;
         }
 
         if (!probed) return this.accept(await this.provider.generate(prompt, DISCOVERY_SCHEMA), anchors, output, root, checks, catalogQuestions, limit, augment, () => {});
+        const accept = (reply: unknown, builtIn: boolean) => this.accept(reply, anchors, output, root, checks, catalogQuestions, limit, augment, () => {}, builtIn);
+        if (augment?.logic) {
+            const asked = [...probed.earlier.some(item => item.conflict) ? await this.askAboutChange(anchors, probed, input, limit, accept, true) : [], ...await this.askAboutLogic(anchors[0], augment.logic, accept)];
+            if (asked.length || !augment.logic.decisions.length) return asked;
+        }
+        // Changed back to the version a decision was made on, for example after a warning: that has been answered.
+        if (augment?.logic && output.memory.decisions.some(d => d.status === "accepted" && d.source.symbol === anchors[0].method.symbol && d.semanticBaseline?.methodFingerprint === methodFingerprint(anchors[0].method) &&
+            semanticFacts(anchors[0].method).every(fact => d.semanticBaseline!.facts.includes(fact)))) return [];
+        if (probed.change) return this.askAboutChange(anchors, probed, input, limit, accept);
         // A small model corrects a vague question when told what is missing; it seldom avoids one unprompted.
         const problems: string[] = [], refused: unknown[] = [];
         const request = async (corrections: string[]) => this.accept(await this.provider.generate(specificPrompt(input, probed, limit, corrections),
@@ -399,8 +432,8 @@ ${JSON.stringify(input)}`;
         let found = first;
         if (!first.length && problems.length) {
             found = await request([...problems]);
-            // After a change some question is better than none, unless DevRecall can write a precise one itself.
-            if (!found.length && probed.changes.length && !probed.change && refused.length) {
+            // After a change some question is better than none.
+            if (!found.length && probed.changes.length && refused.length) {
                 found = this.accept({ questions: refused.slice(-1) }, anchors, output, root, checks, catalogQuestions, limit, augment, () => {}, true);
             }
         }
@@ -408,11 +441,54 @@ ${JSON.stringify(input)}`;
         const broken = probed.earlier.flatMap((item, i) => !item.conflict || found.some(q => (q.detection.evidence.earlier as { id?: string } | undefined)?.id === item.id) ? [] :
             this.accept(earlierQuestion(anchors[0].id, anchors[0].method, probed, i,
                 anchors[0].facts.filter(fact => fact.origin && probed.broken?.some(b => fact.origin!.symbol.startsWith(b.then + "("))).map(fact => fact.id).slice(0, 1)), anchors, output, root, checks, catalogQuestions, limit, augment, () => {}, true));
-        if (broken.length) return [...broken, ...found];
-        const changedInputs = new Set(probed.cases.filter(item => affected(item)).map(item => item.inputs));
-        if (!probed.change || found.some(q => changedInputs.has(String((q.detection.evidence.example as { inputs?: string } | undefined)?.inputs)))) return found;
-        console.log("DevRecall: the model had no usable question about the change to " + anchors[0].method.symbol + "; asking about the computed difference.");
-        return [...this.accept(changeQuestion(anchors[0].id, anchors[0].method, probed.change, probed), anchors, output, root, checks, catalogQuestions, limit, augment, () => {}, true), ...found].slice(0, limit);
+        return [...broken, ...found];
+    }
+
+    /** Why the method works the way it does. The answers are different intents, whether or not anything changed. */
+    private async askAboutLogic({ id, method, facts }: Anchor, { code, decisions }: NonNullable<DiscoveryAugment["logic"]>, accept: (reply: unknown, builtIn: boolean) => GeneratedQuestion[]): Promise<GeneratedQuestion[]> {
+        const asked: GeneratedQuestion[] = [], shown = facts.filter(fact => fact.origin || /^(?:Changed|Generated analysis|Earlier decision|Constant|Call): |^Generated analysis/.test(fact.text)).slice(-14);
+        for (const item of decisions) {
+            let problem: string | undefined;
+            for (let round = 0; round < 2; round++) {
+                const question = logicQuestion(item, id, object(await this.provider.generate(intentPrompt(item, code, shown, problem), intentSchema(shown.map(fact => fact.id)))), method, [code, ...item.around ?? [], ...facts.map(fact => fact.text)]);
+                if (typeof question !== "string") { asked.push(...accept({ questions: [citingData(citingOthers(question, facts), facts)] }, true)); break; }
+                problem = question;
+                console.log("DevRecall: discovery question rejected (" + id + "): " + question);
+            }
+        }
+        return asked;
+    }
+
+    /**
+     * What the change did is computed, so DevRecall decides what is asked and which rule each answer saves. The model words it.
+     * Where generated code found another method that matters, the model may add a question of its own about that.
+     */
+    private async askAboutChange(anchors: Anchor[], probed: ProbedMethod, input: object, limit: number, accept: (reply: unknown, builtIn: boolean) => GeneratedQuestion[], conflictsOnly = false): Promise<GeneratedQuestion[]> {
+        const [{ id, method, facts }] = anchors, texts = facts.map(fact => fact.text), found = facts.filter(fact => /^Generated analysis/.test(fact.text));
+        const linked = facts.filter(fact => fact.origin && probed.broken?.some(b => fact.origin!.symbol.startsWith(b.then + "("))).map(fact => fact.id).slice(0, 1);
+        const conflicts = probed.earlier.flatMap((item, i) => item.conflict ? [earlierQuestion(id, method, probed, i, linked)] : []);
+        // A decision about two methods leaves open what this one has to do.
+        let drafts: Draft[] = conflictsOnly || conflicts.length && !probed.broken?.length ? conflicts : [...conflicts, changeQuestion(id, method, probed.change!, probed)];
+        const open = new Map(drafts.map((_, i) => ["Q" + (i + 1), i])), problems: string[] = [];
+        for (let round = 0; round < 2 && open.size; round++) {
+            const reply = object(await this.provider.generate(wordingPrompt(drafts, method, probed, found.map(fact => fact.text), problems.splice(0)), wordingSchema(drafts)));
+            const rows = Array.isArray(reply?.questions) ? reply.questions.map(object) : [];
+            for (const [name, i] of [...open]) {
+                const result = worded(drafts[i], name, rows.find(row => row?.id === name), probed, method, texts);
+                if ("problem" in result) { problems.push(result.problem); console.log("DevRecall: discovery question rejected (" + id + "): " + result.problem); continue; }
+                drafts = drafts.map((draft, at) => at === i ? result.draft : draft);
+                open.delete(name);
+            }
+        }
+        const asked = drafts.flatMap(({ questions }) => accept({ questions }, true));
+        const others = found.filter(fact => fact.origin).map(fact => fact.id);
+        if (conflictsOnly || !others.length || asked.length >= limit) return asked;
+        const extra = accept(await this.provider.generate(specificPrompt(input, probed, 1, [`These questions are asked already: ${asked.map(q => q.question.question).join(" ")} Ask about something else: how the change fits with the other method in ${others.join(", ")}. Cite that fact.`]),
+            specificSchema(id, facts.map(fact => fact.id), probed, false, 1)), false);
+        return [...asked, ...extra.filter(q => (q.detection.evidence.citationIds as string[]).some(cited => others.includes(cited)) &&
+            // The same two versions of the same case are the same choice in other words.
+            !asked.some(other => q.detection.evidence.example !== undefined && JSON.stringify(other.detection.evidence.example) === JSON.stringify(q.detection.evidence.example) || sameDecision(
+            { options: other.question.options as RawAnswer[], example: true }, { options: q.question.options as RawAnswer[], example: q.detection.evidence.example !== undefined })))];
     }
 
     private accept(reply: unknown, anchors: Anchor[], output: AnalyzerOutput, root: string, checks: SupportedCheck[],
@@ -439,8 +515,9 @@ ${JSON.stringify(input)}`;
             let key = tidy(q.concernKey); const category = tidy(q.category);
             const question = string(q.question), explanation = string(q.explanation);
             if (!anchor) { reject("unknown anchor " + tag); continue; }
-            // After a change the same concern may be decided anew, so it needs a name of its own.
-            if (key && anchor && augment?.probed?.[anchor.id]?.changes.length && output.memory.decisions.some(d => d.status === "accepted" && d.source.symbol === anchor.method.symbol && d.considerationId === "discovery:" + key)) {
+            // After a change the same concern may be decided anew, so it needs a name of its own. A decision behind the logic is named after
+            // the code that shows it: while that code is there and nobody replaced the decision, it is answered.
+            if (key && !key.startsWith("logic-") && anchor && augment?.probed?.[anchor.id]?.changes.length && output.memory.decisions.some(d => d.status === "accepted" && d.source.symbol === anchor.method.symbol && d.considerationId === "discovery:" + key)) {
                 key = key.slice(0, 55).replace(/-+$/, "") + "-" + methodFingerprint(anchor.method).slice(7, 13);
             }
             if (!key || !category) { reject("invalid concernKey or category", tag); continue; }
@@ -448,8 +525,14 @@ ${JSON.stringify(input)}`;
             if (q.confidence !== "high") { reject("confidence is " + String(q.confidence) + ", not high", tag); continue; }
             if (!["high","medium"].includes(String(q.impact))) { reject("impact is " + String(q.impact), tag); continue; }
             const probed = augment?.probed?.[anchor.id];
-            const example = probed?.cases[Number(new RegExp("^" + anchor.id + "\\.C(\\d+)$").exec(String(q.case))?.[1]) - 1];
-            const earlier = probed?.earlier[Number(new RegExp("^" + anchor.id + "\\.E(\\d+)$").exec(String(q.earlier))?.[1]) - 1];
+            const named = probed?.cases[Number(new RegExp("^" + anchor.id + "\\.C(\\d+)$").exec(String(q.case))?.[1]) - 1];
+            let earlier = probed?.earlier[Number(new RegExp("^" + anchor.id + "\\.E(\\d+)$").exec(String(q.earlier))?.[1]) - 1];
+            // When the change also shows in what another method does afterwards, that is what a decision about both is about.
+            if (earlier && !builtIn && probed!.broken?.length && !probed!.broken.some(({ then }) => then.split(/[.#]/).slice(-2).some(name => new RegExp("\\b" + name.replace(/e$/, ""), "i").test(question)))) earlier = undefined;
+            // For "orders of 50 or more" the case with a total of 12 shows nothing.
+            const fits = earlier && !builtIn && affected(named) ? fittingCase(probed!, earlier.text) : undefined, numbers = (named?.inputs.match(/\d+(?:\.\d+)?/g) ?? []);
+            const example = fits !== undefined && !numbers.some(n => new RegExp(`(?<![\\w.])${n}(?![\\w.])`).test(question)) ? probed!.cases[fits] : named;
+            if (example !== named) q.case = `${anchor.id}.C${fits! + 1}`;
             // The case a question is about is evidence for it, whether or not the model listed it.
             if (example && Array.isArray(q.evidenceIds) && !q.evidenceIds.includes(q.case)) q.evidenceIds = [q.case, ...q.evidenceIds].slice(0, 4);
             if (!Array.isArray(q.evidenceIds) || q.evidenceIds.length < 1 || q.evidenceIds.length > 4) {
@@ -466,15 +549,21 @@ ${JSON.stringify(input)}`;
                 reject("no behavioral evidence (a return type, modifier or same-name candidate alone is not enough)", tag); continue;
             }
             if (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 3) { reject("needs two or three options", tag); continue; }
-            const options = q.options.map(value => option(value, checks, probed !== undefined, example));
+            const options = q.options.map(value => option(value, checks, probed !== undefined, example, builtIn));
             if (options.some(a => !a)) { reject("an option is malformed", tag); continue; }
-            const validOptions = options as RawAnswer[];
+            let validOptions = options as RawAnswer[];
             if (new Set(validOptions.map(a => a.label.toLowerCase())).size !== validOptions.length ||
                 validOptions.some(a => /^(not sure|not relevant)$/i.test(a.label))) { reject("options are duplicated or non-committal", tag); continue; }
             const texts = anchor.facts.map(f => f.text), vague = probed && !builtIn && unspecific(question, validOptions, texts, texts, anchor.method);
             if (vague) { reject(vague, tag, question, value); continue; }
-            const wrong = probed && !builtIn && untrue(question, validOptions, example, earlier !== undefined, probed, anchor.method, anchor.id);
+            const changedIds = probed?.cases.flatMap((item, i) => affected(item) ? [`${anchor.id}.C${i + 1}`] : []) ?? [];
+            if (!builtIn && changedIds.length && !affected(example) && !(q.evidenceIds as string[]).some(id => changedIds.includes(id) || /\.[DT]\d+$/.test(id))) {
+                reject(`it is not about what changed. Ask about a case the change affects: ${changedIds.slice(0, 3).join(", ")}`, tag, question); continue;
+            }
+            const wrong = probed && !builtIn && (untrue(question, validOptions, example, earlier !== undefined, probed, anchor.method, anchor.id) ??
+                (example && affected(example) ? mismatched(validOptions, example, probed.changes) : undefined));
             if (wrong) { reject(wrong, tag, question); continue; }
+            if (probed && !builtIn) validOptions = validOptions.map(given => withoutFalseReason(given, probed));
             if (probed && !builtIn && candidates.some(other => sameDecision({ options: other.result.question.options as RawAnswer[], example: other.result.detection.evidence.example !== undefined }, { options: validOptions, example: example !== undefined }))) {
                 console.log("DevRecall: left out a question that repeats another one: " + question);
                 continue;
@@ -503,7 +592,7 @@ ${JSON.stringify(input)}`;
                         impact:q.impact, confidence:q.confidence,
                         ...(example ? { example: { inputs: example.inputs, result: example.result } } : {}),
                         ...(earlier ? { earlier } : {}),
-                        ...(builtIn ? { writtenBy: "devrecall" } : {}),
+                        ...(builtIn && q.worded !== true ? { writtenBy: "devrecall" } : {}),
                         ...(investigated.length ? { investigated } : {}) } },
                 question: { category, considerationId:"discovery:" + key, question, explanation,
                     options:validOptions }
