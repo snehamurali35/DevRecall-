@@ -557,6 +557,27 @@ test("a reported conflict carries the change as computed, whatever the model's w
     assert.match(result.change, /^Example with .*the recorded version returns .*the current version returns .*\(result changed\)$/);
 });
 
+test("real run: an explanation that calls an unchanged call missing gives way to the computed change", async () => {
+    const guard = ["Call occurrences: appointment.isCancelled = 1", "Reach condition: appointment.isCancelled · true"], set = ["Call occurrences: appointment.setCancelled = 1", "Reach condition: appointment.setCancelled · true"];
+    const explain = async (explanation, after = guard) => {
+        const job = { ...makeJob(), logic: undefined, hasVisibleChange: true, versions: { before: { facts: [...guard, ...set], shape: null }, after: { facts: after, shape: null } }, evidence: [
+            { id: "C1", kind: "current", text: "Call: appointment.isCancelled" }, { id: "D1", kind: "delta", text: "Boolean value no longer present: argument 1 of appointment.setCancelled: true" }, { id: "D2", kind: "delta", text: "Call count changed: appointment.setCancelled 1 → 0" }] };
+        const provider = { generate: async (_, schema) => schema.properties.enough ? { enough: true, missing: "", questions: [] } : ({ results: [{ reviewId: "J1", decisionId: job.decision.id, confidence: "high", needsOtherCode: "no", explanation, consequence: "Refunded twice.", status: "potential-conflict", evidenceIds: ["C1", "D1"] }] }) };
+        for await (const { result, failure } of new SemanticReviewService(provider, {}).reviewWithRecovery([job])) { assert.equal(failure, undefined); return result; }
+    };
+    const { log } = console; console.log = () => {};
+    try {
+        const wrong = await explain("The recorded version called `appointment.isCancelled()` before proceeding, while the current version does not. This change could lead to duplicate cancellations.");
+        assert.equal(wrong.headline, "no longer calls appointment.setCancelled(true)");
+        assert.equal(wrong.explanation, "The changed method no longer calls appointment.setCancelled(true). Refunded twice.");
+        assert.equal(wrong.status, "POTENTIAL_CONFLICT");
+        for (const right of ["A cancelled appointment is reminded, because appointment.isCancelled no longer returns true for it.", "appointment.setCancelled is no longer called, so appointment.isCancelled is missing its value."])
+            assert.equal((await explain(right)).explanation, right);
+        const gone = "The current version no longer calls appointment.isCancelled.";
+        assert.equal((await explain(gone, [])).explanation, gone);
+    } finally { console.log = log; }
+});
+
 test("real run: a parameter dropped from the correction keeps its earlier value, and Class#method is not a call", async () => {
     const code = "function analyze(data, params) { return {answer: 'x', findings: data.methods.filter(m => m.reads && m.reads.includes(params.property) && m.calls.includes(params.method)).map(m => m.name)}; }";
     const question = params => ({ ...codeQuestion(code, params) });

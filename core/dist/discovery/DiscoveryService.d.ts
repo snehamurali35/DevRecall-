@@ -151,12 +151,14 @@ export interface ProbedMethod {
     constants: string[];
     /** What changed since the method was last asked about, citable as M1.D1, ... */
     changes: string[];
-    /** What the developer decided about this method before, citable as M1.E1, ... `conflict` when verification saw the change break it. */
+    /** What the developer decided about this method before, citable as M1.E1, ... `conflict` for the one the change is about: it is asked whether it still holds. */
     earlier: {
         id: string;
         text: string;
         conflict: boolean;
     }[];
+    /** Verification saw the change break a decision, whether or not it is clear which one it is about. */
+    reported?: boolean;
     /** More runs, to test the rules of the answers on. */
     trials?: MethodCase[];
     /** Something this and another method did together before the change and no longer do. */

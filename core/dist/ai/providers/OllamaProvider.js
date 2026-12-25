@@ -23,7 +23,8 @@ export class OllamaProvider {
         const discovery = responseFormat?.properties?.questions;
         const outputBudget = discovery?.maxItems ? Math.min(4096, Math.max(2048, discovery.maxItems * 700)) : 2048;
         if (prompt.length / 3 + outputBudget > this.numCtx) {
-            console.warn("DevRecall: discovery input plus maximum response may exceed context; consider a larger OLLAMA_NUM_CTX.");
+            console.warn("DevRecall: By a rough estimate the prompt fits only if the answer is not of maximum length. It usually is much shorter; " +
+                "a warning follows if the prompt was really truncated.");
         }
         const response = await fetch("http://127.0.0.1:11434/api/chat", {
             method: "POST",

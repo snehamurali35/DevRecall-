@@ -178,6 +178,38 @@ test("a change that breaks an earlier decision asks whether it still holds or th
     assert.equal(free.detection.evidence.earlier, undefined);
 });
 
+test("the question about a broken decision tells the change since the decision was made, not since the last save", async () => {
+    const { captureSemanticBaseline } = await import("../dist/semantic/SemanticEvidence.js");
+    const at65 = applies(">="), saved = output(applies(">"));
+    saved.memory.decisions.push({ ...earlier, semanticBaseline: captureSemanticBaseline(output(at65).analysis, file, at65.symbol) });
+    // The save in between compared with 60.
+    const before = source(file, method("SeniorDiscount", "applies", ">=", 60)), probe = { before, conflicting: new Set(["DEC-1234"]) };
+    const [first] = await quiet(() => service(scripted([[readers]], []).provider, probe).generate(saved, root, [], [], 5));
+    assert.match(first.question.question, /now returns "customer\.getAge\(\) > 65" instead of "customer\.getAge\(\) >= 65"/);
+    assert.match(first.question.explanation, /With customer\.getAge\(\) = 65, the earlier version returns true/);
+});
+
+test("a removed setter is named as a call that is gone, not as a check of \"true\"", async () => {
+    const { earlierQuestion } = await import("../dist/discovery/SpecificQuestions.js");
+    const probed = { cases: [], earlier: [{ id: "DEC-1", text: "ReminderJob#remind must skip cancelled appointments", conflict: true }], constants: [],
+        changes: ["Boolean value no longer present: argument 1 of appointment.setCancelled: true", "Call count changed: appointment.setCancelled 1 → 0"] };
+    const { questions: [asked] } = earlierQuestion("M1", applies(">"), probed, 0);
+    assert.match(asked.question, /SeniorDiscount#applies no longer calls appointment\.setCancelled\(true\)\. Does that decision still hold/);
+});
+
+test("changing back to the version a decision was made on asks nothing; the earlier behavior is never called the current one", async () => {
+    const { captureSemanticBaseline } = await import("../dist/semantic/SemanticEvidence.js");
+    const run = async (current, before) => {
+        const saved = output(applies(current));
+        saved.memory.decisions.push({ ...earlier, semanticBaseline: captureSemanticBaseline(output(applies(">=")).analysis, file, applies(">=").symbol) });
+        return quiet(() => service(scripted([[readers]], [wording]).provider, { before: source(file, applies(before)) }, [source(file, applies(current)), pass]).generate(saved, root, [], [], 5));
+    };
+    assert.deepEqual(await run(">=", ">"), []);
+    assert.equal((await run(">", ">=")).length, 1);
+    const { caseImpact } = await import("../dist/discovery/SpecificQuestions.js"), example = { inputs: "a = 1", note: "", before: "calls b.save(a)", result: "calls c.mark(a), then b.save(a)" };
+    assert.match(caseImpact(example, "calls b.save(a)", true), /does something else/);
+});
+
 test("after a change the model may add one question about another method it found, never the same choice again", async () => {
     const linked = { ...precise, case: "none", evidenceIds: ["M1.T2", "M1.D1"], concernKey: "pass-and-discount", question: "SeniorDiscount#applies and TravelPass#reduced both compare getAge. Do seniors need the travel pass age as well?",
         options: [option("Yes, one age for both", "SeniorDiscount#applies must use the same age as TravelPass#reduced", ""), option("No, they are separate", "SeniorDiscount#applies must not depend on the age in TravelPass#reduced", "")] };
@@ -278,4 +310,27 @@ test("of a long file the model reads the head and the methods that matter", () =
     assert.equal(excerpt(code, ["second"], 5000), code);
     const part = excerpt(code, ["second"], 500);
     assert.match(part, /class A/); assert.match(part, /int second/); assert.doesNotMatch(part, /int first/); assert.match(part, /left out/);
+});
+
+test("an accepted decision is recognized in other words, a different rule is not", async () => {
+    const { decidedAlready, otherOrder } = await import("../dist/discovery/AnswerCheck.js"), rule = text => "CancellationDesk#cancel must " + text;
+    const decided = [rule("save the appointment before calling payments.refund. Reason: Records are complete."), rule("issue a refund if appointment.getHoursUntilStart() is 24 or more. Reason: Fair.")];
+    for (const same of ["Save the appointment before refunding", rule("call appointments.save before payments.refund"), rule("call payments.refund after appointments.save"), rule("issue a refund if appointment.getHoursUntilStart() is 24 or more")]) assert.ok(decidedAlready(same, decided), same);
+    for (const other of ["call payments.refund before appointments.save", "issue a refund only if appointment.getHoursUntilStart() is 24 or more", "issue a refund if appointment.getHoursUntilStart() is 48 or more", "call appointment.setCancelled(true) before appointments.save"]) assert.equal(decidedAlready(rule(other), decided), undefined, other);
+    const question = "CancellationDesk#cancel also calls appointment.setCancelled(true). What is the purpose of setting the appointment to cancelled before saving?";
+    assert.equal(otherOrder(question, rule("save the appointment before calling payments.refund")), true);
+    assert.equal(otherOrder(question, rule("call appointment.setCancelled(true) before appointments.save")), false);
+});
+
+test("real run: a question about the change that asks for a purpose, or answers with an earlier decision, is worded again", async () => {
+    const saved = output(applies(">"));
+    saved.memory.decisions.push({ ...earlier, id: "DEC-9", requirement: "SeniorDiscount#applies must read the age before the total. Reason: x" });
+    const run = async first => { const { provider, prompts } = scripted([[readers]], [first], [wording]);
+        return [await quiet(() => service(provider, { before: source(file, applies(">=")) }).generate(saved, root, [], [], 5)), prompts.final]; };
+    for (const [first, problem] of [[{ ...wording, question: 'SeniorDiscount#applies now returns "customer.getAge() > 65". What is the purpose of this?' }, /it asks for a purpose, but the answers say what the code has to do/],
+        [{ ...wording, current: { ...wording.current, label: "Read the age before the total" } }, /it repeats the decision "SeniorDiscount#applies must read the age before the total/]]) {
+        const [questions, prompts] = await run(first);
+        assert.match(prompts[1], problem);
+        assert.equal(questions[0].question.question, wording.question);
+    }
 });

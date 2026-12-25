@@ -1,9 +1,11 @@
 import type { AIProvider } from "../ai/AIProvider.js";
 import type { SemanticEvidence, SemanticReviewJob } from "./SemanticEvidence.js";
-import { intentOperations, mentionsOperation } from "./DeltaFacts.js";
+import { changeSubject, concern, intentOperations, mentionsOperation } from "./DeltaFacts.js";
 import { recordedWithValues } from "./ShownValues.js";
 import { checklistFor, classifyIntent } from "./InvariantHints.js";
 import { FollowUpInvestigator, conditionChanged, deltaTouchesIntent, gathered, outsideLockingConcern, unverifiedConflict, type BehaviorCheck, type FollowUpFindings, type FollowUpOptions, type FollowUpStep } from "./FollowUpInvestigation.js";
+import { expressionChange } from "../discovery/MethodProbe.js";
+import { changeHeadline } from "../discovery/SpecificQuestions.js";
 
 export type SemanticReviewStatus = "POTENTIAL_CONFLICT" | "NO_CONFLICT_OBSERVED" | "UNKNOWN";
 export interface SemanticReviewResult {
@@ -16,6 +18,8 @@ export interface SemanticReviewResult {
     baselineKind: SemanticReviewJob["baselineKind"];
     /** The change as DevRecall computed it. The explanation is the model's own wording and may describe it wrongly. */
     change?: string;
+    /** What the changed method does differently, computed: "no longer calls appointment.setCancelled(true)". */
+    headline?: string;
     /** Questions asked, and checks run, before this result was accepted. */
     followUp?: FollowUpStep[];
     /** UNKNOWN only: a condition tied to the requirement changed and no conflict could not be ruled out. */
@@ -284,12 +288,41 @@ function validateRow(job: SemanticReviewJob, reviewId: string, row: Record<strin
 
 /** An executed example says most; otherwise a cited difference, then any. */
 function withChange(outcome: SemanticBatchOutcome): SemanticBatchOutcome {
-    const {result,job} = outcome;
+    const {result,job} = openCases(outcome);
     if (!result || (result.status !== "POTENTIAL_CONFLICT" && !result.needsReview)) return outcome;
     const example = [...result.evidence.filter(fact => fact.kind === "probe").map(fact => fact.text),...(result.followUp ?? []).map(step => step.outcome)]
         .find(text => /\((?:result|behavior) changed\)|\(stops running\)|\((?:rule|relation) broken\)/.test(text));
     const change = example ?? [...result.evidence,...job.evidence].find(fact => fact.kind === "delta")?.text;
-    return change ? {...outcome,result:{...result,change}} : outcome;
+    const facts = [job.versions?.before?.facts ?? [],job.versions?.after?.facts ?? []] as const, expression = expressionChange(...facts);
+    const headline = changeHeadline([...(expression ? [expression] : []),...job.evidence.filter(fact => fact.kind === "delta").map(fact => fact.text)]);
+    const wrong = headline && stillCalled(result.explanation,...facts);
+    if (wrong) console.log(`DevRecall: Explanation left out, because ${wrong} is still called as before: ${result.explanation}`);
+    return {...outcome,result:{...result,...(change ? {change} : {}),...(headline ? {headline} : {}),
+        ...(wrong ? {explanation:`The changed method ${headline}. ${result.consequence ?? job.decision.consequence}`} : {})}};
+}
+
+/**
+ * "Refund at 24 hours or more" says nothing about less, so a version without the check obeys it. But then the condition this
+ * decision was about is gone, and what happens in the other cases was changed without anyone deciding it.
+ */
+function openCases(outcome: SemanticBatchOutcome): SemanticBatchOutcome {
+    const {result,job} = outcome, limit = result?.status === "NO_CONFLICT_OBSERVED" ? result.followUp?.map(step => /^Limit .*? example inputs with (.+?) both versions .*\(limit unaffected\)$/s.exec(step.outcome)?.[1]).find(Boolean) : undefined;
+    if (!limit || !concern(job.decision,changeSubject(job.versions?.before?.facts ?? [],job.versions?.after.facts ?? []).dropped)) return outcome;
+    return {...outcome,result:{...result!,status:"UNKNOWN",needsReview:true,consequence:job.decision.consequence,
+        explanation:`The decision only covers ${limit}, and there nothing changed. The other cases behave differently now.`}};
+}
+
+/** A call the explanation says is gone, although it happens as often and under the same condition as before. */
+function stillCalled(explanation: string, before: readonly string[], after: readonly string[]): string | undefined {
+    const about = (facts: readonly string[], call: string) => facts.filter(fact => fact.startsWith(`Call occurrences: ${call} = `) || fact.startsWith(`Reach condition: ${call} · `)).join("\n");
+    const calls = [...new Set([...before,...after].flatMap(fact => /^Call occurrences: (\S+) = /.exec(fact)?.[1] ?? []))], same = calls.filter(call => about(before,call) === about(after,call));
+    // Next to a call that did change, the sentence may well be about that one.
+    if (calls.some(call => !same.includes(call) && explanation.includes(call.split(".").pop()!))) return undefined;
+    return same.find(call => {
+        const name = call.replace(/[.$]/g,"\\$&"), not = String.raw`(?:no longer|not|never)`;
+        return new RegExp(String.raw`\b${not} (?:calls?|checks?|includes?)\b[^.;]{0,40}\b${name}\b|\b(?:remov(?:es|ed|al of)|missing|omits?|dropped)\b[^.;]{0,40}\b${name}\b|` +
+            String.raw`\b${name}\b(?:\([^)]*\))?[^.;]{0,90}\b(?:(?:does not|doesn't)(?= (?:call|check)|\s*[.,;]|\s*$)|${not} (?:called|checked|present|performed)\b|(?:was|is) (?:removed|missing)\b)`,"i").test(explanation);
+    });
 }
 
 /** Advisory review only. This service cannot execute checks or change memory. */

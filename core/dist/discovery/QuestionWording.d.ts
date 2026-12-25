@@ -68,8 +68,10 @@ export declare function wordingPrompt(drafts: Draft[], method: MethodFacts, prob
 type Row = Record<string, unknown>;
 /** The question the model wrote about a decision behind the logic, as discovery accepts it, or what is wrong with it. */
 export declare function logicQuestion(item: LogicDecision, anchor: string, row: Row | undefined, method: MethodFacts, facts: string[]): Row | string;
+/** What makes a question about the logic weaker without making it wrong. The model gets one chance to improve it; after that the question is used as it is. */
+export declare function incomplete(item: LogicDecision, row: Row, code: string, decided?: string[]): string | undefined;
 /** The draft in the words of the model, or why those words cannot be used. */
-export declare function worded(draft: Draft, id: string, row: Row | undefined, probed: ProbedMethod, method: MethodFacts, facts: string[]): {
+export declare function worded(draft: Draft, id: string, row: Row | undefined, probed: ProbedMethod, method: MethodFacts, facts: string[], decided?: string[]): {
     draft: Draft;
 } | {
     problem: string;

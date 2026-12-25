@@ -71,7 +71,7 @@ export class QuestionPresenter {
                 intentKind: "answer",
                 label: option.label,
                 // A question about a concrete case shows what will be remembered, and what the code does now as computed.
-                detail: option.keepsEarlier ? `Keeps: ${option.requirement} | ${option.currentCodeImpact}` : option.requirement ? `Saves: ${option.requirement} | ${option.currentCodeImpact}`
+                detail: option.keepsEarlier ? `Keeps: ${option.requirement} | ${option.currentCodeImpact}` : option.requirement ? `${option.currentCodeImpact.startsWith("The current code does something else") ? "Not in the code yet. " : ""}Saves: ${option.requirement}${result.detection.evidence?.earlier ? " | Next you can replace the earlier decision." : ""} | ${option.currentCodeImpact}`
                     : `AI assessment (not verified): ${option.currentCodeImpact}` + (evidence ? ` | Evidence: ${evidence}` : ""),
                 option
             }));

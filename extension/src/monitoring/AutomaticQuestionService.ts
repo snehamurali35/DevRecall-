@@ -46,9 +46,12 @@ export class AutomaticQuestionService {
                 const [key, job] = next;
                 this.queued.delete(key);
                 try {
-                    await this.process(job.result, job.projectRoot, job.sourceFile);
+                    // Local reviews take minutes; without a sign in the status bar that looks like nothing is happening.
+                    await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "DevRecall" },
+                        progress => this.process(job.result, job.projectRoot, job.sourceFile, message => progress.report({ message })));
                 } catch (error) {
                     console.error("DevRecall automatic question generation failed:", key, error);
+                    void vscode.window.showWarningMessage(`DevRecall could not prepare questions for ${path.basename(key)}: ${String(error).slice(0, 200)} Change and save the file to try again.`);
                 }
             }
         } finally {
@@ -59,7 +62,8 @@ export class AutomaticQuestionService {
     async process(
         result: AnalyzerOutput,
         projectRoot: string,
-        sourceFile: string
+        sourceFile: string,
+        report: (message: string) => void = () => {}
     ): Promise<void> {
 
         // Initially restrict background AI to local Ollama.
@@ -76,7 +80,7 @@ export class AutomaticQuestionService {
         // Keep it on the same serial local-AI queue, separate from deterministic verification.
         try {
             await this.semanticVerification.process(result, projectRoot, sourceFile,
-                () => this.queued.has(sourceFile));
+                () => this.queued.has(sourceFile), report);
         } catch (error) {
             console.error("DevRecall historical semantic review failed:", error);
         }
@@ -113,6 +117,8 @@ export class AutomaticQuestionService {
 
         const fingerprints = new Map((result.analysis.sourceFacts?.methods ?? []).map(method => [method.symbol, discoveryFingerprint(method)]));
 
+        // The warning asks what applies there: fix the code or change the decision. Other questions about that method wait.
+        const undecided = this.semanticVerification.openMethods();
         // Discard questions generated for the old implementation. Methods that did not change are not asked about
         // again, so their unanswered questions stay.
         const unanswered = agentic ? (this.pendingQuestions.get(sourceFile) ?? [])
@@ -140,16 +146,17 @@ export class AutomaticQuestionService {
                         ...await this.semanticVerification.discoveryProbe(projectRoot, index),
                         before: discovery.before,
                         maxMethods: MAX_METHODS_PER_SAVE,
-                        only: new Set([...fingerprints].filter(([symbol, print]) => discovery.asked.get(symbol) !== print).map(([symbol]) => symbol)),
+                        only: new Set([...fingerprints].filter(([symbol, print]) => discovery.asked.get(symbol) !== print && !undecided.has(symbol)).map(([symbol]) => symbol)),
                         superseded: () => this.queued.has(sourceFile),
                         onAsked: symbol => { discovery.asked.set(symbol, fingerprints.get(symbol)!); }
                     }
                 } : undefined);
 
-        const generated = await generator.generate(
+        report("preparing questions");
+        const generated = (await generator.generate(
             result,
             projectRoot
-        );
+        )).filter(question => question.discoveryOrigin !== "ai-discovered" || !undecided.has(question.detection.symbol));
         const questions = [...generated, ...unanswered];
 
         // A newer saved snapshot was received while the model was working.

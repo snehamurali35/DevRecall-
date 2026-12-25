@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { closeEvidence, headline, showEvidence } from "../ui/EvidencePanel";
 import * as path from "node:path";
 import { HistoricalDiagnostics } from "../ui/HistoricalDiagnostics";
 import { reviewProposedAnalyses } from "../ui/AnalysisReview";
@@ -11,6 +12,8 @@ const REVIEW_POLICY_VERSION = 24;
 
 /** Shown to the developer: a conflict, or a changed condition that could not be ruled out. */
 const isFinding = (result?: SemanticReviewResult) => result?.status === "POTENTIAL_CONFLICT" || result?.needsReview === true;
+
+interface OpenWarning { job: SemanticReviewJob; result: SemanticReviewResult; root: string; file: string; symbol: string; current: () => Promise<boolean>; confirmed?: boolean }
 
 /** Readable trace in the Debug Console; generated code is printed as code, not as one JSON line. */
 function logFollowUp(step: FollowUpStep): void {
@@ -31,6 +34,8 @@ export class SemanticVerificationService implements vscode.Disposable {
     private readonly diagnostics = new HistoricalDiagnostics();
     private disposed = false;
     private readonly offered = new Set<string>();
+    /** Warnings the developer has not settled, by job key. While one is open, nothing else is asked about the changed method. */
+    private readonly open = new Map<string, OpenWarning>();
 
     dispose(): void {
         this.disposed = true;
@@ -172,12 +177,12 @@ export class SemanticVerificationService implements vscode.Disposable {
                 .get<boolean>("experimentalSemanticVerification", false);
     }
 
-    async process(output: AnalyzerOutput, root: string, file: string, superseded: () => boolean): Promise<void> {
+    async process(output: AnalyzerOutput, root: string, file: string, superseded: () => boolean, report: (message: string) => void = () => {}): Promise<void> {
         if (!this.enabled(file) || !output.analyzedContentFingerprint) {
             return;
         }
         const { AIProviderFactory, SemanticReviewService, AnalysisToolbox, setAnalysisWorker, planSemanticReviews,
-            fileFingerprint, DecisionStore, semanticDecisionKey, AnalyzerClient, DependencyIndex, eligibleDecision, planDependencyReviews, partitionSemanticReviews, locateHistoricalMethod } = await import("core");
+            fileFingerprint, DecisionStore, semanticDecisionKey, AnalyzerClient, DependencyIndex, eligibleDecision, planDependencyReviews, outsideTheChange, reviewedMethod, partitionSemanticReviews, locateHistoricalMethod } = await import("core");
         const local = AIProviderFactory.createLocalDiscovery();
         if (!local) {
             return;
@@ -243,16 +248,20 @@ export class SemanticVerificationService implements vscode.Disposable {
             cache[key] = {snapshotKey,status,policyVersion:REVIEW_POLICY_VERSION,model,...(isFinding(result) ? {result} : {})};
             changedCache = true;
         };
-        this.diagnostics.reconcile(file,new Set(plan.jobs.map(job => job.key)));
+        const active = new Set(plan.jobs.map(job => job.key));
+        this.diagnostics.reconcile(file,active);
+        for (const [key,warning] of this.open) {
+            if (warning.file === path.resolve(file) && !active.has(key)) this.open.delete(key);
+        }
         for (const item of plan.unchanged) {
-            this.diagnostics.remove(item.key);
+            this.close(item.key);
             if (cache[item.key]?.snapshotKey !== item.snapshotKey) {
                 // Returning to the original implementation resets the warning episode.
                 mark(item.key,item.snapshotKey,"UNCHANGED");
             }
         }
         for (const item of plan.unavailable) {
-            this.diagnostics.remove(item.key);
+            this.close(item.key);
             if (cache[item.key]?.snapshotKey === item.snapshotKey) {
                 continue;
             }
@@ -275,6 +284,7 @@ export class SemanticVerificationService implements vscode.Disposable {
                 : semanticDecisionKey(remembered) === semanticDecisionKey(job.decision)));
         };
         const showDiagnostic = async (job: SemanticReviewJob, result: SemanticReviewResult) => {
+            this.open.set(job.key,{job,result,root,file:path.resolve(file),symbol:reviewedMethod(job).symbol,current:() => jobCurrent(job,true)});
             const location = locateHistoricalMethod(output.analysis.sourceFacts,root,file,job);
             if (!location) return false;
             const original = index?.method(job.decision.source.file,job.decision.source.symbol);
@@ -287,15 +297,23 @@ export class SemanticVerificationService implements vscode.Disposable {
         // Set by the "test generated analysis" launch configuration: review every save, and always investigate.
         const testing = process.env.DEVRECALL_TEST_INVESTIGATION === "1";
         const pending: SemanticReviewJob[] = [];
+        const outside = testing ? new Map<SemanticReviewJob, SemanticReviewJob>() : outsideTheChange(plan.jobs);
         let reused = 0;
         for (const job of plan.jobs) {
             if (!await isCurrent()) break;
+            const about = outside.get(job);
+            if (about) {
+                console.log("DevRecall: Not reviewed:", job.decision.id, "- the change is about what", about.decision.id, "decides.");
+                this.close(job.key);
+                mark(job.key,job.snapshotKey,"NOT_CONCERNED");
+                continue;
+            }
             const cached = cache[job.key];
             const cacheMatches = !testing && cached?.snapshotKey === job.snapshotKey &&
                 cached.policyVersion === REVIEW_POLICY_VERSION && cached.model === model;
             if (cached && cacheMatches && cached.status !== "POTENTIAL_CONFLICT" && !isFinding(cached.result)) {
                 reused++;
-                this.diagnostics.remove(job.key);
+                this.close(job.key);
                 continue;
             }
             // Restore the warning at the *current* declaration line without another
@@ -306,12 +324,12 @@ export class SemanticVerificationService implements vscode.Disposable {
                     const shown = await showDiagnostic(job,cached.result);
                     if (!shown) this.diagnostics.remove(job.key);
                 } else {
-                    this.diagnostics.remove(job.key);
+                    this.close(job.key);
                 }
                 reused++;
                 continue;
             }
-            this.diagnostics.remove(job.key);
+            this.close(job.key);
             pending.push(job);
         }
         console.log("DevRecall: Historical review plan:", {
@@ -333,7 +351,7 @@ export class SemanticVerificationService implements vscode.Disposable {
             onStep:logFollowUp
         });
         const batches = partitionSemanticReviews(pending);
-        let completed = 0;
+        let completed = 0, failed = 0;
         for (const [i,batch] of batches.entries()) {
             if (!await isCurrent()) {
                 break;
@@ -347,6 +365,7 @@ export class SemanticVerificationService implements vscode.Disposable {
                 }
             }
             if (!ready.length) continue;
+            report(`checking earlier decisions (${batches.slice(0,i).flat().length} of ${pending.length} done)`);
             console.log("DevRecall: Historical review batch",i+1,"of",batches.length,ready.map(job => job.decision.id));
             try {
                 const outcomes = reviewer.reviewWithRecovery(ready,jobCurrent,(job,reason) => {
@@ -356,6 +375,7 @@ export class SemanticVerificationService implements vscode.Disposable {
                     if (!await isCurrent()) break;
                     if (!result) {
                         console.warn("DevRecall: Incomplete historical review (retry on later save):",job.decision.id,failure);
+                        if (!/superseded/.test(failure ?? "")) { failed++; }
                         continue;
                     }
                     if (!await jobCurrent(job)) {
@@ -364,14 +384,14 @@ export class SemanticVerificationService implements vscode.Disposable {
                     }
                     console.log("DevRecall: Historical semantic result", JSON.stringify(result,null,2));
                     if (isFinding(result)) {
-                        const shown = await showDiagnostic(job,result);
+                        await showDiagnostic(job,result);
                         if (!await jobCurrent(job)) {
-                            this.diagnostics.remove(job.key);
+                            this.close(job.key);
                             continue;
                         }
-                        this.present(job,result,shown);
+                        this.present(job,result);
                     } else {
-                        this.diagnostics.remove(job.key);
+                        this.close(job.key);
                     }
                     mark(job.key,job.snapshotKey,result.status,result);
                     completed++;
@@ -379,7 +399,11 @@ export class SemanticVerificationService implements vscode.Disposable {
             } catch (error) {
                 // Failed batches are not cached as reviewed. A subsequent save can retry them.
                 console.error("DevRecall historical semantic provider failed:",error);
+                failed += ready.length;
             }
+        }
+        if (failed && await isCurrent()) {
+            void vscode.window.showWarningMessage(`DevRecall could not check ${failed} of ${pending.length} earlier decision(s), for example because the local model took too long. They are checked again at the next change you save.`);
         }
         if (pending.length) {
             console.log("DevRecall: Historical reviews completed:",completed,"of",pending.length,
@@ -408,32 +432,98 @@ export class SemanticVerificationService implements vscode.Disposable {
         }
     }
 
-    private present(job: SemanticReviewJob, result: SemanticReviewResult, hasDiagnostic: boolean): void {
-        const requirement = job.decision.requirement ?? job.decision.reason;
-        const baselineNote = result.baselineKind === "legacy-citations-only"
-            ? "The original evidence is partial; this is a possible current conflict, not proof of a newly introduced bug."
-            : "AI assessment of bounded changed evidence, not a verified violation.";
-        const conflict = result.status === "POTENTIAL_CONFLICT";
-        const questions = (result.followUp ?? []).map(step => step.question + "\n  " + step.outcome).join("\n");
-        const detail = [
-            "Remembered requirement: " + requirement,
-            (conflict ? "Potential conflict: " : "Needs your review: ") + result.explanation,
-            ...(result.change ? ["Computed change: " + result.change] : []),
-            "Possible consequence: " + (result.consequence ?? job.decision.consequence),
-            ...(questions ? ["Follow-up questions:\n" + questions] : []),
-            "Evidence:\n" + result.evidence.map(fact => fact.kind + ": " + fact.text).join("\n"),
-            baselineNote
-        ].join("\n\n");
+    private present(job: SemanticReviewJob, result: SemanticReviewResult): void {
+        const decided = (job.decision.requirement ?? job.decision.reason).replace(/\s*Reason: .*$/s,"").replace(/\.$/,"");
         void Promise.resolve(vscode.window.showWarningMessage(
-            (conflict ? "DevRecall: Potential historical requirement conflict (AI assessment): "
-                : "DevRecall: A condition behind a remembered requirement changed: ") + result.explanation,
-            "Review Evidence", ...(hasDiagnostic ? ["Go to Code"] : [])
+            `DevRecall: This ${result.status === "POTENTIAL_CONFLICT" ? "goes" : "may go"} against your decision "${decided.length > 160 ? decided.slice(0,160) + "…" : decided}". ${headline(job,result)}.`,
+            "Fix the code", "Change the decision", "Review Evidence"
         )).then(async action => {
-            if (action === "Go to Code") {
-                await this.diagnostics.reveal(job.key);
+            if (action === "Fix the code") {
+                await this.fixCode(job.key);
+            } else if (action === "Change the decision") {
+                await this.changeDecision(job.key);
             } else if (action === "Review Evidence") {
-                await vscode.window.showInformationMessage("DevRecall historical review", {modal:true,detail});
+                this.review(job.key);
             }
-        }).catch((error: unknown) => console.error("DevRecall: Could not display historical evidence.",error));
+        }).catch((error: unknown) => console.error("DevRecall: Could not handle the choice about a warning.",error));
+    }
+
+    /** Methods whose change goes against a decision, until the developer fixed the code or changed the decision. */
+    openMethods(): Set<string> {
+        return new Set([...this.open.values()].map(warning => warning.symbol));
+    }
+
+    /** The evidence of an open warning, also from its entry in Problems. */
+    review(decisionIdOrKey: string): void {
+        const warning = this.open.get(decisionIdOrKey) ?? [...this.open.values()].find(item => item.job.decision.id === decisionIdOrKey);
+        if (!warning) {
+            void vscode.window.showInformationMessage("DevRecall: This warning is no longer current.");
+            return;
+        }
+        const { job, result } = warning;
+        showEvidence(job,result,{ fix: () => this.fixCode(job.key), change: () => this.changeDecision(job.key) });
+    }
+
+    private close(key: string): void {
+        this.diagnostics.remove(key);
+        this.open.delete(key);
+    }
+
+    private async stillOpen(key: string): Promise<OpenWarning | undefined> {
+        const warning = this.open.get(key);
+        if (warning && await warning.current()) { return warning; }
+        void vscode.window.showInformationMessage("DevRecall: The code or the decision has changed since this warning. Save the file to check it again.");
+        return undefined;
+    }
+
+    /** The earlier decision still counts. The warning stays until the code follows it again. */
+    private async fixCode(key: string): Promise<void> {
+        const warning = this.open.get(key);
+        if (warning && !warning.confirmed && await warning.current()) {
+            const { DecisionStore } = await import("core");
+            warning.confirmed = true;
+            await new DecisionStore(warning.root).confirmAgain(warning.job.decision.id,new Date().toISOString().slice(0,10) + `, when ${headline(warning.job,warning.result)}`);
+        }
+        await this.diagnostics.reveal(key);
+    }
+
+    /** The code stays. The model proposes what applies from now on, and the selected intent replaces the earlier decision. */
+    private async changeDecision(key: string): Promise<void> {
+        const warning = await this.stillOpen(key);
+        if (!warning) { return; }
+        const { AIProviderFactory, AnalyzerClient, DecisionStore, proposeIntents, changedDecision, reviewedMethod } = await import("core");
+        const { job, result, root } = warning, { decision } = job, local = AIProviderFactory.createLocalDiscovery();
+        if (!local) { return; }
+        const source = path.resolve(root,decision.source.file), store = new DecisionStore(root);
+        try {
+            const proposed = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "DevRecall: Preparing new intents for this decision..." }, async () => {
+                const analyzer = new AnalyzerClient(this.analyzerPath), output = await analyzer.analyze(source,root), changed = path.resolve(root,reviewedMethod(job).file);
+                const linked = changed === source ? undefined : await analyzer.analyze(changed,root);
+                const others = (await store.load()).decisions.filter(d => d.status === "accepted" && d.id !== decision.id && d.source.symbol === decision.source.symbol).map(d => d.requirement ?? d.reason);
+                return { output, intents: await proposeIntents(local,job,result,[output,linked].flatMap(item => item?.analysis.sourceFacts?.code ?? []),others) };
+            });
+            if (!proposed.intents.length) {
+                const again = await vscode.window.showWarningMessage("DevRecall: The local model proposed no usable intent. Nothing was saved and the warning stays open.","Try Again");
+                if (again) { await this.changeDecision(key); }
+                return;
+            }
+            const picked = await vscode.window.showQuickPick([
+                ...proposed.intents.map(intent => ({ label: intent.label, detail: `Saves: ${intent.rule}. Reason: ${intent.reason}`, intent })),
+                { label: "None of these", detail: "Saves nothing. The warning stays open.", intent: undefined }
+            ], { title: "What applies from now on?", placeHolder: "Replaces: " + (decision.requirement ?? decision.reason), ignoreFocusOut: true });
+            if (!picked?.intent || !await this.stillOpen(key)) { return; }
+            const next = changedDecision(job,result,picked.intent,proposed.output.analysis,root);
+            const dependencies = await this.captureDependencies(next,proposed.output,root,source);
+            if (dependencies) { next.dependencies = dependencies; }
+            if (!await this.stillOpen(key)) { return; }
+            await store.replace(next,decision.id);
+            console.log("DevRecall: Decision changed:",JSON.stringify(next,null,2));
+            this.close(key);
+            closeEvidence(decision.id);
+            void vscode.window.showInformationMessage("DevRecall: Saved. Later changes are checked against: " + next.requirement);
+        } catch (error) {
+            console.error("DevRecall: The decision could not be changed.",error);
+            void vscode.window.showWarningMessage("DevRecall: The decision was not changed. " + String(error).slice(0,200));
+        }
     }
 }

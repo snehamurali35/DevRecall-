@@ -129,8 +129,8 @@ async function logicRun(item, plan, asks, functions = [], decided = []) {
 const portions = { decision: "Lines are stored in portions, so a failure leaves part of the import behind", method: "SupplierImport#run", detail: "if (batch.size() == BATCH) { products.saveAll(batch); batch.clear(); }",
     unclear: "Why part of a file may stay stored", reasons: ["Most prices are new", "The file is too large"], look: "Who starts the import, and whether it runs again" };
 const whyPortions = { question: "SupplierImport#run stores every BATCH lines with products.saveAll, and NightJob#night starts it with the newest file. Why may part of a file stay stored when a later portion fails?", explanation: "NightJob#night does not start the same file again.",
-    answers: [{ label: "Yes, most prices should be new in the morning", rule: "SupplierImport#run must store each portion of BATCH lines with products.saveAll and keep it when a later one fails", fits: true, reason: "Customers see new prices for most products", consequence: "One bad line keeps all prices old." },
-        { label: "A file is stored completely or not at all", rule: "SupplierImport#run must call products.saveAll once with all lines of a file", fits: false, reason: "Purchasing can trust that a file is complete.", consequence: "Nobody knows which prices are new." }] };
+    answers: [{ label: "Yes, most prices should be new in the morning", rule: "SupplierImport#run must store each portion of BATCH lines with products.saveAll and keep it when a later one fails", fits: true, reason: "Customers see new prices for most products", ifBroken: "One bad line keeps all prices old." },
+        { label: "A file is stored completely or not at all", rule: "SupplierImport#run must call products.saveAll once with all lines of a file", fits: false, reason: "Purchasing can trust that a file is complete.", ifBroken: "Nobody knows which prices are new." }] };
 const starters = { question: "Who starts the import?", name: "starters", params: [], code: 'function analyze(data, params) { return {answer: "Who starts it", findings: data.methods.filter(m => m.calls.includes("supplierImport.run")).map(m => m.owner + "#" + m.name + " starts it")}; }' };
 
 test("a large piece of new code is asked about by the decisions its logic rests on", { timeout: 180000 }, async () => {
@@ -156,8 +156,8 @@ test("after a change the logic is asked about, not the difference; a broken deci
     const restore = { decision: "A deleted note stays in the database", method: "NoteService#delete", detail: "", unclear: "Why", reasons: ["a", "b"], look: "" };
     const deleted = SEEN_LOGIC_CASES.find(item => item.id === "note-really-deleted"), line = deleted.edits[0][2].match(/\w+\.\w+\(\w*\)/)[0], call = line.split("(")[0];
     const ask = { question: `NoteService#delete removes a note with ${call}. Why is nothing of the note kept?`, explanation: "Nothing is left of it.", answers: [
-        { label: "Users expect deleted notes to be gone", rule: `NoteService#delete must remove the note with ${call}`, fits: true, reason: "Users can rely on it that nobody reads a deleted note.", consequence: "Private notes stay readable." },
-        { label: "A note has to stay for a while", rule: `NoteService#delete must not call ${call} before the user had time to restore the note`, fits: false, reason: "Users can undo a mistake.", consequence: "Notes are lost." }] };
+        { label: "Users expect deleted notes to be gone", rule: `NoteService#delete must remove the note with ${call}`, fits: true, reason: "Users can rely on it that nobody reads a deleted note.", ifBroken: "Private notes stay readable." },
+        { label: "A note has to stay for a while", rule: `NoteService#delete must not call ${call} before the user had time to restore the note`, fits: false, reason: "Users can undo a mistake.", ifBroken: "Notes are lost." }] };
     const { questions, prompts } = await logicRun(deleted, [{ ...restore, detail: line }], [{ ...ask, question: "Was this intentional?" }, ask]);
     assert.match(prompts.ask[1], /Your last question was refused: it asks whether something is intentional/);
     assert.deepEqual(questions.map(q => Boolean(q.detection.evidence.earlier)), [true, false]);
@@ -180,7 +180,7 @@ test("a decision behind the logic is linked to the properties it speaks of, and 
         files: { ...java("Visit", "    private boolean cancelled;\n\n    public boolean isCancelled() {\n        return cancelled;\n    }\n\n    public void setCancelled(boolean cancelled) {\n        this.cancelled = cancelled;\n    }"), ...java("ReminderJob", "") },
         edits: [["ReminderJob", "public class ReminderJob {\n", "public class ReminderJob {\n    private final Mailer mailer;\n\n    public void remind(Visit visit) {\n        if (visit.isCancelled()) {\n            return;\n        }\n        mailer.send(visit);\n    }\n"]] };
     const plan = { decision: "Cancelled visits get no reminder", method: "ReminderJob#remind", detail: "if (visit.isCancelled()) {", unclear: "Why", reasons: ["a", "b"], look: "Who cancels" };
-    const answer = (label, rule, fits) => ({ label, rule, fits, reason: "Customers do not come in vain.", consequence: "Customers come in vain." });
+    const answer = (label, rule, fits) => ({ label, rule, fits, reason: "Customers do not come in vain.", ifBroken: "Customers come in vain." });
     const ask = { question: "ReminderJob#remind returns before mailer.send when visit.isCancelled(). Why is there no reminder?", explanation: "mailer.send is skipped.",
         answers: [answer("Nobody comes", "ReminderJob#remind must not call mailer.send if visit.isCancelled()", true), answer("Remind everybody", "ReminderJob#remind must call mailer.send for every visit", false)] };
     const { questions: [first] } = await logicRun(item, [plan], [ask]);
@@ -189,4 +189,51 @@ test("a decision behind the logic is linked to the properties it speaks of, and 
         source: { file: "ReminderJob.java", symbol: first.detection.symbol, fingerprint: "sha256:other", patternId: "AI_DISCOVERED_CONCERN" } };
     const { questions } = await logicRun(item, [plan], [ask], [], [answered]);
     assert.ok(!questions.some(q => q.question.question === ask.question));
+});
+
+test("rules that qwen saved in the demo are completed: both sides of a condition, the value that is set, what goes wrong", { timeout: 180000 }, async () => {
+    const body = "    private static final int FREE_HOURS = 24;\n\n    public void cancel(Appointment appointment) {\n        if (appointment.isCancelled()) {\n            return;\n        }\n        appointment.setCancelled(true);\n        appointments.save(appointment);\n        if (appointment.getHoursUntilStart() >= FREE_HOURS) {\n            payments.refund(appointment);\n        }\n    }";
+    const item = { ...SEEN_LOGIC_CASES[0], id: "cancellation-demo", at: ["CancellationDesk", "cancel"], edits: [], files: { "CancellationDesk.java": `package demo;\n\npublic class CancellationDesk {\n${body}\n}\n` } };
+    const point = detail => ({ decision: "d", method: "CancellationDesk#cancel", detail, unclear: "u", reasons: ["a", "b"], look: "" });
+    const answer = (label, rule, fits, reason, ifBroken) => ({ label, rule: "CancellationDesk#cancel must " + rule, fits, reason, ifBroken });
+    const other = answer("Customers may cancel at any time", "call payments.refund for every cancelled appointment", false, "Customers trust the practice.", "Customers lose money.");
+    const refund = (rule, ifBroken) => ({ question: "CancellationDesk#cancel calls payments.refund when appointment.getHoursUntilStart() is FREE_HOURS or more. Why does money go back only then?", explanation: "FREE_HOURS is 24.",
+        answers: [answer("Refund from 24 hours", rule, true, "Business wants to ensure fair refund policies by issuing refunds for cancellations made 24 hours or more before the start", ifBroken), other] });
+    const short = refund("issue a refund if appointment.getHoursUntilStart() is 24 or more", "Refunds are issued for cancellations made exactly 24 hours before the start."), full = refund("call payments.refund only if appointment.getHoursUntilStart() is 24 or more", "The practice pays back appointments it can no longer fill.");
+    const hours = point("if (appointment.getHoursUntilStart() >= FREE_HOURS) { payments.refund(appointment); }");
+
+    const fixed = await logicRun(item, [hours], [short, full]);
+    assert.match(fixed.prompts.ask[1], /says nothing about the other case\. Write "only if"/);
+    assert.match(fixed.prompts.ask[1], /describes what happens when the rule is followed/);
+    assert.match(fixed.questions[0].question.options[0].requirement, /payments\.refund only if/);
+    // Not improved, or answered with something unusable: a rule that covers one side is still better than no question.
+    for (const second of [short, {}]) assert.match((await logicRun(item, [hours], [short, second])).questions[0].question.options[0].requirement, /issue a refund if/);
+    // A complete question is not sent back.
+    assert.equal((await logicRun(item, [hours], [full])).prompts.ask.length, 1);
+
+    const order = rule => ({ question: "CancellationDesk#cancel calls appointments.save before payments.refund. Why in this order?", explanation: "Both follow each other.",
+        answers: [answer("Save first", rule, true, "Accounting finds a cancellation for every refund.", "Money goes back for an appointment that nobody cancelled."), other] });
+    const state = await logicRun(item, [point("appointment.setCancelled(true);\nappointments.save(appointment);")], [order("save the appointment before calling payments.refund"), order("call appointment.setCancelled(true) and appointments.save before payments.refund")]);
+    assert.match(state.prompts.ask[1], /leaves out setCancelled\(true\), which belongs to this decision/);
+    assert.match(state.questions[0].question.options[0].requirement, /setCancelled\(true\) and appointments\.save/);
+
+    const twice = question => ({ question, explanation: "It returns early.", answers: [answer("Nothing happens twice", "check if the appointment is already cancelled with appointment.isCancelled() before proceeding", true, "Customers get their money once.", "Customers are refunded twice."), other] });
+    const checked = await logicRun(item, [point("if (appointment.isCancelled()) { return; }")], [twice("CancellationDesk#cancel prevents re-scheduling of cancelled appointments with appointment.isCancelled(). Why is this done?"), twice("CancellationDesk#cancel returns at once when appointment.isCancelled(). Why?")]);
+    assert.match(checked.prompts.ask[1], /refused: the question states a purpose\. Say only what the code does[^;]*\. Correct it/);
+    assert.match(checked.questions[0].question.question, /returns at once/);
+
+    // Step 5 of the demo: the order of saving and refunding is decided already, and it is no answer to a question about setCancelled.
+    const accepted = [{ id: "DEC-1", status: "accepted", considerationId: "discovery:other", title: "t", reason: "r", requirement: "CancellationDesk#cancel must save the appointment before calling payments.refund. Reason: Records are complete.", evidence: [], dependencies: [],
+        source: { file: "CancellationDesk.java", symbol: "demo.CancellationDesk#cancel(Appointment)", fingerprint: "sha256:other", patternId: "AI_DISCOVERED_CONCERN" } }];
+    const set = answer("Reminders read the stored value", "call appointment.setCancelled(true) before appointments.save", true, "The desk finds every cancelled appointment.", "Customers are reminded of a visit they cancelled.");
+    const old = answer("Save the appointment before refunding", "save the appointment before calling payments.refund", true, "Accounting finds it.", "Money goes back twice.");
+    const purpose = answers => ({ question: "CancellationDesk#cancel calls appointment.setCancelled(true) before appointments.save. Why is it set before saving?", explanation: "Both follow each other.", answers });
+    const marked = point("appointment.setCancelled(true);"), runDecided = (...asks) => logicRun(item, [marked], asks, [], accepted);
+    const better = await runDecided(purpose([old, other]), purpose([set, other]));
+    assert.match(better.prompts.ask[0], /Decided already\. Do not offer these[\s\S]*save the appointment before calling payments\.refund/);
+    assert.match(better.prompts.ask[1], /"Save the appointment before refunding" is decided already/);
+    assert.deepEqual(better.questions[0].question.options.map(option => option.label), [set.label, other.label]);
+    // Never improved: the repeated answer goes. Without another one that describes the code, there is nothing left to ask.
+    assert.deepEqual((await runDecided(purpose([old, set, other]))).questions[0].question.options.map(option => option.label), [set.label, other.label]);
+    assert.ok(!(await runDecided(purpose([old, other]))).questions.some(q => q.question.options.some(option => option.label === old.label)));
 });

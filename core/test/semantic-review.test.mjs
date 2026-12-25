@@ -392,3 +392,60 @@ test("approval review rejects unrelated copied example despite valid C/R citatio
     assert.equal(outcome.result.status,"POTENTIAL_CONFLICT");
     assert.ok(outcome.result.evidence.some(f=>f.kind==="delta"));
 });
+
+test("real run: a dropped 24-hour check is about the 24-hour decision, not about every decision on the method", async () => {
+    const { outsideTheChange } = await import("../dist/semantic/SemanticEvidence.js"), { changeSubject, concern } = await import("../dist/semantic/DeltaFacts.js");
+    /** cancel(): return when cancelled, mark, save, refund with 24 hours or more. */
+    const facts = ({ mark = true, hours = true, guard = true, first = "save" } = {}) => {
+        const calls = [...(guard ? ["appointment.isCancelled"] : []), ...(mark ? ["appointment.setCancelled"] : []), ...(first === "save" ? ["appointments.save"] : []), ...(hours ? ["appointment.getHoursUntilStart"] : []), "payments.refund", ...(first === "save" ? [] : ["appointments.save"])];
+        const open = guard ? "!`appointment.isCancelled()`" : "true";
+        return [...(guard ? ["Business: Guard: appointment.isCancelled()"] : []), ...(hours ? ["Business: Guard: appointment.getHoursUntilStart() >= FREE_HOURS", "Constant used: FREE_HOURS = 24"] : []),
+            ...calls.flatMap((call, i) => [`Lexical call ${i + 1}: ${call}`, `Call occurrences: ${call} = 1`, `Reach condition: ${call} · ${call === "appointment.isCancelled" ? "true" : open + (hours && call === "payments.refund" ? " && !`appointment.getHoursUntilStart() < FREE_HOURS`" : "")}`]),
+            "Business fact coverage: complete bounded lexical extraction", "Call context coverage: complete bounded lexical shape", "Boolean logic coverage: complete"];
+    };
+    const decisions = { guard: ["CancellationDesk#cancel must check if the appointment is already cancelled with `appointment.isCancelled()` before proceeding. Reason: Prevents duplicate cancellations and potential refund issues.", "demo.Appointment#cancelled"],
+        hours: ["CancellationDesk#cancel must issue a refund if appointment.getHoursUntilStart() is 24 or more. Reason: Fair refunds.", "demo.Appointment#hoursUntilStart"],
+        order: ["CancellationDesk#cancel must save the appointment before calling payments.refund. Reason: Maintains accurate records."],
+        mark: ['CancellationDesk#cancel must keep the condition "true"; with appointment.isCancelled() = false, appointment.getHoursUntilStart() = 24 it calls appointment.setCancelled(true), then appointments.save(appointment). Reason: Recorded first.', "demo.Appointment#cancelled"],
+        never: ["CancellationDesk#cancel must never call payments.refund twice for one appointment"], words: ["Late cancellations cost the customer the full price"] };
+    const skipped = (after, names = Object.keys(decisions)) => {
+        const jobs = names.map(id => ({ decision: { id, requirement: decisions[id][0], reason: "", ...(decisions[id][1] ? { dataKeys: [decisions[id][1]] } : {}), source: { file: "CancellationDesk.java", symbol: "demo.CancellationDesk#cancel(Appointment)" } }, versions: { before: { facts: facts() }, after: { facts: after } } }));
+        return Object.fromEntries([...outsideTheChange(jobs)].map(([job, about]) => [job.decision.id, about.decision.id]));
+    };
+    assert.deepEqual(skipped(facts({ hours: false })), { guard: "hours", order: "hours", mark: "hours" });
+    // Without a decision the change is about, every decision is reviewed.
+    assert.deepEqual(skipped(facts({ hours: false }), ["guard", "order", "mark"]), {});
+    // Two changes at once: only the order, which neither of them touches, is left out.
+    assert.deepEqual(skipped(facts({ hours: false, guard: false })), { order: "guard" });
+    // Another order of the same calls: nothing is left out.
+    assert.deepEqual(skipped(facts({ hours: false, first: "refund" })), {});
+    const { names } = changeSubject(facts(), facts({ mark: false }));
+    assert.deepEqual([...names], ["setCancelled"]);
+    assert.deepEqual(["guard", "hours", "order"].map(id => concern({ requirement: decisions[id][0], reason: "", dataKeys: decisions[id].slice(1) }, names)), [5, 0, 0]);
+});
+
+test("a changed decision: the model proposes intents that fit the code, and the selected one replaces the decision", async () => {
+    const { proposeIntents, changedDecision } = await import("../dist/discovery/ChangedIntent.js"), symbol = "demo.CancellationDesk#cancel(Appointment)";
+    const requirement = "CancellationDesk#cancel must call payments.refund only if appointment.getHoursUntilStart() >= FREE_HOURS. Reason: Fair refunds.";
+    const guard = ["Business: Guard: appointment.getHoursUntilStart() >= FREE_HOURS", "Call occurrences: appointment.getHoursUntilStart = 1"], call = "Call occurrences: payments.refund = 1";
+    const job = { decision: { id: "DEC-1", category: "refunds", considerationId: "discovery:logic-refund", requirement, reason: requirement, dataKeys: ["demo.Appointment#hoursUntilStart"], source: { file: "CancellationDesk.java", symbol } }, versions: { before: { facts: [...guard, call] }, after: { facts: [call] } } };
+    const result = { headline: 'no longer checks "appointment.getHoursUntilStart() >= FREE_HOURS"', explanation: "The condition is gone." }, code = "class CancellationDesk { void cancel(Appointment appointment) { payments.refund(appointment); } }";
+    const intent = (label, rule, reason) => ({ label, rule, reason, ifBroken: "Customers lose money." }), always = "CancellationDesk#cancel must call payments.refund for every appointment";
+    const prompts = [], replies = [
+        [intent("Late ones pay.", "CancellationDesk#cancel must refund if appointment.getHoursUntilStart() is large", "The slot stays empty."), intent("Other method.", "Desk must refund", "x y"), intent("Invented.", "CancellationDesk#cancel must call payments.refundAll for every appointment", "Customers are happy")],
+        [intent("Every cancellation is refunded, because customers should not lose money.", always + ".", "Customers never pay for nothing."), intent("Every cancellation is refunded for now.", always, "Staff need no exceptions during the change")]
+    ];
+    const intents = await proposeIntents({ generate: async prompt => { prompts.push(prompt); return { intents: replies[prompts.length - 1] }; } }, job, result, [code], []);
+    assert.equal(prompts.length, 2);
+    for (const why of ["getHoursUntilStart, which the code no longer checks", 'start with "CancellationDesk#cancel must"', "refundAll is not in the code"]) assert.ok(prompts[1].includes(why), why);
+    assert.deepEqual(intents.map(item => [item.rule, item.reason]), [[always, "Customers never pay for nothing."], [always, "Staff need no exceptions during the change."]]);
+
+    const method = { symbol, methodName: "cancel", hasBody: true, lineNumber: 1, annotations: [], unresolvedAnnotations: [], calls: ["payments.refund"], dataAccesses: [] };
+    const next = changedDecision(job, result, intents[0], { detections: [], sourceFacts: { filePath: "/p/CancellationDesk.java", methods: [method] } }, "/p");
+    assert.deepEqual([next.status, next.requirement, next.dataKeys, next.source.file, next.condition], ["accepted", always + ". Reason: Customers never pay for nothing.", undefined, "CancellationDesk.java", null]);
+    assert.match(next.considerationId, /^discovery:logic-refund-[0-9a-f]{6}$/);
+    assert.ok(next.semanticBaseline.facts.some(fact => fact.includes("payments.refund")) && next.evidence.some(item => item.includes("Replaces DEC-1")));
+
+    // Nothing usable: nothing is offered, so nothing can be saved.
+    assert.deepEqual(await proposeIntents({ generate: async () => ({ intents: replies[0] }) }, job, result, [code], []), []);
+});

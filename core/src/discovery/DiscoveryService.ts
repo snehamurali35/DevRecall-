@@ -12,8 +12,8 @@ import { controlContextFacts } from "../semantic/ControlContext.js";
 import { DISCOVERY_PATTERN, isQuestionReviewed, methodFingerprint, summarizeDiscoveryFeedback } from "./DiscoveryEvidence.js";
 import type { InvestigatedSource } from "./Provenance.js";
 import type { MethodCase } from "./MethodCases.js";
-import { affected, mismatched, sameDecision, untrue, versionOf, withoutFalseReason } from "./AnswerCheck.js";
-import { logicQuestion, worded, wordingPrompt, wordingSchema } from "./QuestionWording.js";
+import { affected, decidedAlready, mismatched, sameDecision, untrue, versionOf, withoutFalseReason } from "./AnswerCheck.js";
+import { incomplete, logicQuestion, worded, wordingPrompt, wordingSchema } from "./QuestionWording.js";
 import { caseImpact, intentPrompt, intentSchema, type LogicDecision, changeQuestion, earlierQuestion, fittingCase, specificPrompt, specificSchema, unspecific, type Draft } from "./SpecificQuestions.js";
 
 type Obj = Record<string, unknown>;
@@ -121,7 +121,7 @@ function option(value: unknown, checks: SupportedCheck[], specific = false, exam
     const known = version && (version === "earlier" ? example!.before! : example!.result), expected = known ? string(known, 200) : specific && example ? string(given.expected, 200) : undefined;
     if (specific && !requirement) return undefined;
     // What the current code does in the case is known, so it is stated instead of estimated by the model.
-    const raw: Obj = specific ? { ...given, reason: requirement, currentCodeImpact: (builtIn && !example && string(given.currentCodeImpact)) || caseImpact(example, expected) } : given;
+    const raw: Obj = specific ? { ...given, reason: requirement, currentCodeImpact: (builtIn && !example && string(given.currentCodeImpact)) || caseImpact(example, given.keepsEarlier ? undefined : expected, version === "earlier") } : given;
     const label = string(raw.label), reason = string(raw.reason), consequence = string(raw.consequence),
         currentCodeImpact = string(raw.currentCodeImpact);
  
@@ -158,8 +158,10 @@ export interface ProbedMethod {
     constants: string[];
     /** What changed since the method was last asked about, citable as M1.D1, ... */
     changes: string[];
-    /** What the developer decided about this method before, citable as M1.E1, ... `conflict` when verification saw the change break it. */
+    /** What the developer decided about this method before, citable as M1.E1, ... `conflict` for the one the change is about: it is asked whether it still holds. */
     earlier: { id: string; text: string; conflict: boolean }[];
+    /** Verification saw the change break a decision, whether or not it is clear which one it is about. */
+    reported?: boolean;
     /** More runs, to test the rules of the answers on. */
     trials?: MethodCase[];
     /** Something this and another method did together before the change and no longer do. */
@@ -415,15 +417,18 @@ ${JSON.stringify(input)}`;
         }
 
         if (!probed) return this.accept(await this.provider.generate(prompt, DISCOVERY_SCHEMA), anchors, output, root, checks, catalogQuestions, limit, augment, () => {});
+        const decided = output.memory.decisions.filter(d => d.status === "accepted" && d.source.symbol === anchors[0].method.symbol && path.resolve(root, d.source.file) === path.resolve(source.filePath)).slice(-8).map(d => d.requirement ?? d.reason);
         const accept = (reply: unknown, builtIn: boolean) => this.accept(reply, anchors, output, root, checks, catalogQuestions, limit, augment, () => {}, builtIn);
+        // Changed back to the version a decision was made on, for example after a warning: that has been answered.
+        const decidedHere = output.memory.decisions.some(d => d.status === "accepted" && d.source.symbol === anchors[0].method.symbol && d.semanticBaseline?.methodFingerprint === methodFingerprint(anchors[0].method) &&
+            semanticFacts(anchors[0].method).every(fact => d.semanticBaseline!.facts.includes(fact)));
+        if (decidedHere && probed.changes.length && !probed.reported) return [];
         if (augment?.logic) {
-            const asked = [...probed.earlier.some(item => item.conflict) ? await this.askAboutChange(anchors, probed, input, limit, accept, true) : [], ...await this.askAboutLogic(anchors[0], augment.logic, accept)];
+            const asked = [...probed.reported || probed.earlier.some(item => item.conflict) ? await this.askAboutChange(anchors, probed, input, limit, accept, decided, true) : [], ...await this.askAboutLogic(anchors[0], augment.logic, accept, decided)];
             if (asked.length || !augment.logic.decisions.length) return asked;
         }
-        // Changed back to the version a decision was made on, for example after a warning: that has been answered.
-        if (augment?.logic && output.memory.decisions.some(d => d.status === "accepted" && d.source.symbol === anchors[0].method.symbol && d.semanticBaseline?.methodFingerprint === methodFingerprint(anchors[0].method) &&
-            semanticFacts(anchors[0].method).every(fact => d.semanticBaseline!.facts.includes(fact)))) return [];
-        if (probed.change) return this.askAboutChange(anchors, probed, input, limit, accept);
+        if (augment?.logic && decidedHere) return [];
+        if (probed.change) return this.askAboutChange(anchors, probed, input, limit, accept, decided);
         // A small model corrects a vague question when told what is missing; it seldom avoids one unprompted.
         const problems: string[] = [], refused: unknown[] = [];
         const request = async (corrections: string[]) => this.accept(await this.provider.generate(specificPrompt(input, probed, limit, corrections),
@@ -445,16 +450,20 @@ ${JSON.stringify(input)}`;
     }
 
     /** Why the method works the way it does. The answers are different intents, whether or not anything changed. */
-    private async askAboutLogic({ id, method, facts }: Anchor, { code, decisions }: NonNullable<DiscoveryAugment["logic"]>, accept: (reply: unknown, builtIn: boolean) => GeneratedQuestion[]): Promise<GeneratedQuestion[]> {
+    private async askAboutLogic({ id, method, facts }: Anchor, { code, decisions }: NonNullable<DiscoveryAugment["logic"]>, accept: (reply: unknown, builtIn: boolean) => GeneratedQuestion[], decided: string[]): Promise<GeneratedQuestion[]> {
         const asked: GeneratedQuestion[] = [], shown = facts.filter(fact => fact.origin || /^(?:Changed|Generated analysis|Earlier decision|Constant|Call): |^Generated analysis/.test(fact.text)).slice(-14);
         for (const item of decisions) {
-            let problem: string | undefined;
-            for (let round = 0; round < 2; round++) {
-                const question = logicQuestion(item, id, object(await this.provider.generate(intentPrompt(item, code, shown, problem), intentSchema(shown.map(fact => fact.id)))), method, [code, ...item.around ?? [], ...facts.map(fact => fact.text)]);
-                if (typeof question !== "string") { asked.push(...accept({ questions: [citingData(citingOthers(question, facts), facts)] }, true)); break; }
-                problem = question;
-                console.log("DevRecall: discovery question rejected (" + id + "): " + question);
+            let problem: string | undefined, usable: Record<string, unknown> | undefined, fits: unknown[] = [];
+            for (let round = 0; round < 2 && (round === 0 || problem); round++) {
+                const row = object(await this.provider.generate(intentPrompt(item, code, shown, problem, decided), intentSchema(shown.map(fact => fact.id)))), question = logicQuestion(item, id, row, method, [code, ...item.around ?? [], ...facts.map(fact => fact.text)]);
+                if (typeof question !== "string") [usable, fits] = [question, (row!.answers as Record<string, unknown>[]).map(answer => answer.fits)];
+                problem = typeof question === "string" ? question : incomplete(item, row!, code, decided);
+                if (problem) console.log("DevRecall: discovery question rejected (" + id + "): " + problem);
             }
+            // What is decided is not offered again. If nothing else describes the code as it is, the question is answered.
+            const options = usable?.options as RawAnswer[] | undefined, open = options?.map(option => !decidedAlready(option.requirement!, decided));
+            if (usable && open!.includes(false)) usable = options!.filter((_, i) => open![i]).length > 1 && fits.some((fit, i) => fit === true && open![i]) ? { ...usable, options: options!.filter((_, i) => open![i]) } : undefined;
+            if (usable) asked.push(...accept({ questions: [citingData(citingOthers(usable, facts), facts)] }, true));
         }
         return asked;
     }
@@ -463,18 +472,21 @@ ${JSON.stringify(input)}`;
      * What the change did is computed, so DevRecall decides what is asked and which rule each answer saves. The model words it.
      * Where generated code found another method that matters, the model may add a question of its own about that.
      */
-    private async askAboutChange(anchors: Anchor[], probed: ProbedMethod, input: object, limit: number, accept: (reply: unknown, builtIn: boolean) => GeneratedQuestion[], conflictsOnly = false): Promise<GeneratedQuestion[]> {
+    private async askAboutChange(anchors: Anchor[], probed: ProbedMethod, input: object, limit: number, accept: (reply: unknown, builtIn: boolean) => GeneratedQuestion[], decided: string[], conflictsOnly = false): Promise<GeneratedQuestion[]> {
         const [{ id, method, facts }] = anchors, texts = facts.map(fact => fact.text), found = facts.filter(fact => /^Generated analysis/.test(fact.text));
         const linked = facts.filter(fact => fact.origin && probed.broken?.some(b => fact.origin!.symbol.startsWith(b.then + "("))).map(fact => fact.id).slice(0, 1);
         const conflicts = probed.earlier.flatMap((item, i) => item.conflict ? [earlierQuestion(id, method, probed, i, linked)] : []);
         // A decision about two methods leaves open what this one has to do.
-        let drafts: Draft[] = conflictsOnly || conflicts.length && !probed.broken?.length ? conflicts : [...conflicts, changeQuestion(id, method, probed.change!, probed)];
+        let drafts: Draft[] = conflicts.length && (conflictsOnly || !probed.broken?.length) || !probed.change ? conflicts : [...conflicts, changeQuestion(id, method, probed.change, probed)];
+        // The new behavior may be what was decided before.
+        drafts = drafts.filter(draft => draft.decision || !draft.questions[0].options.some(option => option.version === "current" && decidedAlready(option.requirement!, decided)));
+        if (!drafts.length) return [];
         const open = new Map(drafts.map((_, i) => ["Q" + (i + 1), i])), problems: string[] = [];
         for (let round = 0; round < 2 && open.size; round++) {
             const reply = object(await this.provider.generate(wordingPrompt(drafts, method, probed, found.map(fact => fact.text), problems.splice(0)), wordingSchema(drafts)));
             const rows = Array.isArray(reply?.questions) ? reply.questions.map(object) : [];
             for (const [name, i] of [...open]) {
-                const result = worded(drafts[i], name, rows.find(row => row?.id === name), probed, method, texts);
+                const result = worded(drafts[i], name, rows.find(row => row?.id === name), probed, method, texts, decided);
                 if ("problem" in result) { problems.push(result.problem); console.log("DevRecall: discovery question rejected (" + id + "): " + result.problem); continue; }
                 drafts = drafts.map((draft, at) => at === i ? result.draft : draft);
                 open.delete(name);

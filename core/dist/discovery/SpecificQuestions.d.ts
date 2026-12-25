@@ -15,6 +15,8 @@ export declare const VAGUE: RegExp;
 export declare function unspecific(question: string, options: RawAnswer[], facts: string[], cited: string[], method: MethodFacts): string | undefined;
 /** Compares "returns 0" with what the method was seen to do. Anything else is left open. */
 export declare function meetsExpectation(result: string, expected: string): boolean | undefined;
+/** The same detail for a review: "no longer calls appointment.setCancelled(true)". */
+export declare const changeHeadline: (changes: string[]) => string | undefined;
 /** A question DevRecall wrote itself, with what the model needs to know to word it better. */
 export interface Draft {
     questions: {
@@ -34,7 +36,7 @@ export declare function fittingCase(probed: ProbedMethod, decision: string): num
 /** Asked whenever historical verification saw a conflict: was that decision broken by mistake, or is there a new intent? */
 export declare function earlierQuestion(anchor: string, method: MethodFacts, probed: ProbedMethod, index: number, related?: string[]): Draft;
 /** What picking an answer means for the current code. Computed, not the model's opinion. */
-export declare function caseImpact(example: MethodCase | undefined, expected: string | undefined): string;
+export declare function caseImpact(example: MethodCase | undefined, expected: string | undefined, earlier?: boolean): string;
 /** A choice the logic of a file rests on: why something is done, or why in this way. Found by reading the file, not by comparing versions. */
 export interface LogicDecision {
     method: string;
@@ -114,5 +116,5 @@ export declare const intentSchema: (ids: string[]) => {
 export declare const intentPrompt: (item: LogicDecision, code: string, facts: {
     id: string;
     text: string;
-}[], problem: string | undefined) => string;
+}[], problem: string | undefined, decided?: string[]) => string;
 export {};

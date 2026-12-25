@@ -30,5 +30,9 @@ export declare function sameDecision(a: {
     options: RawAnswer[];
     example: boolean;
 }): boolean;
+/** The accepted decision that already says this. Only close wording counts: "refund only if" is not "refund if", and 24 is not 48. */
+export declare function decidedAlready(rule: string, decided: string[]): string | undefined;
+/** The question asks why a comes before b, the answer speaks of another order. */
+export declare function otherOrder(question: string, rule: string): boolean;
 /** Why the question or one of its rules contradicts what the method was seen to do; undefined when nothing does. */
 export declare function untrue(question: string, options: RawAnswer[], example: MethodCase | undefined, earlier: boolean, probed: ProbedMethod, method: MethodFacts, anchor: string): string | undefined;

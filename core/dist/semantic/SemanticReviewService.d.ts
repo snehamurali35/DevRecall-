@@ -12,6 +12,8 @@ export interface SemanticReviewResult {
     baselineKind: SemanticReviewJob["baselineKind"];
     /** The change as DevRecall computed it. The explanation is the model's own wording and may describe it wrongly. */
     change?: string;
+    /** What the changed method does differently, computed: "no longer calls appointment.setCancelled(true)". */
+    headline?: string;
     /** Questions asked, and checks run, before this result was accepted. */
     followUp?: FollowUpStep[];
     /** UNKNOWN only: a condition tied to the requirement changed and no conflict could not be ruled out. */

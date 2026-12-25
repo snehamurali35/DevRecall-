@@ -6,7 +6,7 @@ import type { Decision, SemanticBaseline } from "../models/Decision.js";
 import { controlContextFacts } from "./ControlContext.js";
 import { businessFacts, dataFacts } from "./BusinessFacts.js";
 import { VALUES_HIDDEN, VALUES_SHOWN, comparableWith, constantChanges, constantFact, shorten, showsValues } from "./ShownValues.js";
-import { compareFacts } from "./DeltaFacts.js";
+import { changeSubject, compareFacts, concern, untouched } from "./DeltaFacts.js";
 import { logicFacts, storedShape, type LogicDelta } from "./LogicModel.js";
 
 export type SemanticEvidence = { id: string; kind: "current" | "added" | "removed" | "original-citation" | "context" | "delta" | "probe" | "analysis"; text: string };
@@ -168,4 +168,20 @@ export function planSemanticReviews(output: AnalyzerOutput, root: string, source
             versions:methodVersions(d.semanticBaseline,method,current),...(logic ? {logic} : {})});
     }
     return plan;
+}
+
+/**
+ * Decisions the change does not concern, with the one it does concern. Only when that one is reviewed as well: a change is never passed over.
+ * Reviewing the others costs minutes each, and a small model tends to blame them for a change that is about something else.
+ */
+export function outsideTheChange(jobs: SemanticReviewJob[]): Map<SemanticReviewJob, SemanticReviewJob> {
+    const found = new Map<SemanticReviewJob, SemanticReviewJob>(), place = (job: SemanticReviewJob) => { const { file, symbol } = reviewedMethod(job); return file + "|" + symbol; };
+    const read = jobs.flatMap(job => { const before = job.versions?.before?.facts; return before && !job.constant ? [{ job, before, subject: changeSubject(before, job.versions!.after.facts) }] : []; });
+    for (const { job, before, subject } of read) {
+        if (!untouched(job.decision, subject, before)) continue;
+        const about = read.filter(other => other.job !== job && place(other.job) === place(job) && [...other.subject.names].sort().join() === [...subject.names].sort().join())
+            .map(other => ({ job: other.job, score: concern(other.job.decision, other.subject.names) })).sort((a, b) => b.score - a.score)[0];
+        if (about?.score) found.set(job, about.job);
+    }
+    return found;
 }

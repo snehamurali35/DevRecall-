@@ -1,4 +1,4 @@
-import { affected, falseClaim, misleadingLabel, withoutFalseReason } from "./AnswerCheck.js";
+import { affected, decidedAlready, falseClaim, misleadingLabel, otherOrder, withoutFalseReason } from "./AnswerCheck.js";
 import { unspecific, VAGUE } from "./SpecificQuestions.js";
 /**
  * After a change DevRecall knows what changed, what both versions do and which rule each answer stands for. The model puts that into
@@ -23,8 +23,8 @@ For each decision in the input write the question that asks the developer for th
 The developer only selects an answer. It is saved with your reason, and later code is checked against it.
 
 purpose: what this detail of the code is there for, in one sentence.
-question: one or two short sentences, at most 40 words. Name the method and the call, condition or property that changed, spelled as in whatChanged. Then ask who, what, why, which or how. Do not ask "Does X need to ...?".
-When whatChanged names another method, say what now happens there and ask about that.
+question: one or two short sentences, at most 40 words. Name the method and the call, condition or property that changed, spelled as in whatChanged. Then ask what has to happen, or who, which, when or how. Do not ask "Does X need to ...?".
+${drafts.some(draft => !draft.decision) ? 'The labels have to answer the question. They say what the code has to do, so do not ask "why" or "what is the purpose"; the reason belongs to each answer.\n' : ""}When whatChanged names another method, say what now happens there and ask about that.
 ${drafts.some(draft => draft.decision) ? "When there is an earlierDecision, the question asks whether it still holds after this change.\n" : ""}The code now does what "current" says. Never write that it does what "earlier" says. Use a number only when the number itself is what changed.
 earlier: the answer of a developer who wants the earlier behavior back. current: the answer of a developer who wants the new behavior.
 label: what the code has to do, in at most 12 words, understood without the question. Do not start with "Yes" or "No".
@@ -65,11 +65,11 @@ export function logicQuestion(item, anchor, row, method, facts) {
         return "it asks whether something is intentional. Ask for the reason or the rule";
     const options = answers.map(answer => {
         const rule = text(answer.rule, 280)?.replace(/[.;\s]+$/, ""), reason = sentence(text(answer.reason, 200));
-        return { label: plainLabel(text(answer.label, 140)) ?? "", consequence: text(answer.consequence, 300) ?? "", requirement: rule && reason ? `${rule}. Reason: ${reason}`.slice(0, 400) : "", currentCodeImpact: answer.fits === true ? "The current code does this, as the model reads it. Not computed." : "The current code does something else, as the model reads it. Not computed." };
+        return { label: plainLabel(text(answer.label, 140)) ?? "", consequence: text(answer.ifBroken, 300) ?? "", requirement: rule && reason ? `${rule}. Reason: ${reason}`.slice(0, 400) : "", currentCodeImpact: answer.fits === true ? "The current code does this, as the model reads it. Not computed." : "The current code does something else, as the model reads it. Not computed." };
     });
     const bad = options.find(option => !option.label || !option.consequence || !option.requirement?.includes(item.method + " must"));
     if (bad)
-        return `the answer "${bad.label}" needs a rule that starts with "${item.method} must", a reason that says who or what gains from it, and a consequence`;
+        return `the answer "${bad.label}" needs a rule that starts with "${item.method} must", a reason that says who or what gains from it, and ifBroken`;
     if (options.length < 2 || new Set(options.map(option => option.label.toLowerCase())).size < options.length)
         return "write 2 or 3 different answers";
     if (!answers.some(answer => answer.fits === true))
@@ -77,8 +77,33 @@ export function logicQuestion(item, anchor, row, method, facts) {
     return unspecific(question, options, facts, facts, method) ?? { anchor, case: "none", evidenceIds: row.evidenceIds, category: "design-intent", impact: "high", confidence: "high", worded: true, question, explanation, options,
         concernKey: "logic-" + (item.detail.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 50).replace(/-+$/, "") || "decision") };
 }
+/** What makes a question about the logic weaker without making it wrong. The model gets one chance to improve it; after that the question is used as it is. */
+export function incomplete(item, row, code, decided = []) {
+    const problems = [], identifiers = (text) => text.match(/[A-Za-z_]\w{3,}/g) ?? [], words = (text) => text.toLowerCase().match(/[a-z]{4,}|\d+/g)?.map(word => word.slice(0, 5)) ?? [];
+    const conditions = [...code.matchAll(/\bif \(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g)].map(match => identifiers(match[1]).slice(-6)), steps = [...item.detail.matchAll(/\b(set\w+)\((?:true|false|null|-?\d+|[A-Z][A-Z0-9_.]+)\)/g)];
+    if (/\b(?:prevent|avoid|ensur|guarantee)\w*\b/i.test(String(row.question)))
+        problems.push("the question states a purpose. Say only what the code does, the purpose is for the developer to choose");
+    for (const answer of row.answers) {
+        const repeats = decidedAlready(String(answer.rule), decided);
+        if (repeats)
+            problems.push(`"${answer.label}" is decided already: "${repeats.replace(/\s*Reason: .*$/s, "").slice(0, 160)}". Offer another answer, or ask about a part that is not decided`);
+        else if (answer.fits === true && otherOrder(String(row.question), String(answer.rule)))
+            problems.push(`"${answer.label}" does not answer the question, it is about another order of steps`);
+        const rule = String(answer.rule), broken = String(answer.ifBroken), known = new Set(words(`${rule} ${answer.reason} ${answer.label}`)), used = words(broken);
+        // "refund if there are 24 hours or more" also holds for code that refunds everyone.
+        const clause = /\b(?:if|when)\b(.*)/i.exec(rule.replace(/\b(?:check|know|decide|test)s? (?:if|whether|when)\b/gi, ""))?.[1];
+        if (clause && !/\b(?:only|otherwise|unless|else|except|never|must not|not)\b/i.test(rule) && conditions.some(names => names.some(name => new RegExp(`\\b${name}\\b`).test(clause))))
+            problems.push(`the rule of "${answer.label}" says nothing about the other case. Write "only if", or what happens otherwise`);
+        const missing = answer.fits === true ? steps.find(([, name]) => !rule.includes(name)) : undefined;
+        if (missing)
+            problems.push(`the rule of "${answer.label}" leaves out ${missing[0]}, which belongs to this decision`);
+        if (used.length > 3 && used.filter(word => known.has(word)).length >= used.length * 0.75 && !/\b(?:not?|without|never|nobody|even|although|cannot|can't|too|twice|wrong|fail\w*|los[et]\w*|miss\w*|still|until)\b/i.test(broken))
+            problems.push(`ifBroken of "${answer.label}" describes what happens when the rule is followed. Say what goes wrong when it is not`);
+    }
+    return problems.slice(0, 3).join("; ") || undefined;
+}
 /** The draft in the words of the model, or why those words cannot be used. */
-export function worded(draft, id, row, probed, method, facts) {
+export function worded(draft, id, row, probed, method, facts, decided = []) {
     const [base] = draft.questions, question = text(row?.question, 400), explanation = text(row?.explanation, 400), problem = (why) => ({ problem: `${id}: ${why}` });
     if (!row || !question || !explanation)
         return problem("question or explanation is missing or longer than 400 characters");
@@ -86,6 +111,9 @@ export function worded(draft, id, row, probed, method, facts) {
         return problem("the question must end with what you ask the developer");
     if (/\b(?:un)?intentional(?:ly)?\b|\bon purpose\b|\bby mistake\b/i.test(question))
         return problem("do not ask whether the change was intentional. Ask what the code has to do");
+    // The answers are rules. Under "what is the purpose of ...?" they would answer something else.
+    if (!draft.decision && /\bwhy\b|\bpurpose\b|\b(?:what|which) (?:is|was|are) the reasons?\b/i.test(question))
+        return problem("it asks for a purpose, but the answers say what the code has to do. Ask what has to happen; the reason belongs to each answer");
     const wrong = falseClaim(question, "current", probed);
     if (wrong)
         return problem(`the question says something that is not true for the current code: ${wrong}`);
@@ -100,6 +128,9 @@ export function worded(draft, id, row, probed, method, facts) {
         const misleading = misleadingLabel(label, option.version, probed);
         if (misleading)
             return problem(`the label of ${option.version} says something else than its rule: ${misleading}`);
+        const known = draft.decision ? undefined : decidedAlready(label, decided);
+        if (known && !decidedAlready(option.requirement, [known]))
+            return problem(`the label of ${option.version} says something else than its rule: it repeats the decision "${known.replace(/\s*Reason: .*$/s, "").slice(0, 160)}"`);
         // An earlier decision is kept word for word.
         const reason = option.keepsEarlier ? undefined : sentence(text(given?.reason, 200));
         const rule = option.rule ?? option.requirement, whole = rule + (option.example ?? ""), full = reason ? withoutFalseReason({ ...option, requirement: `${whole}. Reason: ${reason}` }, probed).requirement : whole;

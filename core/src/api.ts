@@ -6,7 +6,7 @@ export { AIProviderFactory } from "./ai/AIProviderFactory.js";
 export type { GeneratedQuestion } from "./ai/QuestionGenerator.js";
 export type { Question } from "./ai/ResponseValidator.js";
 
-export { DecisionBuilder } from "./memory/DecisionBuilder.js";
+export { DecisionBuilder, notInCodeYet } from "./memory/DecisionBuilder.js";
 export { DecisionStore } from "./memory/DecisionStore.js";
 export { addRecordedValues } from "./memory/ValueBackfill.js";
 
@@ -39,7 +39,7 @@ export { setAnalysisWorker } from "./semantic/AnalysisSandbox.js";
 export { AnalysisToolbox, TOOLBOX_FILE, codeHash } from "./semantic/AnalysisToolbox.js";
 export type { AnalysisNeed, AnalysisProposal, AnalysisTest } from "./semantic/AnalysisToolbox.js";
 export type { FollowUpCheck, FollowUpOptions, FollowUpStep } from "./semantic/FollowUpInvestigation.js";
-export { planSemanticReviews, semanticDecisionKey } from "./semantic/SemanticEvidence.js";
+export { outsideTheChange, planSemanticReviews, reviewedMethod, semanticDecisionKey } from "./semantic/SemanticEvidence.js";
 export { fileFingerprint } from "./analyzer/AnalyzerClient.js";
 
 export { DependencyIndex, eligibleDecision } from "./dependencies/DependencyIndex.js";
@@ -54,3 +54,5 @@ export { investigatedSources, dependenciesFromInvestigation, mergeDependencies, 
 export type { InvestigatedSource } from "./discovery/Provenance.js";
 export type { InvestigationContext } from "./discovery/DiscoveryEvidence.js";
 export type { ProbeOptions, ProbeStep } from "./discovery/MethodProbe.js";
+export { proposeIntents, changedDecision } from "./discovery/ChangedIntent.js";
+export type { NewIntent } from "./discovery/ChangedIntent.js";

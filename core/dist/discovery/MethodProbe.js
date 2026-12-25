@@ -2,6 +2,7 @@ import path from "node:path";
 import { analysisData } from "../semantic/AnalysisData.js";
 import { compareVersions, normalizeCode, parameterName, relationsBetween, runGrounded } from "../semantic/AnalysisSandbox.js";
 import { analysisName } from "../semantic/AnalysisToolbox.js";
+import { changeSubject, concern } from "../semantic/DeltaFacts.js";
 import { captureSemanticBaseline, planSemanticReviews, semanticFacts } from "../semantic/SemanticEvidence.js";
 import { constantFact } from "../semantic/ShownValues.js";
 import { DISCOVERY_PATTERN, methodFingerprint } from "./DiscoveryEvidence.js";
@@ -40,10 +41,16 @@ const SCHEMA = { type: "object", additionalProperties: false, required: ["questi
                     code: { type: "string" }
                 }
             } } } };
-/** The method now, and what is different from the version last asked about, seen as a change to an accepted decision. */
-function changeJob(anchor, output, root, file, before) {
+/**
+ * The method now, and what is different from the version last asked about, seen as a change to an accepted decision.
+ * When the change breaks a decision, the version that decision was made on counts: saves in between are not part of the question.
+ */
+function changeJob(anchor, output, root, file, before, conflicting) {
     const symbol = anchor.method.symbol, filePath = output.analysis.sourceFacts.filePath;
-    const baseline = before && captureSemanticBaseline({ detections: [], deploymentContext: null, sourceFacts: before }, filePath, symbol);
+    const last = before && captureSemanticBaseline({ detections: [], deploymentContext: null, sourceFacts: before }, filePath, symbol);
+    const decided = last && last.methodFingerprint !== methodFingerprint(anchor.method) ? output.memory.decisions.filter(d => d.status === "accepted" && conflicting?.has(d.id) && d.semanticBaseline &&
+        d.source.symbol === symbol && path.resolve(root, d.source.file) === path.resolve(filePath)).at(-1)?.semanticBaseline : undefined;
+    const baseline = decided ?? last;
     const decision = { id: "discovery", category: "discovery", title: symbol, reason: anchor.method.methodName, requirement: null, condition: null, consequence: "", status: "accepted",
         source: { file, symbol, fingerprint: baseline?.methodFingerprint ?? methodFingerprint(anchor.method), patternId: DISCOVERY_PATTERN }, semanticBaseline: baseline ?? null };
     const [job] = baseline ? planSemanticReviews({ ...output, memory: { schemaVersion: 1, decisions: [decision] } }, root, filePath).jobs : [];
@@ -130,7 +137,7 @@ export class MethodProbe {
         this.options = options;
     }
     async probe(anchor, output, root, file, linked, logic = []) {
-        const { job, changed } = changeJob(anchor, output, root, file, this.options.before);
+        const { job, changed } = changeJob(anchor, output, root, file, this.options.before, this.options.conflicting);
         const facts = await analysisData(job, this.index, this.options.isCurrent);
         // Models write data.after.owner as they do for the entries of data.methods.
         const data = { ...facts, requirement: "", after: { ...facts.after, owner: anchor.method.className } };
@@ -152,16 +159,21 @@ export class MethodProbe {
         if (changes.length)
             this.report({ method: anchor.method.symbol, question: "What changed since the last questions?", outcome: changes.join("\n    ") });
         const findings = await this.investigate(anchor, job, data, cases.map(item => `with ${item.inputs}: ${item.result} (${item.note})`), changes, linked, logic);
-        return { cases, trials: examples.trials, broken, changes, earlier: this.earlier(anchor, output, root, changed), ...(change ? { change } : {}), findings, constants: Object.entries(data.after.constants ?? {}).slice(0, 6).map(([name, value]) => constantFact(name, value)) };
+        return { cases, trials: examples.trials, broken, changes, ...this.earlier(anchor, output, root, changed, job, broken, Boolean(change)), ...(change ? { change } : {}), findings, constants: Object.entries(data.after.constants ?? {}).slice(0, 6).map(([name, value]) => constantFact(name, value)) };
     }
-    earlier(anchor, output, root, changed) {
+    earlier(anchor, output, root, changed, job, broken, differs) {
         if (!changed)
-            return [];
+            return { earlier: [] };
         const file = path.resolve(output.analysis.sourceFacts.filePath), here = (d) => path.resolve(root, d.file) === file && d.symbol === anchor.method.symbol;
         const conflict = (d) => this.options.conflicting?.has(d.id) ?? false;
         // A decision about another method counts when this change was reported to break it.
-        return output.memory.decisions.filter(d => d.status === "accepted" && (here(d.source) || conflict(d) && d.dependencies?.some(here)))
-            .sort((a, b) => Number(conflict(b)) - Number(conflict(a))).slice(0, 4).map(d => ({ id: d.id, text: d.requirement ?? d.reason, conflict: conflict(d) }));
+        const known = output.memory.decisions.filter(d => d.status === "accepted" && (here(d.source) || conflict(d) && d.dependencies?.some(here))), reported = known.filter(conflict);
+        // One change is one question, about the decision it concerns. That one counts even if the review found that it still holds as worded.
+        const { names } = changeSubject(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? []);
+        const score = (d) => (conflict(d) && broken.some(({ then }) => d.source.symbol.startsWith(then + "(")) ? 20 : 0) + (conflict(d) || differs ? concern(d, names) : 0);
+        const ranked = [...known].sort((a, b) => score(b) - score(a) || Number(conflict(b)) - Number(conflict(a)));
+        const about = ranked[0] && score(ranked[0]) ? ranked[0] : reported.length === 1 ? reported[0] : undefined;
+        return { earlier: ranked.sort((a, b) => Number(b === about) - Number(a === about)).slice(0, 4).map(d => ({ id: d.id, text: d.requirement ?? d.reason, conflict: d === about })), ...(reported.length ? { reported: true } : {}) };
     }
     report(step) {
         try {

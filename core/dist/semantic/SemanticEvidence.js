@@ -4,7 +4,7 @@ import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvid
 import { controlContextFacts } from "./ControlContext.js";
 import { businessFacts, dataFacts } from "./BusinessFacts.js";
 import { VALUES_HIDDEN, VALUES_SHOWN, comparableWith, constantChanges, constantFact, shorten, showsValues } from "./ShownValues.js";
-import { compareFacts } from "./DeltaFacts.js";
+import { changeSubject, compareFacts, concern, untouched } from "./DeltaFacts.js";
 import { logicFacts, storedShape } from "./LogicModel.js";
 /** The method under review: the changed one, or the one that uses a changed constant. */
 export const reviewedMethod = (job) => job.relatedContext && !job.constant
@@ -130,4 +130,21 @@ export function planSemanticReviews(output, root, sourceFile) {
             versions: methodVersions(d.semanticBaseline, method, current), ...(logic ? { logic } : {}) });
     }
     return plan;
+}
+/**
+ * Decisions the change does not concern, with the one it does concern. Only when that one is reviewed as well: a change is never passed over.
+ * Reviewing the others costs minutes each, and a small model tends to blame them for a change that is about something else.
+ */
+export function outsideTheChange(jobs) {
+    const found = new Map(), place = (job) => { const { file, symbol } = reviewedMethod(job); return file + "|" + symbol; };
+    const read = jobs.flatMap(job => { const before = job.versions?.before?.facts; return before && !job.constant ? [{ job, before, subject: changeSubject(before, job.versions.after.facts) }] : []; });
+    for (const { job, before, subject } of read) {
+        if (!untouched(job.decision, subject, before))
+            continue;
+        const about = read.filter(other => other.job !== job && place(other.job) === place(job) && [...other.subject.names].sort().join() === [...subject.names].sort().join())
+            .map(other => ({ job: other.job, score: concern(other.job.decision, other.subject.names) })).sort((a, b) => b.score - a.score)[0];
+        if (about?.score)
+            found.set(job, about.job);
+    }
+    return found;
 }

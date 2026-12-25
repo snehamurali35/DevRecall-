@@ -3,6 +3,8 @@ import { randomUUID, createHash } from "node:crypto";
 import { describeCondition } from "./MonitoringCondition.js";
 import { validDataKey, dataFacts } from "../semantic/BusinessFacts.js";
 import { captureSemanticBaseline } from "../semantic/SemanticEvidence.js";
+/** The chosen answer describes something the current code does not do. */
+export const notInCodeYet = (impact) => impact?.startsWith("The current code does something else") === true;
 export class DecisionBuilder {
     build(result, selected, projectRoot, analysis) {
         const { detection, question } = result;
@@ -49,6 +51,8 @@ export class DecisionBuilder {
             evidence.push(`Evidence: Example when decided: with ${example.inputs} the method ${example.result}` +
                 (selected.intentConfirmed && selected.expected ? `; agreed outcome: ${selected.expected}` : ""));
         }
+        if (selected.intentConfirmed && notInCodeYet(selected.currentCodeImpact))
+            evidence.push("Evidence: Not in the code yet when it was decided");
         const discovered = result.discoveryOrigin === "ai-discovered";
         const fingerprint = discovered && typeof detection.evidence?.methodFingerprint === "string"
             ? detection.evidence.methodFingerprint

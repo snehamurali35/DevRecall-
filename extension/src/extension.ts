@@ -44,6 +44,14 @@ const monitor = new WorkspaceMonitor(
             void semanticVerification.projectIndex(folder.uri.fsPath);
         }
     }
+    // A message that was closed can be opened again from the entry in Problems.
+    context.subscriptions.push(vscode.commands.registerCommand("devrecall.reviewWarning", (id: string) => semanticVerification.review(id)),
+        vscode.languages.registerCodeActionsProvider({ language: "java", scheme: "file" }, { provideCodeActions: (_document, _range, { diagnostics }) => diagnostics.filter(item => item.source === "DevRecall (AI)").map(item => {
+            const action = new vscode.CodeAction("DevRecall: Fix the code or change the decision", vscode.CodeActionKind.QuickFix);
+            action.command = { command: "devrecall.reviewWarning", title: action.title, arguments: [item.code] };
+            action.diagnostics = [item];
+            return action;
+        }) }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }));
     context.subscriptions.push(vscode.commands.registerCommand("devrecall.reviewProposedAnalyses", async () => {
         const active = vscode.window.activeTextEditor?.document.uri;
         const folder = (active && vscode.workspace.getWorkspaceFolder(active)) ?? vscode.workspace.workspaceFolders?.[0];
@@ -132,6 +140,7 @@ const monitor = new WorkspaceMonitor(
                     mergeDependencies,
                     AIProviderFactory, 
                     DecisionBuilder,
+                    notInCodeYet,
                     DecisionStore,
                     DecisionValidator
                 } = await import("core");
@@ -241,6 +250,13 @@ const monitor = new WorkspaceMonitor(
                 }
                 
                 
+                // An open warning asks what applies to that method: fix the code or change the decision.
+                const undecided = semanticVerification.openMethods(), prepared = questions.length;
+                questions = questions.filter(question => question.discoveryOrigin !== "ai-discovered" || !undecided.has(question.detection.symbol));
+                if (questions.length < prepared && !questions.length) {
+                    vscode.window.showInformationMessage("DevRecall: This change goes against a decision. Choose in the warning whether to fix the code or change the decision.");
+                    return;
+                }
                 if (questions.length === 0) {
                     vscode.window.showInformationMessage(
                         "DevRecall: No new engineering questions."
@@ -393,6 +409,8 @@ const monitor = new WorkspaceMonitor(
                             "DevRecall: Intent recorded, but the condition could not be verified. " +
                             "It will be checked again when the required context is available."
                         );
+                    } else if (evaluation.status === "UNMONITORED" && notInCodeYet(selected.currentCodeImpact)) {
+                        vscode.window.showWarningMessage("DevRecall: Saved as your intent, but the current code doesn't seem to do this yet: " + (decision.requirement ?? decision.reason));
                     } else if (evaluation.status === "UNMONITORED") {
                         vscode.window.showInformationMessage(
                             "DevRecall: Intent recorded without an automatic check. " +

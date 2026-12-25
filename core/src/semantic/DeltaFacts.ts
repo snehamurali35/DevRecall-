@@ -1,4 +1,5 @@
 import type { SemanticEvidence } from "./SemanticEvidence.js";
+import type { Decision } from "../models/Decision.js";
 import { BUSINESS_COMPLETE, dataKeyFromFact } from "./BusinessFacts.js";
 import { CONTEXT_COMPLETE } from "./ControlContext.js";
 import { compareLogic, isLogicFact, withLogicFacts } from "./LogicModel.js";
@@ -186,4 +187,54 @@ export function compareFacts(recorded: string[], current: string[], intent: stri
         ...(logic?.values ?? []).map(change => change.text).filter(text => text.length <= 240).slice(0,4)]);
     return {added,removed,delta,logic,hasVisibleChange: added.length > 0 || removed.length > 0 || delta.length > 0 ||
         Boolean(logic?.reach.some(pair => pair.textChanged))};
+}
+
+const COMPLETE = [BUSINESS_COMPLETE, CONTEXT_COMPLETE, "Boolean logic coverage: complete"];
+const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
+const lastName = (call: string) => call.split(".").pop()!;
+/** getHours, setHours and isHours are all about "hours". */
+const property = (name: string) => name.replace(/^(?:get|set|is|has)(?=[A-Z])/, "").replace(/^[A-Z](?![A-Z_])/, c => c.toLowerCase());
+const wordsOf = (text: string) => new Set((text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase().match(/[a-z]{3,}/g) ?? [])
+    .filter(word => !/^(?:get|set|has|must|call|calls|calling|check|with|when|only|before|after|the|and|not|for|from|this|that|its)$/.test(word)).map(word => word.replace(/(?:ing|ed|s)$/, "")));
+
+/**
+ * What the change itself is about: the names in conditions, calls and values that are different now. `reached` holds the calls that
+ * are only made in other cases because of that. `whole` is false when something else changed as well or could not be read.
+ */
+export function changeSubject(before: readonly string[], after: readonly string[]): { names: Set<string>; dropped: Set<string>; reached: Set<string>; whole: boolean } {
+    const names = new Set<string>(), old = counts([...before]), now = counts([...after]);
+    const guards = (own: readonly string[], other: readonly string[]) => own.filter(fact => fact.startsWith("Business: Guard: ") && !other.includes(fact)).flatMap(fact => fact.replace(/^Business: Guard: | \[inside .*$/g, "").match(IDENTIFIER) ?? []);
+    const [gone, fresh] = [guards(before, after), guards(after, before)], moved = [...gone.filter(name => !fresh.includes(name)), ...fresh.filter(name => !gone.includes(name))];
+    for (const name of moved.length ? moved : gone) names.add(name);
+    const counted = [...new Set([...old.keys(), ...now.keys()])], recounted = counted.filter(call => old.get(call) !== now.get(call));
+    for (const call of recounted) names.add(lastName(call));
+    const order = (facts: readonly string[]) => firstOrder([...facts]).filter(call => !recounted.includes(call)).join();
+    const about = (facts: readonly string[], call: string) => facts.filter(fact => fact.startsWith(`Reach condition: ${call} · `) || fact.startsWith(`Call context: ${call} · `)).join();
+    const other = (own: readonly string[], than: readonly string[]) => own.some(fact => !than.includes(fact) && /^(?:Business: (?!Guard|Invocation)|Constant used: |Annotation|Explicit annotation|Modifier: )/.test(fact) && !(fact.startsWith("Constant used: ") && names.has(/: ([\w$]+)/.exec(fact)![1])));
+    // The object a call is made on says nothing about the change.
+    for (const call of counted) if (call.includes(".")) names.delete(call.split(".")[0]);
+    return { names, dropped: new Set(gone.filter(name => names.has(name) && !fresh.includes(name))), reached: new Set(counted.filter(call => !recounted.includes(call) && about(before, call) !== about(after, call))),
+        whole: names.size > 0 && order(before) === order(after) && COMPLETE.every(line => before.includes(line) && after.includes(line)) && !other(before, after) && !other(after, before) };
+}
+
+type Intent = Pick<Decision, "requirement" | "reason" | "dataKeys">;
+/** The rule without its reason and without the example that shows it. */
+const ruleOf = (decision: Intent) => (decision.requirement ?? decision.reason).replace(/\s*Reason: .*$/s, "").replace(/; with .+? it (?:calls|returns|throws|does|makes) .*$/s, "");
+
+/** 10: the decision names what changed. 5: it is about the same property. 0: nothing shows that it is concerned. */
+export function concern(decision: Intent, names: ReadonlySet<string>): number {
+    const said = new Set(ruleOf(decision).match(IDENTIFIER) ?? []), named = [...names].filter(name => said.has(name) && /[A-Z_]/.test(name));
+    if (named.length) return 10;
+    const properties = new Set([...names].map(property));
+    return (decision.dataKeys ?? []).some(key => properties.has(key.split("#").pop()!)) || [...said].some(word => property(word) !== word && properties.has(property(word))) ? 5 : 0;
+}
+
+/** True when everything the decision speaks of is as before, so that a change which is about something else cannot break it. */
+export function untouched(decision: Intent, subject: ReturnType<typeof changeSubject>, before: readonly string[]): boolean {
+    const rule = ruleOf(decision), words = wordsOf(rule), known = [...counts([...before]).keys()], ordered = /\b(?:before|after)\b/i.test(rule) && !/\b(?:only|never|not|unless|except|if|when|every|always|without)\b/i.test(rule);
+    // A decision in business words alone may be about anything.
+    if (!subject.whole || concern(decision, subject.names) || !known.some(call => mentionsOperation(rule, call) || new RegExp("\\b" + lastName(call) + "\\(").test(rule)) && !decision.dataKeys?.length) return false;
+    const touches = (name: string) => [...wordsOf(name)].some(word => words.has(word));
+    // "Save before the refund" holds in every case in which there is a refund, as long as the order is the same.
+    return ![...subject.names].some(touches) && (ordered || ![...subject.reached].some(call => touches(lastName(call))));
 }

@@ -21,7 +21,7 @@ A validated high-confidence potential conflict appears in the VS Code Problems
 panel and as a warning at the current Java method declaration. Its location is
 resolved from current analyzer facts, not model-provided line numbers. Where
 available, related information points to the original decision's method, and
-the notification offers Review Evidence and Go to Code. If no exact method
+the notification offers Fix the code, Change the decision and Review Evidence. If no exact method
 anchor is available, only the notification is shown.
 
 The warning is an advisory assessment, not a compiler error or verified bug.
@@ -48,7 +48,7 @@ may clear a warning before another relevant save schedules a fresh review.
    result may remain cached.
 6. On a validated conflict, open the Problems panel (Cmd+Shift+M). DevRecall
    (AI) should list a warning at the method declaration. Hover over it or use
-   Go to Code from the popup. Review Evidence shows the validated evidence.
+   Fix the code from the popup. Review Evidence shows the validated evidence.
 7. Edit the code: stale diagnostics should disappear immediately. Restore the
    original method and save. A valid no-conflict/unknown result does not create
    a conflict warning. AI warnings are not guaranteed even on seeded examples.

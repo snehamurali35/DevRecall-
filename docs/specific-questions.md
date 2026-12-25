@@ -25,6 +25,12 @@ bigger than that, and new code has nothing to compare with. So before anything e
    that can follow what the first one found. This only adds to the question. It never settles or drops one.
 3. **Ask.** The model writes the question and two or three answers, each another reason or rule (`logicPrompt`, `intentPrompt` in
    `SpecificQuestions.ts`, checks in `logicQuestion`). What changed is one of the facts.
+   A question is sent back once (`incomplete` in `QuestionWording.ts`) when a rule about a condition covers only one side ("refund if ..." instead of "only if"),
+   when it leaves out a value the copied code sets, when the consequence describes the normal outcome, or when the question already states a purpose.
+   These are signs, not proof, so after that the question is used as it is.
+   It is also sent back when an answer repeats an accepted decision of the same method in other words, or speaks of another order of steps than
+   the question (`decidedAlready` and `otherOrder` in `AnswerCheck.ts`). A repeated answer is never shown: without it, the question needs two answers
+   and one that fits the code, otherwise it counts as answered. Only close wording is recognized, so a decision put very differently can come up again.
 
 Methods that somebody just wrote or changed come first. The steps below then ask about the difference itself in two cases only: the
 change broke an earlier decision, or the model had nothing usable to ask about the logic.
@@ -57,6 +63,12 @@ rewrite that behaves the same is left alone.
 A change can break an earlier decision by mistake, or because the intent is new. When historical verification
 reported a possible conflict, discovery compares both versions together with the related methods too (after reserving,
 does releasing still put back the same stock?) and always asks whether that decision still holds.
+
+In VS Code the warning itself asks this, so the question list does not ask again, and other questions about the
+changed method wait. **Fix the code** confirms the decision. **Change the decision** lets the local model propose two
+or three new intents that fit the code as it is (`ChangedIntent.ts`); the selected one replaces the decision, and
+"None of these" saves nothing. The two answers below appear only when discovery finds a broken decision that
+verification did not warn about.
 
 - **It still holds**: the decision stays, with the date of the confirmation in its `evidence`. The warning stays
   until the code is changed back.

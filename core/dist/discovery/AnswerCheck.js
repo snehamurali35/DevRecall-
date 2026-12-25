@@ -218,6 +218,30 @@ export function sameDecision(a, b) {
     const all = [a, b].map(({ options, example }) => options.map(option => outcome(option, example)?.replace(/\([^()]*\)/g, "")).sort());
     return all.every(list => list.every(Boolean)) && all[0].join("|") === all[1].join("|") && all[0].some(text => text.includes(" > "));
 }
+const FILLER = new Set(["must", "call", "the", "and", "that", "this", "with", "has", "have", "been", "its", "for", "from", "are", "proceed", "then", "get", "is", "it", "to", "of", "in", "be", "an", "on", "by", "as", "before", "after"]);
+/** Words that turn a rule into another one. */
+const TURNS = /^(?:not|never|no|only|unless|without|or|than|least|most|every|each|all|both|otherwise|true|false|null|\d+)$/;
+const stems = (text) => new Set((text.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().match(/[a-z]+|\d+/g) ?? []).filter(word => word.length > 1 && !FILLER.has(word))
+    .map(word => TURNS.test(word) ? word : word.replace(/(?:ing|ed|es|s)$/, "").replace(/e$/, "").slice(0, 5)).filter(word => !FILLER.has(word)));
+const share = (a, b) => [...a].filter(word => b.has(word)).length / Math.max(1, new Set([...a, ...b]).size);
+/** "a before b" and "b after a": what comes first, and what follows. */
+const order = (text) => { const m = /^(.*?)\b(before|after)\b([^.?!;,]*(?:\.\w[^.?!;,]*)*)/i.exec(text); return m && (/before/i.test(m[2]) ? [stems(m[1]), stems(m[3])] : [stems(m[3]), stems(m[1])]); };
+const bareRule = (text) => text.replace(/\s*Reason: .*$/s, "").replace(/^\S+#\w+\s+/, "").replace(/`/g, "");
+/** The accepted decision that already says this. Only close wording counts: "refund only if" is not "refund if", and 24 is not 48. */
+export function decidedAlready(rule, decided) {
+    const own = bareRule(rule), words = stems(own), turns = (set) => [...set].filter(word => TURNS.test(word)).sort().join();
+    return decided.find(text => {
+        const other = bareRule(text), theirs = stems(other), [a, b] = [order(own), order(other)];
+        if (turns(words) !== turns(theirs) || !a !== !b)
+            return false;
+        return a && b ? a.every((side, i) => share(side, b[i]) >= 0.5) && share(words, theirs) >= 0.7 : share(words, theirs) >= 0.8;
+    });
+}
+/** The question asks why a comes before b, the answer speaks of another order. */
+export function otherOrder(question, rule) {
+    const [asked, given] = [order(question.split(/(?<=[.?!])\s+/).find(part => /\b(?:before|after)\b/i.test(part)) ?? ""), order(bareRule(rule))];
+    return Boolean(asked && given && asked.some((side, i) => ![...side].some(word => given[i].has(word))));
+}
 /** Why the question or one of its rules contradicts what the method was seen to do; undefined when nothing does. */
 export function untrue(question, options, example, earlier, probed, method, anchor) {
     const all = [question, ...options.map(option => `${option.label} ${option.requirement}`)].join(" ");

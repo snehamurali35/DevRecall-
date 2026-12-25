@@ -83,3 +83,8 @@ export declare function methodVersions(baseline: SemanticBaseline | null | undef
 };
 export declare function semanticDecisionKey(decision: Decision): string;
 export declare function planSemanticReviews(output: AnalyzerOutput, root: string, sourceFile: string): SemanticReviewPlan;
+/**
+ * Decisions the change does not concern, with the one it does concern. Only when that one is reviewed as well: a change is never passed over.
+ * Reviewing the others costs minutes each, and a small model tends to blame them for a change that is about something else.
+ */
+export declare function outsideTheChange(jobs: SemanticReviewJob[]): Map<SemanticReviewJob, SemanticReviewJob>;

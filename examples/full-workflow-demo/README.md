@@ -68,9 +68,8 @@ Replace `cancel` and save. The line with `setCancelled(true)` is gone:
 ```
 
 Expected: a warning, a squiggle on `cancel` and entries in Problems. One of them is about the decision of `ReminderJob`, provided step 2 saved one.
-Try **Review Evidence** and **Go to Code**. In the questions select "still holds" for the earlier decisions: the date of the confirmation is
-added to their `evidence`. The entries in Problems stay, because the code still breaks the rules. Questions about the changed
-logic itself are left out while a clear conflict is open.
+Try **Review Evidence**, then **Fix the code**: it shows the method and adds the date of the confirmation to the `evidence` of the decision.
+The entries in Problems stay, because the code still breaks the rules. Other questions about the changed method wait until then.
 
 ## 5. Change it back
 
@@ -91,9 +90,11 @@ Every cancellation is refunded from now on. Replace `cancel` and save:
     }
 ```
 
-Expected: a warning about the 24 hours. Select the answer for the new behavior and then **Replace the earlier decision**. In `decisions.json` the
-old entry is now `superseded` and the new one `accepted`. Its entry in Problems disappears. DevRecall is careful here and may also ask about decisions on `payments.refund` that
-still hold. Select "still holds" for those.
+Expected: a warning about the 24 hours. Click **Change the decision**. DevRecall proposes two or three new intents; select one. In `decisions.json`
+the old entry is now `superseded` and the new one `accepted`, and the entry in Problems disappears. **None of these** saves nothing and leaves the
+warning open. If the message is gone, use the light bulb on the underlined line.
+
+To see the new decision at work, paste the method of step 1 once more and save: the warning is now about the new decision.
 
 ## Start over
 
