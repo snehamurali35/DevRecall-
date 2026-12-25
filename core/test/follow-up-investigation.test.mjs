@@ -183,7 +183,9 @@ test("a first-pass conflict is reported directly", async () => {
         explanation: "payments.refund now runs when not approved.", consequence: "Unapproved refunds." }] }) };
     for await (const { result } of new SemanticReviewService(provider).reviewWithRecovery([job])) {
         assert.equal(result.status, "POTENTIAL_CONFLICT");
-        assert.equal(result.followUp, undefined);
+        // No model call follows. The example of what differs is computed.
+        assert.deepEqual(result.followUp.map(step => step.origin), ["built-in"]);
+        assert.match(result.followUp[0].outcome, /the recorded version calls payments\.refund\(orderId\), the current version makes no calls/);
     }
 });
 

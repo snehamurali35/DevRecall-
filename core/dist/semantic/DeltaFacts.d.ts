@@ -23,11 +23,14 @@ export declare function changeSubject(before: readonly string[], after: readonly
     names: Set<string>;
     dropped: Set<string>;
     reached: Set<string>;
-    whole: boolean;
+    whole: boolean; /** Only written in another way. */
+    unchanged: boolean;
 };
 type Intent = Pick<Decision, "requirement" | "reason" | "dataKeys">;
 /** 10: the decision names what changed. 5: it is about the same property. 0: nothing shows that it is concerned. */
 export declare function concern(decision: Intent, names: ReadonlySet<string>): number;
 /** True when everything the decision speaks of is as before, so that a change which is about something else cannot break it. */
 export declare function untouched(decision: Intent, subject: ReturnType<typeof changeSubject>, before: readonly string[]): boolean;
+/** Neither the rule nor its reason speaks of these names, in code or in words: "cancelled" for setCancelled. */
+export declare function silentAbout(decision: Intent, names: Iterable<string>): boolean;
 export {};

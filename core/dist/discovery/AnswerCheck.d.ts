@@ -30,8 +30,14 @@ export declare function sameDecision(a: {
     options: RawAnswer[];
     example: boolean;
 }): boolean;
+/** "Immediately after" would forbid a harmless line in between. What counts is the order. */
+export declare const orderOnly: (text: string) => string;
 /** The accepted decision that already says this. Only close wording counts: "refund only if" is not "refund if", and 24 is not 48. */
 export declare function decidedAlready(rule: string, decided: string[]): string | undefined;
+/** The earlier rule with "for every appointment" behind it is still the earlier rule. Where it loses a condition or applies regardless of one, it is a new one. */
+export declare function restates(rule: string, earlier: string): boolean;
+/** The other decision about the call this rule demands, when the earlier one does not speak of that call. */
+export declare function belongsTo(rule: string, earlier: string, decided: string[]): string | undefined;
 /** The question asks why a comes before b, the answer speaks of another order. */
 export declare function otherOrder(question: string, rule: string): boolean;
 /** Why the question or one of its rules contradicts what the method was seen to do; undefined when nothing does. */

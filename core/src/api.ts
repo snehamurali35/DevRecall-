@@ -39,7 +39,7 @@ export { setAnalysisWorker } from "./semantic/AnalysisSandbox.js";
 export { AnalysisToolbox, TOOLBOX_FILE, codeHash } from "./semantic/AnalysisToolbox.js";
 export type { AnalysisNeed, AnalysisProposal, AnalysisTest } from "./semantic/AnalysisToolbox.js";
 export type { FollowUpCheck, FollowUpOptions, FollowUpStep } from "./semantic/FollowUpInvestigation.js";
-export { outsideTheChange, planSemanticReviews, reviewedMethod, semanticDecisionKey } from "./semantic/SemanticEvidence.js";
+export { accessChanged, linkedOnly, outsideTheChange, planSemanticReviews, reviewedMethod, semanticDecisionKey } from "./semantic/SemanticEvidence.js";
 export { fileFingerprint } from "./analyzer/AnalyzerClient.js";
 
 export { DependencyIndex, eligibleDecision } from "./dependencies/DependencyIndex.js";

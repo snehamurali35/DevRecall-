@@ -90,7 +90,7 @@ Every cancellation is refunded from now on. Replace `cancel` and save:
     }
 ```
 
-Expected: a warning about the 24 hours. Click **Change the decision**. DevRecall proposes two or three new intents; select one. In `decisions.json`
+Expected: a warning about the 24 hours. Click **Change the decision**. The review tab then shows two or three new intents; choose one. In `decisions.json`
 the old entry is now `superseded` and the new one `accepted`, and the entry in Problems disappears. **None of these** saves nothing and leaves the
 warning open. If the message is gone, use the light bulb on the underlined line.
 

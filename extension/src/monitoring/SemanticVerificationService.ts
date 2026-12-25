@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { closeEvidence, headline, showEvidence } from "../ui/EvidencePanel";
+import { closeEvidence, headline, pickIntent, showEvidence } from "../ui/EvidencePanel";
 import * as path from "node:path";
 import { HistoricalDiagnostics } from "../ui/HistoricalDiagnostics";
 import { reviewProposedAnalyses } from "../ui/AnalysisReview";
@@ -182,7 +182,7 @@ export class SemanticVerificationService implements vscode.Disposable {
             return;
         }
         const { AIProviderFactory, SemanticReviewService, AnalysisToolbox, setAnalysisWorker, planSemanticReviews,
-            fileFingerprint, DecisionStore, semanticDecisionKey, AnalyzerClient, DependencyIndex, eligibleDecision, planDependencyReviews, outsideTheChange, reviewedMethod, partitionSemanticReviews, locateHistoricalMethod } = await import("core");
+            fileFingerprint, DecisionStore, semanticDecisionKey, AnalyzerClient, DependencyIndex, eligibleDecision, planDependencyReviews, accessChanged, linkedOnly, outsideTheChange, reviewedMethod, partitionSemanticReviews, locateHistoricalMethod } = await import("core");
         const local = AIProviderFactory.createLocalDiscovery();
         if (!local) {
             return;
@@ -298,6 +298,11 @@ export class SemanticVerificationService implements vscode.Disposable {
         const testing = process.env.DEVRECALL_TEST_INVESTIGATION === "1";
         const pending: SemanticReviewJob[] = [];
         const outside = testing ? new Map<SemanticReviewJob, SemanticReviewJob>() : outsideTheChange(plan.jobs);
+        // The effect on the other method is real, so the warning about this change names it.
+        for (const [job,about] of outside) {
+            const key = linkedOnly(job);
+            if (key && accessChanged(job,key)) { about.alsoAffects = [...new Set([...about.alsoAffects ?? [],job.decision.source.symbol.replace(/\(.*$/,"").replace(/^.*\.(?=[\w$]+#)/,"") + " uses " + key.replace(/^.*\.(?=[\w$]+#)/,"") + " too"])]; }
+        }
         let reused = 0;
         for (const job of plan.jobs) {
             if (!await isCurrent()) break;
@@ -507,12 +512,10 @@ export class SemanticVerificationService implements vscode.Disposable {
                 if (again) { await this.changeDecision(key); }
                 return;
             }
-            const picked = await vscode.window.showQuickPick([
-                ...proposed.intents.map(intent => ({ label: intent.label, detail: `Saves: ${intent.rule}. Reason: ${intent.reason}`, intent })),
-                { label: "None of these", detail: "Saves nothing. The warning stays open.", intent: undefined }
-            ], { title: "What applies from now on?", placeHolder: "Replaces: " + (decision.requirement ?? decision.reason), ignoreFocusOut: true });
-            if (!picked?.intent || !await this.stillOpen(key)) { return; }
-            const next = changedDecision(job,result,picked.intent,proposed.output.analysis,root);
+            const picked = await pickIntent(job,proposed.intents);
+            // Without a selection the warning keeps its entry in Problems, and with it both choices.
+            if (!picked || !await this.stillOpen(key)) { return; }
+            const next = changedDecision(job,result,picked,proposed.output.analysis,root);
             const dependencies = await this.captureDependencies(next,proposed.output,root,source);
             if (dependencies) { next.dependencies = dependencies; }
             if (!await this.stillOpen(key)) { return; }

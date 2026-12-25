@@ -36,6 +36,8 @@ export interface SemanticReviewJob {
     constant?: string;
     /** Why this linked change cannot affect a requirement that is only about another method. */
     outsideScope?: string;
+    /** Other methods that use the changed property, whose own decisions say nothing about it. */
+    alsoAffects?: string[];
 }
 /** The method under review: the changed one, or the one that uses a changed constant. */
 export declare const reviewedMethod: (job: SemanticReviewJob) => {
@@ -83,6 +85,13 @@ export declare function methodVersions(baseline: SemanticBaseline | null | undef
 };
 export declare function semanticDecisionKey(decision: Decision): string;
 export declare function planSemanticReviews(output: AnalyzerOutput, root: string, sourceFile: string): SemanticReviewPlan;
+/**
+ * The property that links the changed method to a decision about another method, when that decision says nothing about it. The other method
+ * may behave differently now, but "send reminders only for tomorrow's list" is not broken because appointments are no longer marked as cancelled.
+ */
+export declare function linkedOnly(job: SemanticReviewJob): string | undefined;
+/** The changed method reads or writes the property differently now. */
+export declare const accessChanged: (job: SemanticReviewJob, key: string) => boolean;
 /**
  * Decisions the change does not concern, with the one it does concern. Only when that one is reviewed as well: a change is never passed over.
  * Reviewing the others costs minutes each, and a small model tends to blame them for a change that is about something else.

@@ -6,7 +6,7 @@ import type { Decision, SemanticBaseline } from "../models/Decision.js";
 import { controlContextFacts } from "./ControlContext.js";
 import { businessFacts, dataFacts } from "./BusinessFacts.js";
 import { VALUES_HIDDEN, VALUES_SHOWN, comparableWith, constantChanges, constantFact, shorten, showsValues } from "./ShownValues.js";
-import { changeSubject, compareFacts, concern, untouched } from "./DeltaFacts.js";
+import { changeSubject, compareFacts, concern, untouched, silentAbout } from "./DeltaFacts.js";
 import { logicFacts, storedShape, type LogicDelta } from "./LogicModel.js";
 
 export type SemanticEvidence = { id: string; kind: "current" | "added" | "removed" | "original-citation" | "context" | "delta" | "probe" | "analysis"; text: string };
@@ -30,6 +30,8 @@ export interface SemanticReviewJob {
     constant?: string;
     /** Why this linked change cannot affect a requirement that is only about another method. */
     outsideScope?: string;
+    /** Other methods that use the changed property, whose own decisions say nothing about it. */
+    alsoAffects?: string[];
 }
 
 /** The method under review: the changed one, or the one that uses a changed constant. */
@@ -171,6 +173,20 @@ export function planSemanticReviews(output: AnalyzerOutput, root: string, source
 }
 
 /**
+ * The property that links the changed method to a decision about another method, when that decision says nothing about it. The other method
+ * may behave differently now, but "send reminders only for tomorrow's list" is not broken because appointments are no longer marked as cancelled.
+ */
+export function linkedOnly(job: SemanticReviewJob): string | undefined {
+    const key = /^Candidate shared data property (\S+)/.exec(job.relatedContext?.relationship ?? "")?.[1], before = job.versions?.before?.facts;
+    if (!key || !before) return undefined;
+    const changed = job.relatedContext!.changedSymbol.replace(/\(.*$/, "").split(/[.#]/).slice(-2);
+    return silentAbout(job.decision, [key.split("#").pop()!, ...changed, ...changeSubject(before, job.versions!.after.facts).names]) ? key : undefined;
+}
+
+/** The changed method reads or writes the property differently now. */
+export const accessChanged = (job: SemanticReviewJob, key: string) => job.evidence.some(fact => fact.kind === "delta" && fact.text.includes(`Data access changed: ${key} `));
+
+/**
  * Decisions the change does not concern, with the one it does concern. Only when that one is reviewed as well: a change is never passed over.
  * Reviewing the others costs minutes each, and a small model tends to blame them for a change that is about something else.
  */
@@ -178,8 +194,10 @@ export function outsideTheChange(jobs: SemanticReviewJob[]): Map<SemanticReviewJ
     const found = new Map<SemanticReviewJob, SemanticReviewJob>(), place = (job: SemanticReviewJob) => { const { file, symbol } = reviewedMethod(job); return file + "|" + symbol; };
     const read = jobs.flatMap(job => { const before = job.versions?.before?.facts; return before && !job.constant ? [{ job, before, subject: changeSubject(before, job.versions!.after.facts) }] : []; });
     for (const { job, before, subject } of read) {
-        if (!untouched(job.decision, subject, before)) continue;
-        const about = read.filter(other => other.job !== job && place(other.job) === place(job) && [...other.subject.names].sort().join() === [...subject.names].sort().join())
+        const linked = linkedOnly(job);
+        if (!linked && !untouched(job.decision, subject, before)) continue;
+        // A decision that only shares a property gives way to one that speaks of the change, whichever method that one is about.
+        const about = read.filter(other => other.job !== job && place(other.job) === place(job) && (linked ? !silentAbout(other.job.decision, subject.names) : [...other.subject.names].sort().join() === [...subject.names].sort().join()))
             .map(other => ({ job: other.job, score: concern(other.job.decision, other.subject.names) })).sort((a, b) => b.score - a.score)[0];
         if (about?.score) found.set(job, about.job);
     }

@@ -16,6 +16,8 @@ public class CancellationDesk {
         }
         appointment.setCancelled(true);
         appointments.save(appointment);
-        payments.refund(appointment);
+        if (appointment.getHoursUntilStart() >= FREE_HOURS) {
+            payments.refund(appointment);
+        }
     }
 }

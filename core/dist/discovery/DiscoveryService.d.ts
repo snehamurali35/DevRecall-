@@ -159,6 +159,8 @@ export interface ProbedMethod {
     }[];
     /** Verification saw the change break a decision, whether or not it is clear which one it is about. */
     reported?: boolean;
+    /** A change was taken back: the method does again what it did when a decision was made. */
+    restored?: boolean;
     /** More runs, to test the rules of the answers on. */
     trials?: MethodCase[];
     /** Something this and another method did together before the change and no longer do. */

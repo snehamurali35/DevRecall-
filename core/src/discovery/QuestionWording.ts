@@ -1,6 +1,6 @@
 import type { RawAnswer } from "../ai/RawResponseSchema.js";
 import type { MethodFacts } from "../models/Analysis.js";
-import { affected, decidedAlready, falseClaim, misleadingLabel, otherOrder, withoutFalseReason } from "./AnswerCheck.js";
+import { affected, decidedAlready, falseClaim, misleadingLabel, orderOnly, otherOrder, withoutFalseReason } from "./AnswerCheck.js";
 import type { ProbedMethod } from "./DiscoveryService.js";
 import { unspecific, VAGUE, type Draft, type LogicDecision } from "./SpecificQuestions.js";
 
@@ -71,8 +71,8 @@ export function logicQuestion(item: LogicDecision, anchor: string, row: Row | un
     if (!question || !explanation || !question.endsWith("?")) return "question or explanation is missing or too long, or the question does not end with what you ask";
     if (/\b(?:un)?intentional(?:ly)?\b|\bon purpose\b|\bby mistake\b/i.test(question)) return "it asks whether something is intentional. Ask for the reason or the rule";
     const options = answers.map(answer => {
-        const rule = text(answer.rule, 280)?.replace(/[.;\s]+$/, ""), reason = sentence(text(answer.reason, 200));
-        return { label: plainLabel(text(answer.label, 140)) ?? "", consequence: text(answer.ifBroken, 300) ?? "", requirement: rule && reason ? `${rule}. Reason: ${reason}`.slice(0, 400) : "", currentCodeImpact: answer.fits === true ? "The current code does this, as the model reads it. Not computed." : "The current code does something else, as the model reads it. Not computed." };
+        const rule = text(answer.rule, 280) && orderOnly(text(answer.rule, 280)!).replace(/[.;\s]+$/, ""), reason = sentence(text(answer.reason, 200));
+        return { label: orderOnly(plainLabel(text(answer.label, 140)) ?? ""), consequence: text(answer.ifBroken, 300) ?? "", requirement: rule && reason ? `${rule}. Reason: ${reason}`.slice(0, 400) : "", currentCodeImpact: answer.fits === true ? "The current code does this, as the model reads it. Not computed." : "The current code does something else, as the model reads it. Not computed." };
     }) as RawAnswer[];
     const bad = options.find(option => !option.label || !option.consequence || !option.requirement?.includes(item.method + " must"));
     if (bad) return `the answer "${bad.label}" needs a rule that starts with "${item.method} must", a reason that says who or what gains from it, and ifBroken`;

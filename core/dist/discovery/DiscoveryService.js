@@ -368,7 +368,7 @@ ${JSON.stringify(input)}`;
         // Changed back to the version a decision was made on, for example after a warning: that has been answered.
         const decidedHere = output.memory.decisions.some(d => d.status === "accepted" && d.source.symbol === anchors[0].method.symbol && d.semanticBaseline?.methodFingerprint === methodFingerprint(anchors[0].method) &&
             semanticFacts(anchors[0].method).every(fact => d.semanticBaseline.facts.includes(fact)));
-        if (decidedHere && probed.changes.length && !probed.reported)
+        if ((decidedHere || probed.restored) && probed.changes.length && !probed.reported)
             return [];
         if (augment?.logic) {
             const asked = [...probed.reported || probed.earlier.some(item => item.conflict) ? await this.askAboutChange(anchors, probed, input, limit, accept, decided, true) : [], ...await this.askAboutLogic(anchors[0], augment.logic, accept, decided)];

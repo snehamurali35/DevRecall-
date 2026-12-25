@@ -1,5 +1,5 @@
 import type { AIProvider } from "../ai/AIProvider.js";
-import type { SemanticEvidence, SemanticReviewJob } from "./SemanticEvidence.js";
+import { type SemanticEvidence, type SemanticReviewJob } from "./SemanticEvidence.js";
 import { type FollowUpOptions, type FollowUpStep } from "./FollowUpInvestigation.js";
 export type SemanticReviewStatus = "POTENTIAL_CONFLICT" | "NO_CONFLICT_OBSERVED" | "UNKNOWN";
 export interface SemanticReviewResult {
@@ -33,6 +33,8 @@ export interface SemanticBatchOutcome {
 }
 /** Text that hit the length limit stops anywhere, sometimes in a stray character of another script. */
 export declare function finishSentence(text: string): string;
+/** "issued even if hours < 24" lacks its subject; what the developer saved with the decision says it whole. */
+export declare function wholeSentence(text: string, saved: string | undefined): string;
 /** No count cap per save: process every job in small request-sized batches.
  * A large individual review is sent alone, retaining its existing bounded evidence. */
 export declare function partitionSemanticReviews(jobs: SemanticReviewJob[]): SemanticReviewJob[][];

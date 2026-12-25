@@ -1,5 +1,5 @@
 import type { AIProvider } from "../ai/AIProvider.js";
-import type { SemanticEvidence, SemanticReviewJob } from "./SemanticEvidence.js";
+import { accessChanged, linkedOnly, type SemanticEvidence, type SemanticReviewJob } from "./SemanticEvidence.js";
 import { changeSubject, concern, intentOperations, mentionsOperation } from "./DeltaFacts.js";
 import { recordedWithValues } from "./ShownValues.js";
 import { checklistFor, classifyIntent } from "./InvariantHints.js";
@@ -73,6 +73,13 @@ export function finishSentence(text: string): string {
     if (text.length < MAX_RESULT_TEXT - 10 || /[.!?)"'`]$/.test(text)) return text;
     const end = Math.max(text.lastIndexOf(". "),text.lastIndexOf("! "),text.lastIndexOf("? "));
     return end > 60 ? text.slice(0,end + 1) : text.replace(/\s*\S*$/,"") + " …";
+}
+
+/** "issued even if hours < 24" lacks its subject; what the developer saved with the decision says it whole. */
+export function wholeSentence(text: string, saved: string | undefined): string {
+    const cut = /^(?:[a-z]+(?:ed|ing)|is|are|was|be|not|even|if|when|because|which|to)\s/.test(text);
+    const whole = cut && saved?.trim() ? saved.trim() : text;
+    return /^[a-z]+\s/.test(whole) ? whole[0]!.toUpperCase() + whole.slice(1) : whole;
 }
 
 const boundedText = (value: unknown): string | undefined =>
@@ -282,23 +289,39 @@ function validateRow(job: SemanticReviewJob, reviewId: string, row: Record<strin
     if (citedOperations.length && !citedOperations.some(op => mentionsOperation(explanation,op))) {
         return failure("Conflict explanation does not identify a cited operation named in the remembered intent.");
     }
-    return {job,result:{...base,status:"POTENTIAL_CONFLICT",explanation,consequence,evidence},
+    return {job,result:{...base,status:"POTENTIAL_CONFLICT",explanation,consequence:wholeSentence(consequence,job.decision.consequence),evidence},
         ...(row.needsOtherCode === "yes" ? {needsOtherCode:true} : {}),...(row.dependentCode === "fits" ? {dependentCodeFits:true} : {})};
 }
 
 /** An executed example says most; otherwise a cited difference, then any. */
 function withChange(outcome: SemanticBatchOutcome): SemanticBatchOutcome {
-    const {result,job} = openCases(outcome);
+    const {result,job} = notMentioned(openCases(outcome));
     if (!result || (result.status !== "POTENTIAL_CONFLICT" && !result.needsReview)) return outcome;
     const example = [...result.evidence.filter(fact => fact.kind === "probe").map(fact => fact.text),...(result.followUp ?? []).map(step => step.outcome)]
         .find(text => /\((?:result|behavior) changed\)|\(stops running\)|\((?:rule|relation) broken\)/.test(text));
+    // In which direction a missing write works is known. A small model often tells it the wrong way round.
+    const unset = job.relatedContext && result.status === "POTENTIAL_CONFLICT" ? job.evidence.map(fact => /Data access changed: \S+#(\w+) reads \d+ → \d+, writes [1-9]\d* → 0\b/.exec(fact.text)?.[1]).find(Boolean) : undefined;
+    const short = (symbol: string) => symbol.replace(/\(.*$/,"").replace(/^.*\.(?=[\w$]+#)/,"");
+    const consequence = unset ? `${short(job.decision.source.symbol)} uses "${unset}", but ${short(job.relatedContext!.changedSymbol)} no longer sets it. ${short(job.decision.source.symbol)} now works as if it had never been set.` : undefined;
     const change = example ?? [...result.evidence,...job.evidence].find(fact => fact.kind === "delta")?.text;
     const facts = [job.versions?.before?.facts ?? [],job.versions?.after?.facts ?? []] as const, expression = expressionChange(...facts);
-    const headline = changeHeadline([...(expression ? [expression] : []),...job.evidence.filter(fact => fact.kind === "delta").map(fact => fact.text)]);
+    // A condition that is only written in another way is no headline while something else did change.
+    const texts = [...(expression ? [expression] : []),...job.evidence.filter(fact => fact.kind === "delta").map(fact => fact.text)], {names} = changeSubject(...facts);
+    const headline = (expression ? changeHeadline([expression]) : undefined) ?? changeHeadline(texts.filter(text => [...names].some(name => text.includes(name)))) ?? changeHeadline(texts);
     const wrong = headline && stillCalled(result.explanation,...facts);
     if (wrong) console.log(`DevRecall: Explanation left out, because ${wrong} is still called as before: ${result.explanation}`);
-    return {...outcome,result:{...result,...(change ? {change} : {}),...(headline ? {headline} : {}),
+    return {...outcome,result:{...result,...(change ? {change} : {}),...(headline ? {headline} : {}),...(consequence ? {consequence} : {}),
         ...(wrong ? {explanation:`The changed method ${headline}. ${result.consequence ?? job.decision.consequence}`} : {})}};
+}
+
+/** A small model blames the decision it is shown. When that one does not speak of what changed, the effect is reported but not as a broken decision. */
+function notMentioned(outcome: SemanticBatchOutcome): SemanticBatchOutcome {
+    const {result,job} = outcome, key = result?.status === "POTENTIAL_CONFLICT" || result?.needsReview ? linkedOnly(job) : undefined;
+    if (!key) return outcome;
+    const name = key.split("#").pop()!, method = job.decision.source.symbol.replace(/\(.*$/,"").replace(/^.*\.(?=[\w$]+#)/,"");
+    return {...outcome,result:{...result!,status:"UNKNOWN",needsReview:true,
+        explanation:`Your decision says nothing about "${name}", so it is probably not broken.`,
+        ...(!accessChanged(job,key) ? {} : {consequence:`${method} uses "${name}" of ${key.split("#")[0]!.split(".").pop()} and may behave differently now. No decision says what has to happen then.`})}};
 }
 
 /**
@@ -553,7 +576,8 @@ export class SemanticReviewService {
     /** A concrete case makes a reported conflict checkable, and costs no model call. */
     private withExample(outcome: SemanticBatchOutcome, behavior: BehaviorCheck): SemanticBatchOutcome {
         const {result} = outcome;
-        if (!result || !behavior.text || !behavior.comparison?.example?.resultChanged) return outcome;
+        const example = behavior.comparison?.example;
+        if (!result || !behavior.text || !example || !example.resultChanged && !example.callsChanged) return outcome;
         const step: FollowUpStep = {origin:"built-in",question:"Do both versions behave the same on example inputs?",outcome:behavior.text};
         try { this.followUp.onStep?.(step); } catch { /* logging only */ }
         return {...outcome,result:{...result,evidence:[...result.evidence,{id:"P1",kind:"probe",text:behavior.text}],followUp:[step]}};
@@ -619,7 +643,7 @@ Compare the confirmed behavior with observed call counts, ordering, guards, stat
 Multiple lexical call sites do not prove multiple runtime executions; consider branches and conditions.
 For no-conflict-observed, cite the count facts for every repeated operation explicitly named in the intent. Do not use one call as evidence of "only once"; if you cannot account for relevant evidence, choose insufficient-evidence.
 The explanation must say what the recorded version did and what the CURRENT version does instead. Never describe the old behavior as if it still applied: a call or check that a D fact shows as removed (1 → 0) is gone.
-For a potential conflict, explain the specific changed behavior in the supplied intent, and give its conditional consequence. If a cited fact names an operation explicitly named by the intent, use that exact operation name in the explanation. When a D fact describes the specific change you rely on, cite it together with a relevant C fact (rather than merely citing an unrelated count). If no relevant D exists, use relevant A/R facts. When evidence is weak, use insufficient-evidence.
+For a potential conflict, explain the specific changed behavior in the supplied intent, and give its conditional consequence as a whole sentence that starts with who or what is affected. If a cited fact names an operation explicitly named by the intent, use that exact operation name in the explanation. When a D fact describes the specific change you rely on, cite it together with a relevant C fact (rather than merely citing an unrelated count). If no relevant D exists, use relevant A/R facts. When evidence is weak, use insufficient-evidence.
 Return ONE compact JSON object: exactly one row per supplied review, even when decisions share an ID.
 Use exact reviewId, decisionId and fact IDs. At most ${findings ? 4 : 3} evidence IDs and one short sentence per text field (max 300 characters).
 Allowed statuses: potential-conflict | no-conflict-observed | insufficient-evidence. Confidence: high | medium | low.

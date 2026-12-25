@@ -162,6 +162,8 @@ export interface ProbedMethod {
     earlier: { id: string; text: string; conflict: boolean }[];
     /** Verification saw the change break a decision, whether or not it is clear which one it is about. */
     reported?: boolean;
+    /** A change was taken back: the method does again what it did when a decision was made. */
+    restored?: boolean;
     /** More runs, to test the rules of the answers on. */
     trials?: MethodCase[];
     /** Something this and another method did together before the change and no longer do. */
@@ -422,7 +424,7 @@ ${JSON.stringify(input)}`;
         // Changed back to the version a decision was made on, for example after a warning: that has been answered.
         const decidedHere = output.memory.decisions.some(d => d.status === "accepted" && d.source.symbol === anchors[0].method.symbol && d.semanticBaseline?.methodFingerprint === methodFingerprint(anchors[0].method) &&
             semanticFacts(anchors[0].method).every(fact => d.semanticBaseline!.facts.includes(fact)));
-        if (decidedHere && probed.changes.length && !probed.reported) return [];
+        if ((decidedHere || probed.restored) && probed.changes.length && !probed.reported) return [];
         if (augment?.logic) {
             const asked = [...probed.reported || probed.earlier.some(item => item.conflict) ? await this.askAboutChange(anchors, probed, input, limit, accept, decided, true) : [], ...await this.askAboutLogic(anchors[0], augment.logic, accept, decided)];
             if (asked.length || !augment.logic.decisions.length) return asked;

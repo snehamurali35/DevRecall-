@@ -6,7 +6,7 @@ public class ReminderJob {
     private final Mailer mailer;
 
     public ReminderJob(Mailer mailer) {
-        this.mailer = mailer;
+        this.mailer = mailer; 
     }
 
     public void remind(List<Appointment> tomorrow) {

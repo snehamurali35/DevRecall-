@@ -87,7 +87,9 @@ export function expressionChange(before, after) {
         const m = /^Business: (Guard|Return|Invocation|Local initialization): (.+?)(?: \[inside (?!loop)[^\]]*\])?(?: \[inside loop\])?$/.exec(fact);
         return m && !/REDACTED|<literal>|\{| → |…/.test(m[2]) && m[2].length <= 110 ? [{ kind: m[1], text: m[2] }] : [];
     });
-    const [was, is] = [parse(before), parse(after)], only = (own, other, kind) => own.filter(item => item.kind === kind && !other.some(o => o.kind === kind && o.text === item.text));
+    // "!done" around the calls and "done" before an early return is the same condition, unless what is reached under it changed.
+    const { names, whole } = changeSubject(before, after), kept = (text) => whole && names.size > 0 && !(text.match(/[A-Za-z_$][\w$]*/g) ?? []).some(name => names.has(name));
+    const [was, is] = [parse(before), parse(after)].map(items => items.filter(item => item.kind !== "Guard" || !kept(item.text))), only = (own, other, kind) => own.filter(item => item.kind === kind && !other.some(o => o.kind === kind && o.text === item.text));
     for (const [kind, verb] of [["Guard", "checks"], ["Return", "returns"], ["Local initialization", "calculates"], ["Invocation", "calls"]]) {
         const [a, b] = [only(was, is, kind), only(is, was, kind)], callee = (text) => text.slice(0, text.indexOf("(") + 1);
         // A changed argument changes the calls around it as well; the outer one shows the most.
@@ -170,10 +172,14 @@ export class MethodProbe {
         const known = output.memory.decisions.filter(d => d.status === "accepted" && (here(d.source) || conflict(d) && d.dependencies?.some(here))), reported = known.filter(conflict);
         // One change is one question, about the decision it concerns. That one counts even if the review found that it still holds as worded.
         const { names } = changeSubject(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? []);
-        const score = (d) => (conflict(d) && broken.some(({ then }) => d.source.symbol.startsWith(then + "(")) ? 20 : 0) + (conflict(d) || differs ? concern(d, names) : 0);
+        // Changed back to what was decided, perhaps written in another way: there is nothing to ask about that decision.
+        const as = (d) => { const then = here(d.source) && d.semanticBaseline ? changeSubject(d.semanticBaseline.facts, job.versions?.after.facts ?? []) : undefined; return then?.unchanged === true; };
+        // A harmless rewrite is no such case: there the version before did the same.
+        const last = this.options.before?.methods.find(method => method.symbol === anchor.method.symbol), restored = last !== undefined && known.some(as) && !changeSubject(semanticFacts(last), semanticFacts(anchor.method)).unchanged;
+        const score = (d) => (conflict(d) && broken.some(({ then }) => d.source.symbol.startsWith(then + "(")) ? 20 : 0) + (conflict(d) || differs && !as(d) ? concern(d, names) : 0);
         const ranked = [...known].sort((a, b) => score(b) - score(a) || Number(conflict(b)) - Number(conflict(a)));
         const about = ranked[0] && score(ranked[0]) ? ranked[0] : reported.length === 1 ? reported[0] : undefined;
-        return { earlier: ranked.sort((a, b) => Number(b === about) - Number(a === about)).slice(0, 4).map(d => ({ id: d.id, text: d.requirement ?? d.reason, conflict: d === about })), ...(reported.length ? { reported: true } : {}) };
+        return { earlier: ranked.sort((a, b) => Number(b === about) - Number(a === about)).slice(0, 4).map(d => ({ id: d.id, text: d.requirement ?? d.reason, conflict: d === about })), ...(reported.length ? { reported: true } : {}), ...(restored ? { restored } : {}) };
     }
     report(step) {
         try {
