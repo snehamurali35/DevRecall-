@@ -49,6 +49,10 @@
       {
         "command": "devrecall.addValuesToDecisions",
         "title": "DevRecall: Add Values to Saved Decisions"
+      },
+      {
+        "command": "devrecall.openWaiting",
+        "title": "DevRecall: Open Waiting Questions and Warnings"
       }
     ]
   },

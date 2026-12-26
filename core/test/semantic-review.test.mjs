@@ -417,8 +417,8 @@ test("real run: a dropped 24-hour check is about the 24-hour decision, not about
     assert.deepEqual(skipped(facts({ hours: false }), ["guard", "order", "mark"]), {});
     // Two changes at once: only the order, which neither of them touches, is left out.
     assert.deepEqual(skipped(facts({ hours: false, guard: false })), { order: "guard" });
-    // Another order of the same calls: nothing is left out.
-    assert.deepEqual(skipped(facts({ hours: false, first: "refund" })), {});
+    // Another order of the same calls as well: the rule about the order is reviewed too.
+    assert.deepEqual(skipped(facts({ hours: false, first: "refund" })), { guard: "hours", mark: "hours" });
     const { names } = changeSubject(facts(), facts({ mark: false }));
     assert.deepEqual([...names], ["setCancelled"]);
     assert.deepEqual(["guard", "hours", "order"].map(id => concern({ requirement: decisions[id][0], reason: "", dataKeys: decisions[id].slice(1) }, names)), [5, 0, 0]);
@@ -455,7 +455,14 @@ test("a changed decision: the model proposes intents that fit the code, and the 
     const propose = (requirement, others) => proposeIntents({ generate: async prompt => { asked.push(prompt); return { intents: offered }; } }, { ...job, decision: { ...job.decision, requirement } }, result, [code], others);
     assert.deepEqual(await propose(back, [refunds]), []);
     for (const why of ["it repeats the earlier decision", "it belongs to another decision"]) assert.ok(asked[1].includes(why), why);
-    // For the refund rule itself the second one is a real choice.
+    // Real run: saved for code that refunds everyone, although it still asks for the 24 hours and gives up the check that is there.
+    offered.splice(0, 2, intent("Refund within the time frame", "CancellationDesk#cancel must call payments.refund(appointment) only if appointment.getHoursUntilStart() >= FREE_HOURS, regardless of appointment.isCancelled()", "Refunds follow a time frame"),
+        intent("Everybody gets the money back", "CancellationDesk#cancel must call payments.refund(appointment) for every appointment, regardless of appointment.isCancelled()", "Nobody has to ask"),
+        intent("Refund only if not cancelled", offered[1].rule, offered[1].reason));
+    asked.length = 0;
+    await propose(refunds, [back]);
+    for (const why of ["getHoursUntilStart, which the code no longer checks|isCancelled, which the code still checks", "does not care about isCancelled"]) assert.match(asked[1], new RegExp(why));
+    // For the refund rule itself the last one is a real choice.
     assert.deepEqual((await propose(refunds, [back])).map(item => item.label), ["Refund only if not cancelled"]);
 
     // The order counts, not that nothing may stand in between.
@@ -516,4 +523,14 @@ test("real run: rules saved after step 3 of the demo, with links to more than th
     // A rule that speaks of the property in words is not silent about it.
     const words = jobs(facts(false, { mark: false }))[4]; words.decision.requirement = "ReminderJob#remind must send reminders only for visits that are not cancelled"; words.decision.reason = "x";
     assert.equal(linkedOnly(words), undefined);
+});
+
+test("one save with a decided and a new change: only the new part is open", async () => {
+    const { newParts } = await import("../dist/semantic/DeltaFacts.js"), done = ["Business fact coverage: complete bounded lexical extraction", "Call context coverage: complete bounded lexical shape", "Boolean logic coverage: complete"];
+    const facts = (hours, ...calls) => [...(hours ? ["Business: Guard: appointment.getHoursUntilStart() >= FREE_HOURS", "Call occurrences: appointment.getHoursUntilStart = 1"] : []), ...calls.flatMap(call => [`Call occurrences: ${call} = 1`, `Reach condition: ${call} · true`]), ...done];
+    const decisions = [{ requirement: "CancellationDesk#cancel must call payments.refund for every appointment, regardless of appointment.getHoursUntilStart(). Reason: Fair.", reason: "" }];
+    const parts = (...args) => { const { open, decided } = newParts(...args); return [[...open], [...decided]]; };
+    assert.deepEqual(parts(facts(true, "payments.refund"), facts(false, "payments.refund", "audit.record"), decisions), [["record"], ["getHoursUntilStart", "FREE_HOURS"]]);
+    assert.deepEqual(parts(facts(true, "payments.refund"), facts(false, "payments.refund"), decisions)[0], []);
+    assert.deepEqual(parts(facts(true, "payments.refund"), facts(true, "payments.refund", "audit.record"), decisions), [["record"], []]);
 });

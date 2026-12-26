@@ -1,6 +1,6 @@
 import { BUSINESS_COMPLETE, dataKeyFromFact } from "./BusinessFacts.js";
 import { CONTEXT_COMPLETE } from "./ControlContext.js";
-import { compareLogic, isLogicFact, withLogicFacts } from "./LogicModel.js";
+import { compareExpr, compareLogic, isLogicFact, parseExpr, withLogicFacts } from "./LogicModel.js";
 /** Intent-relevant operation names: whole dotted identifiers only. */
 export function intentOperations(intent) {
     return [...new Set(intent.match(/[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+/g) ?? [])];
@@ -202,65 +202,165 @@ const lastName = (call) => call.split(".").pop();
 const property = (name) => name.replace(/^(?:get|set|is|has)(?=[A-Z])/, "").replace(/^[A-Z](?![A-Z_])/, c => c.toLowerCase());
 const wordsOf = (text) => new Set((text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase().match(/[a-z]{3,}/g) ?? [])
     .filter(word => !/^(?:get|set|has|must|call|calls|calling|check|with|when|only|before|after|the|and|not|for|from|this|that|its)$/.test(word)).map(word => word.replace(/(?:ing|ed|s)$/, "")));
+/** Texts, calls, types and constants in a piece of code. Plain variables say nothing about what it is for. */
+const tokens = (code) => new Set([...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]).filter(text => /\w{2,}/.test(text))
+    .concat((code.replace(/"(?:[^"\\]|\\.)*"/g, "").match(/[A-Za-z_$][\w$]*(?=\()|\b[A-Z][\w$]*/g) ?? [])));
+const inside = (fact) => fact.replace(/ \[inside .*$/, "");
+const GETTER = /(?:^|\.)(?:get|is|has)[A-Z]\w*$/;
+/** Calls whose order among each other is different now. */
+export function swapped(before, after) {
+    const shared = before.filter(call => after.includes(call) && !GETTER.test(call));
+    return new Set(shared.flatMap((a, i) => shared.slice(i + 1).flatMap(b => after.indexOf(a) > after.indexOf(b) ? [a, b] : [])));
+}
 /**
- * What the change itself is about: the names in conditions, calls and values that are different now. `reached` holds the calls that
- * are only made in other cases because of that. `whole` is false when something else changed as well or could not be read.
+ * What the change itself is about: the names in conditions, calls and values that are different now. `reached` holds what is
+ * only done in other cases because of that. `whole` is false when something else changed as well or could not be read.
  */
 export function changeSubject(before, after) {
     const names = new Set(), old = counts([...before]), now = counts([...after]);
-    const guards = (own, other) => own.filter(fact => fact.startsWith("Business: Guard: ") && !other.includes(fact)).flatMap(fact => fact.replace(/^Business: Guard: | \[inside .*$/g, "").match(IDENTIFIER) ?? []);
+    const guards = (own, other) => own.filter(fact => fact.startsWith("Business: Guard: ") && !other.includes(fact)).flatMap(fact => {
+        const code = inside(fact).replace(/^Business: Guard: /, "");
+        return [...code.replace(/"[^"]*"/g, "").match(IDENTIFIER) ?? [], ...tokens(code)].filter(name => !/^(?:null|true|false|this|new)$/.test(name));
+    });
     const [gone, fresh] = [guards(before, after), guards(after, before)], moved = [...gone.filter(name => !fresh.includes(name)), ...fresh.filter(name => !gone.includes(name))];
     // "if (!done) { ... }" and "if (done) return; ..." reach every call under the same condition. Only the writing changed.
     const reach = (facts, call) => facts.filter(fact => fact.startsWith(`Reach condition: ${call} · `)).join();
-    const rewritten = !moved.length && [...old.keys()].every(call => !now.has(call) || reach(before, call) && reach(before, call) === reach(after, call));
+    const context = (facts, call) => facts.filter(fact => fact.startsWith(`Call context: ${call} · `)).join();
+    const equal = (a, b, call) => a.includes("unknown") || b.includes("unknown") ? a === b && context(before, call) === context(after, call) :
+        a === b || !a.includes(",Reach ") && !b.includes(",Reach ") && compareExpr(...[a, b].map(fact => parseExpr(fact.slice(fact.indexOf(" · ") + 3)))).outcome === "same";
+    // For a getter that is called twice no condition is recorded, and it does nothing by itself.
+    const same = (call) => reach(before, call) ? Boolean(reach(after, call)) && equal(reach(before, call), reach(after, call), call) : !reach(after, call) && GETTER.test(call) && old.get(call) === now.get(call);
+    const known = [...old.keys()].filter(call => reach(before, call)), rewritten = !moved.length && known.length > 0 && [...old.keys()].every(call => !now.has(call) || same(call));
     for (const name of moved.length ? moved : rewritten ? [] : gone)
         names.add(name);
     const counted = [...new Set([...old.keys(), ...now.keys()])], recounted = counted.filter(call => old.get(call) !== now.get(call));
     for (const call of recounted)
         names.add(lastName(call));
-    // refund(a, 10) and refund(a, 5) are the same call with another argument.
-    const written = (facts) => facts.flatMap(fact => /^Business: Invocation: (.+?)(?: \[inside .*)?$/.exec(fact)?.[1] ?? []);
-    const [said, says] = [written(before), written(after)];
-    for (const text of [...said.filter(text => !says.includes(text)), ...says.filter(text => !said.includes(text))]) {
-        const call = /^([\w$.]+)\(/.exec(text)?.[1];
-        if (call)
-            names.add(lastName(call));
+    // Returned, thrown and assigned values. Where a plain return stands shows in the conditions of the calls after it.
+    const values = (facts) => facts.filter(fact => /^Business: (?!Guard|Invocation)/.test(fact) && !fact.startsWith("Business: Return: void"));
+    const other = (own, than) => { const texts = than.map(inside); return own.filter(fact => !texts.includes(inside(fact))); };
+    const [was, is] = [other(values(before), values(after)), other(values(after), values(before))], [wasNames, isNames] = [was, is].map(facts => new Set(facts.flatMap(fact => [...tokens(fact.replace(/^Business: [^:]+: /, ""))])));
+    const differ = [...wasNames].filter(name => !isNames.has(name)).concat([...isNames].filter(name => !wasNames.has(name)));
+    for (const name of differ.length ? differ : [...wasNames])
+        names.add(name);
+    for (const fact of [...was, ...is]) {
+        const target = /^Business: Assignment: (?:this\.)?([\w$]+) = /.exec(fact)?.[1];
+        if (target)
+            names.add(target);
     }
-    const order = (facts) => firstOrder([...facts]).filter(call => !recounted.includes(call)).join();
-    const about = (facts, call) => reach(before, call) && reach(after, call) ? reach(facts, call) : facts.filter(fact => fact.startsWith(`Reach condition: ${call} · `) || fact.startsWith(`Call context: ${call} · `)).join();
-    // An early return shows in the conditions of the calls after it. Its own condition is not new when none of its names changed.
-    const leaves = (fact) => fact.startsWith("Business: Return: void [inside ") && !(fact.match(IDENTIFIER) ?? []).some(name => names.has(name));
-    const other = (own, than) => own.some(fact => !than.includes(fact) && !leaves(fact) && /^(?:Business: (?!Guard|Invocation)|Constant used: |Annotation|Explicit annotation|Modifier: )/.test(fact) && !(fact.startsWith("Constant used: ") && names.has(/: ([\w$]+)/.exec(fact)[1])));
+    // Another value of a constant concerns whatever the constant is used for.
+    const constants = (facts) => new Map(facts.flatMap(fact => { const m = /^Constant used: ([\w$.]+) = (.+)$/.exec(fact); return m ? [[m[1], m[2]]] : []; })), [oldValues, newValues] = [constants(before), constants(after)];
+    for (const [name, value] of oldValues)
+        if (newValues.has(name) && newValues.get(name) !== value) {
+            const short = lastName(name), using = before.filter(fact => fact.startsWith("Business: ") && new RegExp(`\\b${short.replace(/\$/g, "\\$")}\\b`).test(inside(fact)));
+            for (const word of [short, ...using.flatMap(fact => [...tokens(inside(fact).replace(/^Business: [^:]+: /, ""))]), ...tokens(value)])
+                names.add(word);
+        }
+    // The same statement under another condition, unless a call in it shows that the condition is the same.
+    const relocated = values(before).filter(fact => !after.includes(fact) && !was.includes(fact) && !counted.some(call => fact.includes(call + "(") && same(call))).flatMap(fact => [...tokens(fact), ...fact.replace(/^Business: [^:]+: /, "").match(/^[\w$.]+(?= = )/) ?? []]);
+    const reached = new Set([...relocated, ...counted.filter(call => !recounted.includes(call) && !same(call) && (reach(before, call) && reach(after, call) || context(before, call) !== context(after, call)))]);
+    // refund(a, 10) and refund(a, 5) are the same call with another argument.
+    const written = (facts) => facts.flatMap(fact => /^Business: Invocation: (.+)$/.exec(inside(fact))?.[1] ?? []), [said, says] = [written(before), written(after)];
+    const [older, newer] = [said.filter(text => !says.includes(text)), says.filter(text => !said.includes(text))], passed = new Map(), callee = (text) => /^([\w$.]+)\(/.exec(text)?.[1];
+    const calls = new Set([...recounted, ...reached]), argument = (text) => new Set([...tokens(text.slice(text.indexOf("(") + 1)), ...text.match(/\b(?:true|false|null|\d+)\b/g) ?? []]);
+    for (const text of [...older, ...newer]) {
+        const call = callee(text), name = call && lastName(call);
+        if (!call || !name)
+            continue;
+        calls.add(call);
+        if (recounted.includes(call))
+            continue;
+        if (!names.has(name))
+            passed.set(name, new Set());
+        names.add(name);
+        const kept = new Set(newer.filter(other => callee(other) === call).flatMap(other => [...argument(other)]));
+        if (older.includes(text))
+            for (const part of argument(text))
+                if (!kept.has(part))
+                    passed.get(name)?.add(part);
+    }
+    const order = swapped(firstOrder([...before]), firstOrder([...after])), movedOnly = new Set();
+    for (const call of order) {
+        const name = lastName(call);
+        calls.add(call);
+        if (!names.has(name)) {
+            names.add(name);
+            movedOnly.add(name);
+        }
+    }
     // The object a call is made on says nothing about the change.
     for (const call of counted)
         if (call.includes("."))
             names.delete(call.split(".")[0]);
-    const read = order(before) === order(after) && COMPLETE.every(line => before.includes(line) && after.includes(line)) && !other(before, after) && !other(after, before);
-    return { names, dropped: new Set(gone.filter(name => names.has(name) && !fresh.includes(name))), reached: new Set(counted.filter(call => !recounted.includes(call) && about(before, call) !== about(after, call))),
-        whole: names.size > 0 && read, unchanged: names.size === 0 && read && counted.every(call => reach(before, call) && reach(before, call) === reach(after, call)) };
+    const unread = (own, than) => own.some(fact => !than.includes(fact) && /^(?:Constant used: |Annotation|Explicit annotation|Unresolved annotation|Modifier: )/.test(fact) && !(fact.startsWith("Constant used: ") && names.has(/: ([\w$]+)/.exec(fact)[1])));
+    // A value of which nothing can be named, such as "return 1", still is a change.
+    const read = COMPLETE.every(line => before.includes(line) && after.includes(line)) && !unread(before, after) && !unread(after, before) && !([...was, ...is].length && !names.size);
+    const texts = new Set(is.flatMap(fact => [...tokens(inside(fact))]));
+    const lost = [...recounted.filter(call => !now.has(call)).map(lastName), ...was.flatMap(fact => [...tokens(inside(fact).replace(/^Business: [^:]+: /, ""))]).filter(name => !texts.has(name)), ...[...passed.values()].flatMap(parts => [...parts])].filter(name => /\w{3,}/.test(name) && !/^(?:true|false|null)$/.test(name));
+    return { names, gone: new Set(lost), dropped: new Set(gone.filter(name => names.has(name) && !fresh.includes(name))), reached, moved: movedOnly, passed, calls,
+        whole: names.size > 0 && read, unchanged: names.size === 0 && read && !relocated.length && counted.every(same) };
 }
 /** The rule without its reason and without the example that shows it. */
-const ruleOf = (decision) => (decision.requirement ?? decision.reason).replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/; with .+? it (?:calls|returns|throws|does|makes) .*$/s, "");
+const ruleOf = (decision) => (decision.requirement ?? decision.reason).replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/; with .+? it (?:calls|returns|throws|does|makes) .*$/s, "").replace(/^[\w$.]+#\w+(?= must\b)/, "");
 /** 10: the decision names what changed. 5: it is about the same property. 0: nothing shows that it is concerned. */
 export function concern(decision, names) {
-    const said = new Set(ruleOf(decision).match(IDENTIFIER) ?? []), named = [...names].filter(name => said.has(name) && /[A-Z_]/.test(name));
+    const rule = ruleOf(decision), said = new Set(rule.match(IDENTIFIER) ?? []);
+    // A name in small letters may be any word, unless it stands there as a call. A text such as "order-created" is no name in the code.
+    const named = [...names].filter(name => /^[\w$]+$/.test(name) ? said.has(name) && (/[A-Z_]/.test(name) || new RegExp(`\\.${name.replace(/\$/g, "\\$")}\\b|"${name.replace(/\$/g, "\\$")}"`).test(rule)) : rule.includes(name));
     if (named.length)
         return 10;
     const properties = new Set([...names].map(property));
     return (decision.dataKeys ?? []).some(key => properties.has(key.split("#").pop())) || [...said].some(word => property(word) !== word && properties.has(property(word))) ? 5 : 0;
 }
+const ORDER = /\b(?:before|after|first|then|until|once|earlier|later|following)\b/i;
+/** Rules that only say what comes first hold in every case in which both happen. */
+const onlyOrder = (rule) => /\b(?:before|after)\b/i.test(rule) && !/\b(?:only|never|not|unless|except|if|when|every|always|without)\b/i.test(rule);
+/** The changed names this rule can be about: another order says nothing to a rule about a condition, another argument nothing to a rule about the order. */
+export function concerning(decision, subject) {
+    const rule = ruleOf(decision), has = (part) => rule.includes(part);
+    return new Set([...subject.names].filter(name => subject.moved.has(name) ? ORDER.test(rule) : !subject.passed.has(name) || !onlyOrder(rule) || [...subject.passed.get(name)].some(has)));
+}
+/** True when less is different from this version than from the other one: the code went back to it, with something new in it. */
+export function closer(version, other, now) {
+    const [near, far] = [version, other].map(facts => changeSubject(facts, now).names), said = /^(?:Business: |Constant used: |(?:Explicit|Unresolved) annotation: |Annotation value: )/;
+    const distance = (facts) => facts.filter(fact => said.test(fact) && !now.includes(fact)).length + now.filter(fact => said.test(fact) && !facts.includes(fact)).length;
+    return near.size > 0 && [...near].every(name => far.has(name)) && (near.size < far.size || distance(version) < distance(other));
+}
+/**
+ * One save can hold several changes. `open` holds the names of those no decision speaks of, `decided` the names of the others.
+ * What stands in one condition or statement is one change.
+ */
+export function newParts(before, after, decisions) {
+    const { names } = changeSubject(before, after), open = new Set(), decided = new Set();
+    const statements = (own, than) => own.filter(fact => !than.includes(fact) && /^Business: (?!Invocation|Return: void)/.test(fact)), kind = (fact) => fact.split(": ")[1];
+    const [gone, come] = [statements(before, after), statements(after, before)], said = (fact) => [...names].filter(name => inside(fact).includes(name)), words = (fact) => inside(fact).replace(/^Business: [^:]+: /, "").match(IDENTIFIER) ?? [];
+    // The old and the new version of a statement belong together.
+    const version = (fact, other, own, others) => kind(fact) === kind(other) && ([own, others].every(list => list.filter(item => kind(item) === kind(fact)).length === 1) || words(fact).some(word => words(other).includes(word)));
+    const parts = [...gone.map(fact => [...new Set([...said(fact), ...come.filter(other => version(fact, other, gone, come)).flatMap(said)])]), ...come.filter(other => !gone.some(fact => version(fact, other, gone, come))).map(said)], together = new Set(parts.flat());
+    for (const part of [...parts, ...[...names].filter(name => !together.has(name)).map(name => [name])]) {
+        const known = decisions.some(decision => { const rule = ruleOf(decision); return concern({ requirement: rule, reason: rule, dataKeys: decision.dataKeys }, new Set(part)) > 0 || !silentAbout({ requirement: rule, reason: "" }, part); });
+        for (const name of part)
+            (known ? decided : open).add(name);
+    }
+    for (const name of decided)
+        open.delete(name);
+    return { open, decided };
+}
 /** True when everything the decision speaks of is as before, so that a change which is about something else cannot break it. */
 export function untouched(decision, subject, before) {
-    const rule = ruleOf(decision), words = wordsOf(rule), known = [...counts([...before]).keys()], ordered = /\b(?:before|after)\b/i.test(rule) && !/\b(?:only|never|not|unless|except|if|when|every|always|without)\b/i.test(rule);
+    // What is passed to a call is not what the rule is about: apply(coupon) says nothing about an expired coupon.
+    const rule = ruleOf(decision), words = wordsOf(rule.replace(/(?<=\w\.\w+)\([\w$., ]*\)/g, "")), known = [...counts([...before]).keys()], names = concerning(decision, subject);
     // A decision in business words alone may be about anything.
     // What a decision was linked to when it was made may be more than its rule speaks of.
     const named = known.some(call => mentionsOperation(rule, call));
-    if (!subject.whole || concern(named ? { requirement: rule, reason: rule } : decision, subject.names) || !known.some(call => mentionsOperation(rule, call) || new RegExp("\\b" + lastName(call) + "\\(").test(rule)) && !decision.dataKeys?.length)
+    if (!subject.whole || concern(named ? { requirement: rule, reason: rule } : decision, names) || !known.some(call => mentionsOperation(rule, call) || new RegExp("\\b" + lastName(call) + "\\(").test(rule)) && (!decision.dataKeys?.length || subject.reached.size && !/^[\w$.]+#\w+ must\b/.test(decision.requirement ?? decision.reason)))
         return false;
     const touches = (name) => [...wordsOf(name)].some(word => words.has(word));
     // "Save before the refund" holds in every case in which there is a refund, as long as the order is the same.
-    return ![...subject.names].some(touches) && (ordered || ![...subject.reached].some(call => touches(lastName(call))));
+    return ![...names].some(touches) && (onlyOrder(rule) || ![...subject.reached].some(call => touches(lastName(call))));
 }
+/** A rule in business words that speaks of nothing that changed. When calls are reached in other cases now, words alone do not tell. */
+export const silentOn = (decision, subject) => subject.whole && !subject.reached.size && silentAbout(decision, [...subject.names, ...subject.calls]);
 /** Neither the rule nor its reason speaks of these names, in code or in words: "cancelled" for setCancelled. */
 export function silentAbout(decision, names) {
     const said = [...wordsOf([decision.requirement ?? "", decision.reason].join(" "))], alike = (a, b) => a === b || Math.min(a.length, b.length) > 4 && (a.startsWith(b) || b.startsWith(a));

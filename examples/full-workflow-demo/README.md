@@ -25,7 +25,8 @@ Add this method to `CancellationDesk.java` before the last `}` and save:
     }
 ```
 
-Click **Review Questions** when "DevRecall found ... new engineering question(s)" appears. Select the answer that fits these rules: a cancelled
+Click **Review Questions** when "DevRecall found ... new engineering question(s)" appears. VS Code hides that message after a while; the
+entry **DevRecall: ... questions** in the status bar at the bottom left opens the same questions and stays until they are answered. Select the answer that fits these rules: a cancelled
 appointment is not handled again, and money goes back only 24 hours or more ahead. Then open `decisions.json`: each answer is an entry with
 `requirement`, `evidence` and the status `accepted`.
 

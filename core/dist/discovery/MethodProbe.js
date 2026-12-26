@@ -2,7 +2,7 @@ import path from "node:path";
 import { analysisData } from "../semantic/AnalysisData.js";
 import { compareVersions, normalizeCode, parameterName, relationsBetween, runGrounded } from "../semantic/AnalysisSandbox.js";
 import { analysisName } from "../semantic/AnalysisToolbox.js";
-import { changeSubject, concern } from "../semantic/DeltaFacts.js";
+import { changeSubject, closer, concern, concerning, newParts } from "../semantic/DeltaFacts.js";
 import { captureSemanticBaseline, planSemanticReviews, semanticFacts } from "../semantic/SemanticEvidence.js";
 import { constantFact } from "../semantic/ShownValues.js";
 import { DISCOVERY_PATTERN, methodFingerprint } from "./DiscoveryEvidence.js";
@@ -50,7 +50,10 @@ function changeJob(anchor, output, root, file, before, conflicting) {
     const last = before && captureSemanticBaseline({ detections: [], deploymentContext: null, sourceFacts: before }, filePath, symbol);
     const decided = last && last.methodFingerprint !== methodFingerprint(anchor.method) ? output.memory.decisions.filter(d => d.status === "accepted" && conflicting?.has(d.id) && d.semanticBaseline &&
         d.source.symbol === symbol && path.resolve(root, d.source.file) === path.resolve(filePath)).at(-1)?.semanticBaseline : undefined;
-    const baseline = decided ?? last;
+    // Changed back to what was decided, with something new in it: only the new part is a change.
+    const near = last && !decided ? output.memory.decisions.filter(d => d.status === "accepted" && !conflicting?.has(d.id) && d.semanticBaseline && d.source.symbol === symbol && path.resolve(root, d.source.file) === path.resolve(filePath) &&
+        closer(d.semanticBaseline.facts, last.facts, semanticFacts(anchor.method))).at(-1)?.semanticBaseline : undefined;
+    const baseline = decided ?? near ?? last;
     const decision = { id: "discovery", category: "discovery", title: symbol, reason: anchor.method.methodName, requirement: null, condition: null, consequence: "", status: "accepted",
         source: { file, symbol, fingerprint: baseline?.methodFingerprint ?? methodFingerprint(anchor.method), patternId: DISCOVERY_PATTERN }, semanticBaseline: baseline ?? null };
     const [job] = baseline ? planSemanticReviews({ ...output, memory: { schemaVersion: 1, decisions: [decision] } }, root, filePath).jobs : [];
@@ -81,24 +84,41 @@ export function wholeResults(examples, returnType) {
     const better = change && (uneven.test(change.before) || uneven.test(change.after)) ? examples.trials.find(item => item.before !== undefined && item.before !== item.result && even(item) && form(item.result) === form(change.after) && form(item.before) === form(change.before)) : undefined;
     return { cases: examples.cases.map(rounded), trials: examples.trials.map(rounded), ...(change ? { change: better ? { inputs: better.inputs, before: better.before, after: better.result } : { ...change, before: cut(change.before), after: cut(change.after) } } : {}) };
 }
+const ANNOTATION = /^(?:Unresolved|Explicit) annotation: (?:.*\.)?(\w+)$/, CONSTANT = /^Constant used: ([\w$.]+) = (.+)$/;
+const thrown = (text) => /^new ([\w.]+)/.exec(text)?.[1] ?? text;
 /** The one condition, result or call that is written differently now: the detail a question can be about. */
 export function expressionChange(before, after) {
     const parse = (facts) => facts.flatMap(fact => {
-        const m = /^Business: (Guard|Return|Invocation|Local initialization): (.+?)(?: \[inside (?!loop)[^\]]*\])?(?: \[inside loop\])?$/.exec(fact);
-        return m && !/REDACTED|<literal>|\{| → |…/.test(m[2]) && m[2].length <= 110 ? [{ kind: m[1], text: m[2] }] : [];
+        const m = /^Business: (Guard|Throw|Assignment|Return|Invocation|Local initialization): (.+?)(?: \[inside (?!loop)[^\]]*\])?(?: \[inside loop\])?$/.exec(fact);
+        return m && !(m[1] === "Throw" && !m[2].startsWith("new ")) && !/REDACTED|<literal>|\{| → |…/.test(m[2]) && m[2].length <= 110 ? [{ kind: m[1], text: m[2] }] : [];
     });
     // "!done" around the calls and "done" before an early return is the same condition, unless what is reached under it changed.
     const { names, whole } = changeSubject(before, after), kept = (text) => whole && names.size > 0 && !(text.match(/[A-Za-z_$][\w$]*/g) ?? []).some(name => names.has(name));
-    const [was, is] = [parse(before), parse(after)].map(items => items.filter(item => item.kind !== "Guard" || !kept(item.text))), only = (own, other, kind) => own.filter(item => item.kind === kind && !other.some(o => o.kind === kind && o.text === item.text));
-    for (const [kind, verb] of [["Guard", "checks"], ["Return", "returns"], ["Local initialization", "calculates"], ["Invocation", "calls"]]) {
+    const only = (own, other, kind) => own.filter(item => item.kind === kind && !other.some(o => o.kind === kind && o.text === item.text));
+    const [gone, come] = [only(parse(before), parse(after), "Guard"), only(parse(after), parse(before), "Guard")], identifiers = (text) => [...new Set(text.match(/[A-Za-z_$][\w$]*/g) ?? [])].sort().join();
+    // One part of a condition is gone: the rest of it stayed.
+    if (gone.length === 1 && come.length === 1 && identifiers(gone[0].text) !== identifiers(come[0].text))
+        return `Expression changed: checks ${gone[0].text} → ${come[0].text}`;
+    const [was, is] = [parse(before), parse(after)].map(items => items.filter(item => item.kind !== "Guard" || !kept(item.text)));
+    for (const [kind, verb] of [["Guard", "checks"], ["Throw", "throws"], ["Assignment", "sets"], ["Return", "returns"], ["Local initialization", "calculates"], ["Invocation", "calls"]]) {
         const [a, b] = [only(was, is, kind), only(is, was, kind)], callee = (text) => text.slice(0, text.indexOf("(") + 1);
         // A changed argument changes the calls around it as well; the outer one shows the most.
         const pair = kind === "Invocation" ? a.flatMap(x => b.filter(y => callee(x.text) === callee(y.text)).map(y => [x, y])).sort((x, y) => y[1].text.length - x[1].text.length)[0] : a.length === 1 && b.length === 1 ? [a[0], b[0]] : undefined;
         if (kind === "Guard" && a.length + b.length === 1)
             return a.length ? `Condition removed: ${a[0].text}` : `Condition added: ${b[0].text}`;
+        if (kind === "Throw" && a.length + b.length === 1)
+            return `Exception ${a.length ? "removed" : "added"}: ${thrown((a[0] ?? b[0]).text)}`;
+        if (pair && kind === "Throw" && thrown(pair[0].text) !== thrown(pair[1].text))
+            return `Expression changed: throws ${thrown(pair[0].text)} → ${thrown(pair[1].text)}`;
         if (pair)
             return `Expression changed: ${verb} ${pair[0].text} → ${pair[1].text}`;
     }
+    const lines = (own, other, pattern) => own.filter(fact => !other.includes(fact)).flatMap(fact => { const m = pattern.exec(fact); return m ? [m] : []; });
+    const [noted, marked] = [lines(before, after, ANNOTATION), lines(after, before, ANNOTATION)], [old, now] = [lines(before, after, CONSTANT), lines(after, before, CONSTANT)];
+    if (noted.length + marked.length === 1)
+        return `Annotation ${noted.length ? "removed" : "added"}: @${(noted[0] ?? marked[0])[1]}`;
+    if (old.length === 1 && now.length === 1 && old[0][1] === now[0][1])
+        return `Expression changed: uses ${old[0][1]} = ${old[0][2]} → ${now[0][1]} = ${now[0][2]}`;
     return undefined;
 }
 async function describeChange(job, data) {
@@ -161,7 +181,10 @@ export class MethodProbe {
         if (changes.length)
             this.report({ method: anchor.method.symbol, question: "What changed since the last questions?", outcome: changes.join("\n    ") });
         const findings = await this.investigate(anchor, job, data, cases.map(item => `with ${item.inputs}: ${item.result} (${item.note})`), changes, linked, logic);
-        return { cases, trials: examples.trials, broken, changes, ...this.earlier(anchor, output, root, changed, job, broken, Boolean(change)), ...(change ? { change } : {}), findings, constants: Object.entries(data.after.constants ?? {}).slice(0, 6).map(([name, value]) => constantFact(name, value)) };
+        const { decided, ...earlier } = this.earlier(anchor, output, root, changed, job, broken, Boolean(change));
+        // The part that is decided needs no question.
+        const says = (text, names = []) => names.some(name => text.includes(name)), left = changes.filter((text, i) => change && i === 0 || !says(text, decided) || says(text, earlier.fresh));
+        return { cases, trials: examples.trials, broken, changes: left, ...earlier, ...(change ? { change } : {}), findings, constants: Object.entries(data.after.constants ?? {}).slice(0, 6).map(([name, value]) => constantFact(name, value)) };
     }
     earlier(anchor, output, root, changed, job, broken, differs) {
         if (!changed)
@@ -171,15 +194,20 @@ export class MethodProbe {
         // A decision about another method counts when this change was reported to break it.
         const known = output.memory.decisions.filter(d => d.status === "accepted" && (here(d.source) || conflict(d) && d.dependencies?.some(here))), reported = known.filter(conflict);
         // One change is one question, about the decision it concerns. That one counts even if the review found that it still holds as worded.
-        const { names } = changeSubject(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? []);
+        const subject = changeSubject(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? []);
         // Changed back to what was decided, perhaps written in another way: there is nothing to ask about that decision.
         const as = (d) => { const then = here(d.source) && d.semanticBaseline ? changeSubject(d.semanticBaseline.facts, job.versions?.after.facts ?? []) : undefined; return then?.unchanged === true; };
         // A harmless rewrite is no such case: there the version before did the same.
-        const last = this.options.before?.methods.find(method => method.symbol === anchor.method.symbol), restored = last !== undefined && known.some(as) && !changeSubject(semanticFacts(last), semanticFacts(anchor.method)).unchanged;
-        const score = (d) => (conflict(d) && broken.some(({ then }) => d.source.symbol.startsWith(then + "(")) ? 20 : 0) + (conflict(d) || differs && !as(d) ? concern(d, names) : 0);
+        const last = this.options.before?.methods.find(method => method.symbol === anchor.method.symbol), waited = this.options.waited?.has(anchor.method.symbol) ?? false;
+        const restored = last !== undefined && known.some(as) && (waited || !changeSubject(semanticFacts(last), semanticFacts(anchor.method)).unchanged);
+        // A decision that was just replaced still says what the warning was about.
+        const settled = output.memory.decisions.filter(d => here(d.source) && (d.status === "accepted" || waited && d.status === "superseded"));
+        const { open, decided } = newParts(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? [], settled), mixed = open.size > 0 && decided.size > 0;
+        const score = (d) => (conflict(d) && broken.some(({ then }) => d.source.symbol.startsWith(then + "(")) ? 20 : 0) + (conflict(d) || differs && !mixed && !as(d) ? concern(d, concerning(d, subject)) : 0);
         const ranked = [...known].sort((a, b) => score(b) - score(a) || Number(conflict(b)) - Number(conflict(a)));
         const about = ranked[0] && score(ranked[0]) ? ranked[0] : reported.length === 1 ? reported[0] : undefined;
-        return { earlier: ranked.sort((a, b) => Number(b === about) - Number(a === about)).slice(0, 4).map(d => ({ id: d.id, text: d.requirement ?? d.reason, conflict: d === about })), ...(reported.length ? { reported: true } : {}), ...(restored ? { restored } : {}) };
+        return { earlier: ranked.sort((a, b) => Number(b === about) - Number(a === about)).slice(0, 4).map(d => ({ id: d.id, text: d.requirement ?? d.reason, conflict: d === about })), ...(reported.length ? { reported: true } : {}), ...(restored ? { restored } : {}), ...(open.size ? { fresh: [...open] } : {}), ...(waited ? { waited } : {}),
+            ...(mixed && !reported.length ? { decided: [...decided] } : {}) };
     }
     report(step) {
         try {

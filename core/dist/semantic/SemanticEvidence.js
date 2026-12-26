@@ -4,7 +4,7 @@ import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvid
 import { controlContextFacts } from "./ControlContext.js";
 import { businessFacts, dataFacts } from "./BusinessFacts.js";
 import { VALUES_HIDDEN, VALUES_SHOWN, comparableWith, constantChanges, constantFact, shorten, showsValues } from "./ShownValues.js";
-import { changeSubject, compareFacts, concern, untouched, silentAbout } from "./DeltaFacts.js";
+import { changeSubject, compareFacts, concern, concerning, silentOn, untouched, silentAbout } from "./DeltaFacts.js";
 import { logicFacts, storedShape } from "./LogicModel.js";
 /** The method under review: the changed one, or the one that uses a changed constant. */
 export const reviewedMethod = (job) => job.relatedContext && !job.constant
@@ -153,11 +153,11 @@ export function outsideTheChange(jobs) {
     const read = jobs.flatMap(job => { const before = job.versions?.before?.facts; return before && !job.constant ? [{ job, before, subject: changeSubject(before, job.versions.after.facts) }] : []; });
     for (const { job, before, subject } of read) {
         const linked = linkedOnly(job);
-        if (!linked && !untouched(job.decision, subject, before))
+        if (!linked && !untouched(job.decision, subject, before) && !(job.decision.source.symbol === reviewedMethod(job).symbol && silentOn(job.decision, subject)))
             continue;
         // A decision that only shares a property gives way to one that speaks of the change, whichever method that one is about.
         const about = read.filter(other => other.job !== job && place(other.job) === place(job) && (linked ? !silentAbout(other.job.decision, subject.names) : [...other.subject.names].sort().join() === [...subject.names].sort().join()))
-            .map(other => ({ job: other.job, score: concern(other.job.decision, other.subject.names) })).sort((a, b) => b.score - a.score)[0];
+            .map(other => ({ job: other.job, score: concern(other.job.decision, concerning(other.job.decision, other.subject)) || (silentOn(other.job.decision, other.subject) || untouched(other.job.decision, other.subject, other.before) ? 0 : 3) })).sort((a, b) => b.score - a.score)[0];
         if (about?.score)
             found.set(job, about.job);
     }

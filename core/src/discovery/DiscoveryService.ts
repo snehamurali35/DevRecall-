@@ -164,6 +164,10 @@ export interface ProbedMethod {
     reported?: boolean;
     /** A change was taken back: the method does again what it did when a decision was made. */
     restored?: boolean;
+    /** Names of what changed and no decision speaks of, when something changed that is decided as well or nothing is decided. */
+    fresh?: string[];
+    /** The change waited for a choice about a warning. What the warning was not about has not been asked yet. */
+    waited?: boolean;
     /** More runs, to test the rules of the answers on. */
     trials?: MethodCase[];
     /** Something this and another method did together before the change and no longer do. */
@@ -424,12 +428,17 @@ ${JSON.stringify(input)}`;
         // Changed back to the version a decision was made on, for example after a warning: that has been answered.
         const decidedHere = output.memory.decisions.some(d => d.status === "accepted" && d.source.symbol === anchors[0].method.symbol && d.semanticBaseline?.methodFingerprint === methodFingerprint(anchors[0].method) &&
             semanticFacts(anchors[0].method).every(fact => d.semanticBaseline!.facts.includes(fact)));
-        if ((decidedHere || probed.restored) && probed.changes.length && !probed.reported) return [];
+        const waiting = probed.waited && probed.fresh !== undefined;
+        if ((decidedHere || probed.restored) && (probed.changes.length || probed.waited) && !probed.reported && !waiting) return [];
+        const aboutNew = ({ question }: GeneratedQuestion) => probed.fresh?.some(name => JSON.stringify(question).includes(name)) ?? false;
         if (augment?.logic) {
-            const asked = [...probed.reported || probed.earlier.some(item => item.conflict) ? await this.askAboutChange(anchors, probed, input, limit, accept, decided, true) : [], ...await this.askAboutLogic(anchors[0], augment.logic, accept, decided)];
+            // Right after a warning only the new part is open: the rest was just decided.
+            const asked = [...probed.reported || probed.earlier.some(item => item.conflict) ? await this.askAboutChange(anchors, probed, input, limit, accept, decided, true) : [], ...(await this.askAboutLogic(anchors[0], augment.logic, accept, decided)).filter(asked => !waiting || aboutNew(asked))];
+            // The questions about the logic may all be about something older. What is new gets its question too.
+            if (asked.length && asked.length < limit && probed.fresh && probed.change && !probed.reported && !asked.some(aboutNew)) asked.push(...await this.askAboutChange(anchors, probed, input, 1, accept, decided));
             if (asked.length || !augment.logic.decisions.length) return asked;
         }
-        if (augment?.logic && decidedHere) return [];
+        if (augment?.logic && decidedHere && !waiting) return [];
         if (probed.change) return this.askAboutChange(anchors, probed, input, limit, accept, decided);
         // A small model corrects a vague question when told what is missing; it seldom avoids one unprompted.
         const problems: string[] = [], refused: unknown[] = [];

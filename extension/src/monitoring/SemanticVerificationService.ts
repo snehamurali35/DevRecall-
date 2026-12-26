@@ -253,6 +253,7 @@ export class SemanticVerificationService implements vscode.Disposable {
         for (const [key,warning] of this.open) {
             if (warning.file === path.resolve(file) && !active.has(key)) this.open.delete(key);
         }
+        this.onWarnings();
         for (const item of plan.unchanged) {
             this.close(item.key);
             if (cache[item.key]?.snapshotKey !== item.snapshotKey) {
@@ -285,6 +286,7 @@ export class SemanticVerificationService implements vscode.Disposable {
         };
         const showDiagnostic = async (job: SemanticReviewJob, result: SemanticReviewResult) => {
             this.open.set(job.key,{job,result,root,file:path.resolve(file),symbol:reviewedMethod(job).symbol,current:() => jobCurrent(job,true)});
+            this.onWarnings();
             const location = locateHistoricalMethod(output.analysis.sourceFacts,root,file,job);
             if (!location) return false;
             const original = index?.method(job.decision.source.file,job.decision.source.symbol);
@@ -453,6 +455,17 @@ export class SemanticVerificationService implements vscode.Disposable {
         }).catch((error: unknown) => console.error("DevRecall: Could not handle the choice about a warning.",error));
     }
 
+    /** Called whenever a warning is opened or settled. */
+    onWarnings: () => void = () => {};
+
+    /** Called with the changed file when a decision was replaced, which happens without a save. */
+    onDecisionChanged: (file: string) => void = () => {};
+
+    /** Warnings that wait for a choice, for the entry in the status bar. */
+    warnings(): { id: string; text: string }[] {
+        return [...this.open.values()].map(({ job, result }) => ({ id: job.decision.id, text: headline(job,result) }));
+    }
+
     /** Methods whose change goes against a decision, until the developer fixed the code or changed the decision. */
     openMethods(): Set<string> {
         return new Set([...this.open.values()].map(warning => warning.symbol));
@@ -471,7 +484,7 @@ export class SemanticVerificationService implements vscode.Disposable {
 
     private close(key: string): void {
         this.diagnostics.remove(key);
-        this.open.delete(key);
+        if (this.open.delete(key)) { this.onWarnings(); }
     }
 
     private async stillOpen(key: string): Promise<OpenWarning | undefined> {
@@ -523,6 +536,7 @@ export class SemanticVerificationService implements vscode.Disposable {
             console.log("DevRecall: Decision changed:",JSON.stringify(next,null,2));
             this.close(key);
             closeEvidence(decision.id);
+            this.onDecisionChanged(path.resolve(root,reviewedMethod(job).file));
             void vscode.window.showInformationMessage("DevRecall: Saved. Later changes are checked against: " + next.requirement);
         } catch (error) {
             console.error("DevRecall: The decision could not be changed.",error);

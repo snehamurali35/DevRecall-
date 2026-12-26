@@ -18,8 +18,27 @@ export class AutomaticQuestionService {
     private readonly pendingQuestions =
         new Map<string, GeneratedQuestion[]>();
 
+    /** Called whenever the questions that wait for an answer change. */
+    onPending: () => void = () => {};
+
+    /** Files with questions that wait for an answer. */
+    waiting(): { file: string; count: number }[] {
+        return [...this.pendingQuestions].map(([file, questions]) => ({ file, count: questions.length }));
+    }
+
+    /** Questions stay here until they are answered: closing a message or a list, or opening another file, loses nothing. */
+    keep(sourceFile: string, questions: GeneratedQuestion[]): void {
+        const key = path.resolve(sourceFile);
+        if (questions.length) {this.pendingQuestions.set(key, questions);} else {this.pendingQuestions.delete(key);}
+        this.onPending();
+    }
+
+    settle(sourceFile: string, question: GeneratedQuestion): void {
+        this.keep(sourceFile, (this.pendingQuestions.get(path.resolve(sourceFile)) ?? []).filter(other => other !== question));
+    }
+
     /** Per file: the version discovery last asked about, and the methods it finished, by fingerprint. */
-    private readonly discovered = new Map<string, { before?: SourceFacts; asked: Map<string, string> }>();
+    private readonly discovered = new Map<string, { before?: SourceFacts; asked: Map<string, string>; waited: Set<string> }>();
 
     constructor(
         private readonly knowledgePath: string,
@@ -73,7 +92,7 @@ export class AutomaticQuestionService {
 
         // Reviewing remembered intent puts the saved version into the index, so keep the earlier one first.
         const discovery = this.discovered.get(sourceFile) ??
-            { before: this.semanticVerification.cachedIndex(projectRoot)?.source(sourceFile), asked: new Map<string, string>() };
+            { before: this.semanticVerification.cachedIndex(projectRoot)?.source(sourceFile), asked: new Map<string, string>(), waited: new Set<string>() };
         this.discovered.set(sourceFile, discovery);
 
         // Run remembered intent review first even when there are zero new detections.
@@ -100,7 +119,7 @@ export class AutomaticQuestionService {
             vscode.workspace.getConfiguration("devrecall", vscode.Uri.file(sourceFile))
                 .get<boolean>("experimentalDiscovery", false);
         if (result.analysis.detections.length === 0 && !(enabled && discoveryEligible(result))) {
-            this.pendingQuestions.delete(sourceFile);
+            this.keep(sourceFile, []);
             this.lastEvidence.delete(sourceFile);
             return;
         }
@@ -119,12 +138,16 @@ export class AutomaticQuestionService {
 
         // The warning asks what applies there: fix the code or change the decision. Other questions about that method wait.
         const undecided = this.semanticVerification.openMethods();
+        // Changed back to the version that was asked about: nothing waits any more.
+        for (const symbol of discovery.waited) {
+            if (!undecided.has(symbol) && discovery.asked.get(symbol) === fingerprints.get(symbol)) {discovery.waited.delete(symbol);}
+        }
         // Discard questions generated for the old implementation. Methods that did not change are not asked about
         // again, so their unanswered questions stay.
         const unanswered = agentic ? (this.pendingQuestions.get(sourceFile) ?? [])
             .filter(question => question.discoveryOrigin === "ai-discovered" && isQuestionCurrent(question, result) &&
                 discovery.asked.get(question.detection.symbol) === fingerprints.get(question.detection.symbol)) : [];
-        this.pendingQuestions.delete(sourceFile);
+        this.keep(sourceFile, unanswered);
 
         const loader =
             new KnowledgeLoader(this.knowledgePath);
@@ -147,8 +170,9 @@ export class AutomaticQuestionService {
                         before: discovery.before,
                         maxMethods: MAX_METHODS_PER_SAVE,
                         only: new Set([...fingerprints].filter(([symbol, print]) => discovery.asked.get(symbol) !== print && !undecided.has(symbol)).map(([symbol]) => symbol)),
+                        waited: discovery.waited,
                         superseded: () => this.queued.has(sourceFile),
-                        onAsked: symbol => { discovery.asked.set(symbol, fingerprints.get(symbol)!); }
+                        onAsked: symbol => { discovery.asked.set(symbol, fingerprints.get(symbol)!); discovery.waited.delete(symbol); }
                     }
                 } : undefined);
 
@@ -157,20 +181,27 @@ export class AutomaticQuestionService {
             result,
             projectRoot
         )).filter(question => question.discoveryOrigin !== "ai-discovered" || !undecided.has(question.detection.symbol));
-        const questions = [...generated, ...unanswered];
+        // Some of the earlier ones may have been answered in the meantime.
+        const questions = [...generated, ...this.pendingQuestions.get(sourceFile) ?? []];
 
         // A newer saved snapshot was received while the model was working.
         // Let the queued job handle it instead of presenting stale questions.
         if (this.queued.has(sourceFile)) {
             // That job skips the methods already handled here, so keep what was found for them.
-            if (agentic) {this.pendingQuestions.set(sourceFile, questions);}
+            if (agentic) {this.keep(sourceFile, questions);}
             return;
         }
 
         this.lastEvidence.set(sourceFile, signature);
-        if (result.analysis.sourceFacts) {discovery.before = result.analysis.sourceFacts;}
+        if (result.analysis.sourceFacts) {
+            // While a warning is open nothing is asked about that method, and one save asks about a few methods at most.
+            // The version from before stays for those, so that what is new there is asked about later.
+            const { before } = discovery, held = [...fingerprints].filter(([symbol, print]) => undecided.has(symbol) || discovery.asked.has(symbol) && discovery.asked.get(symbol) !== print).map(([symbol]) => symbol), kept = before?.methods.filter(method => held.includes(method.symbol)) ?? [];
+            held.filter(symbol => undecided.has(symbol)).forEach(symbol => discovery.waited.add(symbol));
+            discovery.before = { ...result.analysis.sourceFacts, methods: [...result.analysis.sourceFacts.methods.filter(method => !held.includes(method.symbol)), ...kept] };
+        }
 
-        if (questions.length > 0) {this.pendingQuestions.set(sourceFile, questions);}
+        this.keep(sourceFile, questions);
         if (generated.length === 0) {
             return;
         }
@@ -219,7 +250,6 @@ export class AutomaticQuestionService {
             return undefined;
         }
     
-        this.pendingQuestions.delete(key);
         const { isQuestionCurrent, isQuestionReviewed, investigatedSources } = await import("core");
         // Display-time check uses the cached index only; confirmation re-verifies against a fresh snapshot.
         const cached = this.semanticVerification.cachedIndex(projectRoot);
@@ -228,10 +258,12 @@ export class AutomaticQuestionService {
             process.env.AI_PROVIDER?.toLowerCase() === "ollama" &&
             vscode.workspace.getConfiguration("devrecall", vscode.Uri.file(sourceFile))
                 .get<boolean>("experimentalDiscovery", false);
-        return questions.filter(question =>
+        const current = questions.filter(question =>
             (question.discoveryOrigin !== "ai-discovered" || enabled) &&
             isQuestionCurrent(question, result, investigatedSources(question).length ? context : undefined) &&
             !isQuestionReviewed(question, result, projectRoot)
         );
+        this.keep(key, current);
+        return current;
     }
 }

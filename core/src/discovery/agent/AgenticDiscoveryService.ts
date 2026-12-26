@@ -119,8 +119,11 @@ export class AgenticDiscoveryService {
         const eligible = undecidedAnchors(output, root).filter(anchor => !isAccessor(anchor) && (!options.only || options.only.has(anchor.method.symbol))).sort((a, b) => Number(changed(b)) - Number(changed(a)));
         // The logic of the file as a whole comes first. What changed is evidence for that, and new code has nothing to compare with.
         const logic = await this.readLogic(options, output, eligible, eligible.filter(changed)), rank = (anchor: Anchor) => logic.has(anchor) ? 0 : 1;
+        // Every changed method gets its turn, also when the model only spoke of the others.
+        const missed = logic.size ? eligible.filter(anchor => changed(anchor) && !logic.has(anchor)).slice(0, options.maxMethods) : [];
+        if (missed.length) for (const [anchor, items] of await this.readLogic(options, output, missed, missed)) logic.set(anchor, items);
         const recentCovered = eligible.filter(changed).some(anchor => logic.has(anchor));
-        const anchors = eligible.sort((a, b) => rank(a) - rank(b)).filter(anchor => !logic.size || logic.has(anchor) || changed(anchor) && (!recentCovered || (options.conflicting?.size ?? 0) > 0)).slice(0, options.maxMethods);
+        const anchors = eligible.sort((a, b) => rank(a) - rank(b)).filter(anchor => !logic.size || logic.has(anchor) || changed(anchor)).slice(0, options.maxMethods);
         let failure: unknown, failed = 0;
         for (const anchor of anchors) {
             if (results.length >= limit || options.superseded?.()) break;
@@ -129,13 +132,15 @@ export class AgenticDiscoveryService {
                 await workspace.seedData(); await workspace.seedCallers(); await workspace.seedEmptyReferences();
                 const facts = workspace.extraFacts()[anchor.id] ?? [], sources = workspace.extraSources()[anchor.id] ?? [];
                 const decisions = logic.get(anchor) ?? [], { findings, ...probed } = await probe.probe(anchor, output, root, file, facts, decisions);
+                // Written another way and nothing else: no decision was made there.
+                if (logic.size && !decisions.length && !probed.changes.length) { options.onAsked?.(anchor.method.symbol); continue; }
                 const near = new Map([...sources, ...findings.map(finding => finding.source)].flatMap(source => source?.kind === "method" && source.file !== file && !/#(?:get|set|is|has)[A-Z]\w*\(/.test(source.symbol) ? [[source.symbol, source.file] as const] : []));
                 const code = (path: string, symbol: string, max: number) => excerpt(this.options.index.source(path)?.code ?? "", [symbol.replace(/\(.*$/, "").split("#").pop()!], max);
                 decisions.forEach(item => { item.around = [...near].slice(0, 3).map(([symbol, path]) => code(path, symbol, 1200)); });
                 if (options.superseded?.()) break;
                 results.push(...await base.generate(output, root, registeredChecks, catalogQuestions, Math.min(MAX_QUESTIONS_PER_METHOD, limit - results.length), {
                     facts: { [anchor.id]: [...facts, ...findings.map(finding => finding.text)] }, sources: { [anchor.id]: [...sources, ...findings.map(finding => finding.source)] },
-                    probed: { [anchor.id]: probed }, ...(recentCovered || decisions.length ? { logic: { code: code(file, anchor.method.symbol, 4000), decisions } } : {}) }, [anchor.id]));
+                    probed: { [anchor.id]: probed }, ...(decisions.length || recentCovered && probed.reported ? { logic: { code: code(file, anchor.method.symbol, 4000), decisions } } : {}) }, [anchor.id]));
                 options.onAsked?.(anchor.method.symbol);
             } catch (error) {
                 failure = error; failed++;

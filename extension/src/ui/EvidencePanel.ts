@@ -10,7 +10,7 @@ const shortName = (symbol: string) => symbol.replace(/\(.*$/, "").replace(/^.*\.
 /** "Example with a = 1: the recorded version calls x, then y, the current version calls y (calls changed)" */
 function example(result: SemanticReviewResult): { inputs: string; before: string[]; now: string[] } | undefined {
     for (const text of [...(result.followUp ?? []).map(step => step.outcome), result.change ?? "", ...result.evidence.map(fact => fact.text)]) {
-        const match = /\bwith (.+?): the recorded version (.+?)[;,] the current version (.+?)\.? \([\w ]+\)/i.exec(text);
+        const match = /\bwith (.+?): the recorded version (.+?)[;,] the current version (.+?)\.? \([\w ]+\)/i.exec(text.replace(/\b(?:\w+\.)*?(\w+)\.ANOTHER_VALUE\b/g, "another $1"));
         const steps = (part: string) => part.replace(/^calls /, "").split(", then ");
         if (match) { return { inputs: match[1], before: steps(match[2]), now: steps(match[3]) }; }
     }

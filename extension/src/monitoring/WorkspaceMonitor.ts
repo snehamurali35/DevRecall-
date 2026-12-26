@@ -41,6 +41,11 @@ export class WorkspaceMonitor implements vscode.Disposable {
         this.watchers.push(watcher);
     }
 
+    /** As after a save: a warning was settled, and questions that waited for that can be asked. */
+    recheck(file: string): void {
+        this.enqueue(vscode.Uri.file(file));
+    }
+
     private enqueue(uri: vscode.Uri): void {
 
         if (this.disposed || !vscode.workspace.isTrusted) {

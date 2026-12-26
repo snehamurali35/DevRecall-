@@ -18,6 +18,8 @@ export interface ProbeOptions {
     only?: ReadonlySet<string>;
     /** Decisions that historical verification reported as possibly broken. */
     conflicting?: ReadonlySet<string>;
+    /** Methods that were not asked about because a warning was open. */
+    waited?: ReadonlySet<string>;
     /** Each method takes two to four model calls. Changed methods are taken first. */
     maxMethods?: number;
     /** Cheap check that a file still matches the index. */

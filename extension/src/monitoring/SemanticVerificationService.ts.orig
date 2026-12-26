@@ -182,7 +182,7 @@ export class SemanticVerificationService implements vscode.Disposable {
             return;
         }
         const { AIProviderFactory, SemanticReviewService, AnalysisToolbox, setAnalysisWorker, planSemanticReviews,
-            fileFingerprint, DecisionStore, semanticDecisionKey, AnalyzerClient, DependencyIndex, eligibleDecision, planDependencyReviews, outsideTheChange, reviewedMethod, partitionSemanticReviews, locateHistoricalMethod } = await import("core");
+            fileFingerprint, DecisionStore, semanticDecisionKey, AnalyzerClient, DependencyIndex, eligibleDecision, planDependencyReviews, accessChanged, linkedOnly, outsideTheChange, reviewedMethod, partitionSemanticReviews, locateHistoricalMethod } = await import("core");
         const local = AIProviderFactory.createLocalDiscovery();
         if (!local) {
             return;
@@ -298,6 +298,11 @@ export class SemanticVerificationService implements vscode.Disposable {
         const testing = process.env.DEVRECALL_TEST_INVESTIGATION === "1";
         const pending: SemanticReviewJob[] = [];
         const outside = testing ? new Map<SemanticReviewJob, SemanticReviewJob>() : outsideTheChange(plan.jobs);
+        // The effect on the other method is real, so the warning about this change names it.
+        for (const [job,about] of outside) {
+            const key = linkedOnly(job);
+            if (key && accessChanged(job,key)) { about.alsoAffects = [...new Set([...about.alsoAffects ?? [],job.decision.source.symbol.replace(/\(.*$/,"").replace(/^.*\.(?=[\w$]+#)/,"") + " uses " + key.replace(/^.*\.(?=[\w$]+#)/,"") + " too"])]; }
+        }
         let reused = 0;
         for (const job of plan.jobs) {
             if (!await isCurrent()) break;

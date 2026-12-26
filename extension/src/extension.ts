@@ -34,7 +34,32 @@ const monitor = new WorkspaceMonitor(
     automaticQuestions
 );
 
+    semanticVerification.onDecisionChanged = file => monitor.recheck(file);
     context.subscriptions.push(monitor,semanticVerification);
+    // VS Code hides messages after some seconds. This entry stays until everything is answered.
+    const status = vscode.window.createStatusBarItem("devrecall.waiting", vscode.StatusBarAlignment.Left, 100);
+    status.name = "DevRecall";
+    status.command = "devrecall.openWaiting";
+    const showWaiting = () => {
+        const warnings = semanticVerification.warnings().length, questions = automaticQuestions.waiting().reduce((sum, { count }) => sum + count, 0);
+        const parts = [[warnings, "warning"], [questions, "question"]].flatMap(([count, word]) => count ? [`${count} ${word}${count === 1 ? "" : "s"}`] : []);
+        status.text = `${warnings ? "$(warning)" : "$(question)"} DevRecall: ${parts.join(", ")}`;
+        status.tooltip = "Waiting for you. Click to open.";
+        status.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
+        if (parts.length) { status.show(); } else { status.hide(); }
+    };
+    semanticVerification.onWarnings = automaticQuestions.onPending = showWaiting;
+    context.subscriptions.push(status, vscode.commands.registerCommand("devrecall.openWaiting", async () => {
+        const items = [
+            ...semanticVerification.warnings().map(({ id, text }) => ({ label: "$(warning) " + text, detail: "Fix the code or change the decision", open: async () => semanticVerification.review(id) })),
+            ...automaticQuestions.waiting().map(({ file, count }) => ({ label: `$(question) ${count} question${count === 1 ? "" : "s"} about ${path.basename(file)}`, detail: "", open: async () => {
+                await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+                await vscode.commands.executeCommand("devrecall.analyzeCurrentFile");
+            } }))
+        ];
+        const picked = items.length > 1 ? await vscode.window.showQuickPick(items, { title: "DevRecall is waiting for you" }) : items[0];
+        await picked?.open();
+    }));
     // Read the project before the first save. Built during that save, the index would already hold the new code,
     // and discovery could not tell what changed.
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
@@ -76,9 +101,17 @@ const monitor = new WorkspaceMonitor(
     }));
 
     
+    let asking = false;
     const disposable = vscode.commands.registerCommand(
         "devrecall.analyzeCurrentFile",
         async () => {
+
+            // The list stays open while another file is shown. A second one would close it.
+            if (asking) {
+                vscode.window.showInformationMessage("DevRecall: A question is already open. Answer it, or press Esc to answer it later.");
+                return;
+            }
+            let mine = false;
 
             const editor = vscode.window.activeTextEditor;
 
@@ -247,6 +280,7 @@ const monitor = new WorkspaceMonitor(
                             );
                         }
                     );
+                    automaticQuestions.keep(filePath, questions);
                 }
                 
                 
@@ -273,11 +307,14 @@ const monitor = new WorkspaceMonitor(
                 
                 // Methods whose current code breaks a decision that was just confirmed.
                 const toBeCorrected = new Set<string>();
+                if (asking) { return; }
+                asking = mine = true;
                 for (const question of questions) {
 
                     // The other questions are about code that is going to change. An answer would record the broken version as intent.
                     if (toBeCorrected.has(question.detection.symbol) && !question.detection.evidence?.earlier) {
                         console.log("DevRecall: Question left out until the code is changed:", question.question.question);
+                        automaticQuestions.settle(filePath, question);
                         continue;
                     }
                 
@@ -296,6 +333,7 @@ const monitor = new WorkspaceMonitor(
                             await decisionStore.confirmAgain(selected.keepsEarlier, new Date().toISOString().slice(0, 10) +
                                 (example ? `, when with ${example.inputs} the method ${example.result}` : ""));
                             if (semanticVerification.conflicting(true).has(selected.keepsEarlier)) {toBeCorrected.add(question.detection.symbol);}
+                            automaticQuestions.settle(filePath, question);
                             vscode.window.showInformationMessage("DevRecall: The earlier decision was confirmed. If the current code breaks it, the warning stays until the code is changed.");
                         } catch (error) {
                             vscode.window.showWarningMessage("DevRecall: The confirmation could not be saved. " + String(error));
@@ -350,6 +388,7 @@ const monitor = new WorkspaceMonitor(
 
                     if (isQuestionReviewed(question, latest, projectRoot)) {
                         vscode.window.showInformationMessage("DevRecall: This concern has already been reviewed.");
+                        automaticQuestions.settle(filePath, question);
                         continue;
                     }
 
@@ -386,6 +425,7 @@ const monitor = new WorkspaceMonitor(
                             continue;
                         }
                         await (selected.replaces ? decisionStore.replace(decision, selected.replaces) : decisionStore.save(decision));
+                        automaticQuestions.settle(filePath, question);
                         console.log("DevRecall: Recorded decision:",JSON.stringify(decision,null,2));
                     } catch (error) {
                         vscode.window.showWarningMessage(
@@ -431,6 +471,8 @@ const monitor = new WorkspaceMonitor(
                 vscode.window.showErrorMessage(
                     `DevRecall analysis failed: ${String(error)}`
                 );
+            } finally {
+                if (mine) { asking = false; }
             }
         }
     );

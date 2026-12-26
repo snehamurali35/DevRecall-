@@ -161,6 +161,10 @@ export interface ProbedMethod {
     reported?: boolean;
     /** A change was taken back: the method does again what it did when a decision was made. */
     restored?: boolean;
+    /** Names of what changed and no decision speaks of, when something changed that is decided as well or nothing is decided. */
+    fresh?: string[];
+    /** The change waited for a choice about a warning. What the warning was not about has not been asked yet. */
+    waited?: boolean;
     /** More runs, to test the rules of the answers on. */
     trials?: MethodCase[];
     /** Something this and another method did together before the change and no longer do. */

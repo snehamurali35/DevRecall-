@@ -72,8 +72,8 @@ function withConditions(rule: string, job: SemanticReviewJob): string {
 export async function proposeIntents(provider: AIProvider, job: SemanticReviewJob, result: SemanticReviewResult, code: string[], decided: string[]): Promise<NewIntent[]> {
     const subject = shortName(job.decision.source.symbol), earlier = job.decision.requirement ?? job.decision.reason, whole = code.join("\n\n");
     const methods = [job.decision.source.symbol, reviewedMethod(job).symbol].map(symbol => shortName(symbol).split("#").pop()!), shown = excerpt(whole, methods, 7000);
-    const { dropped } = job.versions?.before ? changeSubject(job.versions.before.facts, job.versions.after.facts) : { dropped: new Set<string>() };
-    const known = new Set([whole, earlier, result.change ?? "", result.headline ?? ""].join(" ").match(/[A-Za-z_$][\w$]*/g) ?? []);
+    const facts = job.versions?.before ? [job.versions.before.facts, job.versions.after.facts] as const : undefined, { dropped, gone } = facts ? changeSubject(...facts) : { dropped: new Set<string>(), gone: new Set<string>() };
+    const known = new Set([whole, earlier, result.change ?? "", result.headline ?? "", ...facts?.[0] ?? []].join(" ").match(/[A-Za-z_$][\w$]*/g) ?? []);
     const wrong = ({ label, rule, reason, ifBroken }: NewIntent): string | undefined => {
         const claim = CLAIM.exec([label, rule, reason, ifBroken].join(" | "));
         if (claim && ![whole, earlier].some(text => text.toLowerCase().includes(claim[0].toLowerCase()))) return `"${claim[0]}" is not in the code. Leave it out`;
@@ -89,8 +89,17 @@ export async function proposeIntents(provider: AIProvider, job: SemanticReviewJo
         const other = belongsTo(rule, earlier, decided);
         if (other) return `it belongs to another decision: "${withoutReason(other).slice(0, 160)}"`;
         // "must refund only if getHoursUntilStart() >= 24" is the old rule for code that no longer asks for the hours.
-        const back = /\b(?:regardless|whatever|even|without|no longer|not|never|every|always|any)\b/i.test(rule) ? undefined : [...dropped].find(name => new RegExp(`\\b${name.replace(/\$/g, "\\$")}\\b`).test(rule));
-        return back ? `it asks for ${back}, which the code no longer checks` : undefined;
+        // "Refund only if getHoursUntilStart() >= 24, regardless of isCancelled()" asks for the first and gives up the second.
+        const given = /\b(?:regardless|whatever|no matter|irrespective|even|without (?:checking|asking)|no longer)\b[^,;]*/gi, demanded = rule.replace(given, ""), waived = (rule.match(given) ?? []).join(" ");
+        const says = (text: string) => (name: string) => new RegExp(`\\b${name.replace(/\$/g, "\\$")}\\b`).test(text);
+        // "Must not open the door if isSuspended()" asks for the condition as well.
+        const asks = [...dropped].find(says((/\b(?:if|when|unless)\b.*/i.exec(demanded) ?? [""])[0]));
+        const back = /\b(?:not|never)\b/i.test(demanded) ? undefined : [...dropped].find(says(demanded));
+        const still = (facts?.[1] ?? []).flatMap(fact => { const m = /^Reach condition: (\S+) · (.+)$/.exec(fact); return m && says(demanded)(m[1]!.split(".").pop()!) ? m[2]!.match(/[A-Za-z_$][\w$]*(?=\()/g) ?? [] : []; }).find(says(waived));
+        if (still) return `it does not care about ${still}, which the code still checks`;
+        if (back || asks) return `it asks for ${back ?? asks}, which the code no longer checks`;
+        const lost = /\b(?:without|instead|not|never)\b/i.test(demanded) ? undefined : [...gone].find(name => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(demanded));
+        return lost ? `it asks for ${lost}, which the code no longer has` : undefined;
     };
     const found = new Map<string, NewIntent>();
     let problems: string[] = [];

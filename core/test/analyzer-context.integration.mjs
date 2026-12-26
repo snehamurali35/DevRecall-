@@ -652,3 +652,54 @@ test("real run: refund-both-updated states what the job does now, and a contradi
     assert.equal(real.row.verdict,"correct");
     assert.equal(real.prompts.length,2,"A real break is not questioned");
 });
+
+test("a change against a decision works alike for many kinds of rules", {timeout:240000}, async () => {
+    const {FLOW_CASES}=await import("../eval/flow-cases.mjs"), {outsideTheChange, captureSemanticBaseline}=await import("../dist/semantic/SemanticEvidence.js");
+    const {changeSubject}=await import("../dist/semantic/DeltaFacts.js"), {AgenticDiscoveryService}=await import("../dist/api.js"), {methodFingerprint}=await import("../dist/discovery/DiscoveryEvidence.js");
+    const prepared=await prepare(FLOW_CASES.flatMap(item=>[item,...(item.alt ? [{...item,id:item.id+"-alt",edits:item.alt}] : [])]));
+    // The first version with one more call at the start of the method.
+    const more=await prepare(FLOW_CASES.map(item=>{
+        const [name,methodName]=item.rules.find(([at])=>at.startsWith(item.edits[0][0]+"#"))[0].split("#"), head=new RegExp(`public [\\w<>]+ ${methodName}\\(.*\\{`).exec(item.files[name+".java"])[0];
+        return {...item,edits:[[name,head,head+"\n        metrics.count();"]]};
+    }));
+    // Blames every decision it is shown, as a small model does.
+    const blame={generate:async(prompt,{properties})=>!properties.results ? {enough:true,missing:"",questions:[],decisions:[]} : {results:JSON.parse(prompt.slice(prompt.lastIndexOf('{"reviews"')).split("\n")[0]).reviews.map(({reviewId,decisionId,facts,intent})=>({
+        reviewId,decisionId,...(properties.results.items.properties.needsOtherCode ? {needsOtherCode:"no"} : {requirementTopic:"x",changeAffectsTopic:"yes",dependentCode:"not-shown"}),status:"potential-conflict",confidence:"high",
+        evidenceIds:["D","C","R"].flatMap(kind=>Object.keys(facts).find(id=>new RegExp(`\\.${kind}\\d`).test(id)) ?? []),explanation:"Different now: "+(intent.match(/[\w$]+(?:\.[\w$]+)+/g) ?? []).join(", "),consequence:"People are harmed."}))}};
+    for (const item of FLOW_CASES) {
+        const {root,old,now}=prepared.find(entry=>entry.item===item), alt=prepared.find(entry=>entry.item.id===item.id+"-alt");
+        const output=(source,decisions)=>({analysis:{detections:[],deploymentContext:null,sourceFacts:source},memory:{schemaVersion:1,decisions},verificationResults:[]});
+        for (const sources of [old,...(alt ? [alt.now.map(source=>({...source,filePath:source.filePath.replace(alt.root,root)}))] : [])]) {
+            const recorded=new DependencyIndex(root,sources), changed=path.join(root,item.edits[0][0]+".java");
+            const decisions=item.rules.map(([at,requirement],i)=>{
+                const [name,methodName]=at.split("#"), file=path.join(root,name+".java"), source=sources.find(entry=>entry.filePath===file), method=source.methods.find(entry=>entry.methodName===methodName);
+                const dataKeys=[...new Set((method.dataAccesses ?? []).map(access=>access.key).filter(key=>key && new RegExp(`\\b(?:get|is|has|set)${key.split("#")[1]}\\b`,"i").test(requirement)))];
+                const decision={id:"DEC-"+(i+1),category:"x",title:requirement,reason:requirement,requirement,consequence:"Lost.",condition:null,status:"accepted",...(dataKeys.length ? {dataKeys} : {}),
+                    source:{file:name+".java",symbol:method.symbol,fingerprint:methodFingerprint(method),patternId:"AI_DISCOVERED_CONCERN"},semanticBaseline:captureSemanticBaseline(output(source).analysis,file,method.symbol)};
+                return {...decision,dependencies:[...recorded.captureData(decision),...recorded.capture(name+".java",method.symbol)]};
+            });
+            const source=now.find(entry=>entry.filePath===changed), index=new DependencyIndex(root,now), saved=output(source,decisions);
+            const jobs=[...planSemanticReviews(saved,root,changed).jobs,...planDependencyReviews(saved,index,changed).jobs], outside=outsideTheChange(jobs);
+            for (const [i,[,rule,breaks]] of item.rules.entries()) {
+                const own=jobs.filter(job=>job.decision.id==="DEC-"+(i+1)), label=item.id+": "+rule;
+                if (breaks!==1) { if (breaks===0) assert.ok(own.every(job=>outside.has(job)),"needless review, "+label); continue; }
+                assert.ok(own.length && own.every(job=>!outside.has(job)),"left out, "+label);
+                for (const job of own) for await (const {result,failure} of new SemanticReviewService(blame,{index,isCurrent:async()=>true,isFresh:async()=>true}).reviewWithRecovery([job])) {
+                    assert.ok(result?.status==="POTENTIAL_CONFLICT" || result?.needsReview,(failure ?? result.status)+", "+label);
+                    if (item.head && sources===old) assert.equal(result.headline,item.head,label);
+                }
+            }
+            // Changed back, perhaps to another way of writing it: nothing is asked.
+            const first=old.find(entry=>entry.filePath===changed), method=first.methods.find(entry=>item.rules.some(([at])=>at===item.edits[0][0]+"#"+entry.methodName));
+            const service=new AgenticDiscoveryService(blame,{index:new DependencyIndex(root,old),isFresh:async()=>true,probe:{before:source,conflicting:new Set(),isCurrent:async()=>true,onStep(){}}});
+            assert.deepEqual((await service.generate(output({...first,methods:[method]},decisions),root,[],[],3)).map(question=>question.question.question),[],item.id);
+            // Changed back, but with something new in it: that is asked about, and not whether the decision still holds.
+            const extended=more.find(entry=>entry.item.id===item.id), grown=extended.now.find(entry=>entry.filePath.endsWith("/"+item.edits[0][0]+".java")), added={...grown,filePath:changed};
+            const asked=await new AgenticDiscoveryService(blame,{index:new DependencyIndex(root,[...old.filter(entry=>entry!==first),added]),isFresh:async()=>true,probe:{before:source,conflicting:new Set(),isCurrent:async()=>true,onStep(){}}})
+                .generate(output({...added,methods:added.methods.filter(entry=>entry.symbol===method.symbol)},decisions),root,[],[],3);
+            assert.ok(asked.length===1 && asked[0].question.question.includes("metrics.count"),item.id+": "+JSON.stringify(asked.map(question=>question.question.question)));
+        }
+    }
+    // An annotation the analyzer cannot resolve is part of the behavior.
+    assert.equal(changeSubject(["Unresolved annotation: Transactional"],[]).unchanged,false);
+});

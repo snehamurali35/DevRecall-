@@ -219,7 +219,7 @@ const stems = (text: string) => new Set((text.replace(/([a-z])([A-Z])/g, "$1 $2"
 const share = (a: Set<string>, b: Set<string>) => [...a].filter(word => b.has(word)).length / Math.max(1, new Set([...a, ...b]).size);
 /** "a before b" and "b after a": what comes first, and what follows. */
 const order = (text: string) => { const m = /^(.*?)\b(before|after)\b([^.?!;,]*(?:\.\w[^.?!;,]*)*)/i.exec(text); return m && (/before/i.test(m[2]) ? [stems(m[1]), stems(m[3])] : [stems(m[3]), stems(m[1])]); };
-const bareRule = (text: string) => text.replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/^\S+#\w+\s+/, "").replace(/`/g, "");
+const bareRule = (text: string) => text.replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/^\S+#\w+\s+/, "").replace(/`/g, "").replace(/\bwhen\b/gi, "if");
 
 /** "Immediately after" would forbid a harmless line in between. What counts is the order. */
 export const orderOnly = (text: string) => text.replace(/\b(?:immediately|directly|right|straight|instantly)\s+(after|before)\b/gi, "$1");
@@ -237,7 +237,7 @@ export function decidedAlready(rule: string, decided: string[]): string | undefi
 /** The earlier rule with "for every appointment" behind it is still the earlier rule. Where it loses a condition or applies regardless of one, it is a new one. */
 export function restates(rule: string, earlier: string): boolean {
     if (/\b(?:regardless|whatever|even)\b/i.test(rule)) return false;
-    const bare = rule.replace(/,? for (?:every|each|all|any) \w+/gi, ""), words = stems(bareRule(bare));
+    const bare = rule.replace(/, when \S+(?: \S+){0,2} is (?:true|false)(?: and .+)?$/, "").replace(/,? for (?:every|each|all|any) \w+/gi, ""), words = stems(bareRule(bare));
     return Boolean(decidedAlready(bare, [earlier])) && [...stems(bareRule(earlier))].every(word => words.has(word));
 }
 

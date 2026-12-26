@@ -58544,13 +58544,13 @@ var require_oauth2client = __commonJS({
         };
         authclient_1.AuthClient.setMethodName(opts, "getTokenAsync");
         const res = await this.transporter.request(opts);
-        const tokens = res.data;
+        const tokens2 = res.data;
         if (res.data && res.data.expires_in) {
-          tokens.expiry_date = (/* @__PURE__ */ new Date()).getTime() + res.data.expires_in * 1e3;
-          delete tokens.expires_in;
+          tokens2.expiry_date = (/* @__PURE__ */ new Date()).getTime() + res.data.expires_in * 1e3;
+          delete tokens2.expires_in;
         }
-        this.emit("tokens", tokens);
-        return { tokens, res };
+        this.emit("tokens", tokens2);
+        return { tokens: tokens2, res };
       }
       /**
        * Refreshes the access token.
@@ -58601,13 +58601,13 @@ var require_oauth2client = __commonJS({
           }
           throw e2;
         }
-        const tokens = res.data;
+        const tokens2 = res.data;
         if (res.data && res.data.expires_in) {
-          tokens.expiry_date = (/* @__PURE__ */ new Date()).getTime() + res.data.expires_in * 1e3;
-          delete tokens.expires_in;
+          tokens2.expiry_date = (/* @__PURE__ */ new Date()).getTime() + res.data.expires_in * 1e3;
+          delete tokens2.expires_in;
         }
-        this.emit("tokens", tokens);
-        return { tokens, res };
+        this.emit("tokens", tokens2);
+        return { tokens: tokens2, res };
       }
       refreshAccessToken(callback) {
         if (callback) {
@@ -58618,9 +58618,9 @@ var require_oauth2client = __commonJS({
       }
       async refreshAccessTokenAsync() {
         const r2 = await this.refreshToken(this.credentials.refresh_token);
-        const tokens = r2.tokens;
-        tokens.refresh_token = this.credentials.refresh_token;
-        this.credentials = tokens;
+        const tokens2 = r2.tokens;
+        tokens2.refresh_token = this.credentials.refresh_token;
+        this.credentials = tokens2;
         return { credentials: this.credentials, res: r2.res };
       }
       getAccessToken(callback) {
@@ -58692,10 +58692,10 @@ var require_oauth2client = __commonJS({
           return { headers: new Headers({ "X-Goog-Api-Key": this.apiKey }) };
         }
         let r2 = null;
-        let tokens = null;
+        let tokens2 = null;
         try {
           r2 = await this.refreshToken(thisCreds.refresh_token);
-          tokens = r2.tokens;
+          tokens2 = r2.tokens;
         } catch (err) {
           const e2 = err;
           if (e2.response && (e2.response.status === 403 || e2.response.status === 404)) {
@@ -58705,10 +58705,10 @@ var require_oauth2client = __commonJS({
         }
         const credentials = this.credentials;
         credentials.token_type = credentials.token_type || "Bearer";
-        tokens.refresh_token = credentials.refresh_token;
-        this.credentials = tokens;
+        tokens2.refresh_token = credentials.refresh_token;
+        this.credentials = tokens2;
         const headers = new Headers({
-          authorization: credentials.token_type + " " + tokens.access_token
+          authorization: credentials.token_type + " " + tokens2.access_token
         });
         return { headers: this.addSharedMetadataHeaders(headers), res: r2.res };
       }
@@ -59110,13 +59110,13 @@ var require_computeclient = __commonJS({
           }
           throw e2;
         }
-        const tokens = data;
+        const tokens2 = data;
         if (data && data.expires_in) {
-          tokens.expiry_date = (/* @__PURE__ */ new Date()).getTime() + data.expires_in * 1e3;
-          delete tokens.expires_in;
+          tokens2.expiry_date = (/* @__PURE__ */ new Date()).getTime() + data.expires_in * 1e3;
+          delete tokens2.expires_in;
         }
-        this.emit("tokens", tokens);
-        return { tokens, res: null };
+        this.emit("tokens", tokens2);
+        return { tokens: tokens2, res: null };
       }
       /**
        * Fetches an ID token.
@@ -60467,10 +60467,10 @@ var require_jwtclient = __commonJS({
         }
         if (!this.apiKey && useSelfSignedJWT) {
           if (this.additionalClaims && this.additionalClaims.target_audience) {
-            const { tokens } = await this.refreshToken();
+            const { tokens: tokens2 } = await this.refreshToken();
             return {
               headers: this.addSharedMetadataHeaders(new Headers({
-                authorization: `Bearer ${tokens.id_token}`
+                authorization: `Bearer ${tokens2.id_token}`
               }))
             };
           } else {
@@ -60569,14 +60569,14 @@ var require_jwtclient = __commonJS({
         const token = await gtoken.getToken({
           forceRefresh: this.isTokenExpiring()
         });
-        const tokens = {
+        const tokens2 = {
           access_token: token.access_token,
           token_type: "Bearer",
           expiry_date: gtoken.expiresAt,
           id_token: gtoken.idToken
         };
-        this.emit("tokens", tokens);
-        return { res: null, tokens };
+        this.emit("tokens", tokens2);
+        return { res: null, tokens: tokens2 };
       }
       /**
        * Create a gToken if it doesn't already exist.
@@ -63219,13 +63219,13 @@ var require_gdchclient = __commonJS({
           if (!tokenResponse.expires_in) {
             throw new Error("Token response did not contain an expires_in field.");
           }
-          const tokens = {
+          const tokens2 = {
             access_token: tokenResponse.access_token,
             token_type: "STS-Bearer",
             expiry_date: Date.now() + tokenResponse.expires_in * 1e3
           };
-          this.emit("tokens", tokens);
-          return { res, tokens };
+          this.emit("tokens", tokens2);
+          return { res, tokens: tokens2 };
         } catch (e2) {
           if (e2 && e2.config && e2.config.data) {
             try {
@@ -96467,15 +96467,15 @@ function formatExpr(e2) {
   }
 }
 function parseExpr(text2) {
-  const tokens = text2.match(/`[^`]+`|&&|\|\||[!()]|true|false|unknown|\S/g) ?? [];
+  const tokens2 = text2.match(/`[^`]+`|&&|\|\||[!()]|true|false|unknown|\S/g) ?? [];
   let at = 0;
   const primary = () => {
-    const token = tokens[at++];
+    const token = tokens2[at++];
     if (token === "!")
       return not(primary());
     if (token === "(") {
       const inner = disjunction();
-      if (tokens[at++] !== ")")
+      if (tokens2[at++] !== ")")
         throw new Error("Unbalanced expression.");
       return inner;
     }
@@ -96491,7 +96491,7 @@ function parseExpr(text2) {
   };
   const conjunction = () => {
     let left = primary();
-    while (tokens[at] === "&&") {
+    while (tokens2[at] === "&&") {
       at++;
       left = and(left, primary());
     }
@@ -96499,7 +96499,7 @@ function parseExpr(text2) {
   };
   const disjunction = () => {
     let left = conjunction();
-    while (tokens[at] === "||") {
+    while (tokens2[at] === "||") {
       at++;
       left = or(left, conjunction());
     }
@@ -96507,7 +96507,7 @@ function parseExpr(text2) {
   };
   try {
     const result = disjunction();
-    return at === tokens.length ? result : UNKNOWN;
+    return at === tokens2.length ? result : UNKNOWN;
   } catch {
     return UNKNOWN;
   }
@@ -96937,12 +96937,12 @@ var init_LogicModel = __esm({
           case "DoStmt": {
             forget(scope, writes(node2));
             const condition = node2.name === "WhileStmt" ? node2.children[0] : node2.name === "DoStmt" ? node2.children[1] : void 0;
-            const inside = node2.name === "WhileStmt" ? and(pc, toExpr(condition, scope)) : node2.name === "DoStmt" ? pc : and(pc, UNKNOWN);
+            const inside2 = node2.name === "WhileStmt" ? and(pc, toExpr(condition, scope)) : node2.name === "DoStmt" ? pc : and(pc, UNKNOWN);
             for (const child of node2.children) {
               if (child === condition)
                 this.calls(child, pc, scope);
               else if (/Stmt$/.test(child.name))
-                this.statement(child, inside, scope.copy());
+                this.statement(child, inside2, scope.copy());
               else
                 this.calls(child, node2.name === "ForStmt" ? and(pc, UNKNOWN) : pc, scope);
             }
@@ -97210,60 +97210,149 @@ function compareFacts(recorded, current, intent, constants = []) {
   ]);
   return { added, removed, delta, logic, hasVisibleChange: added.length > 0 || removed.length > 0 || delta.length > 0 || Boolean(logic?.reach.some((pair) => pair.textChanged)) };
 }
+function swapped(before, after) {
+  const shared = before.filter((call) => after.includes(call) && !GETTER.test(call));
+  return new Set(shared.flatMap((a, i2) => shared.slice(i2 + 1).flatMap((b) => after.indexOf(a) > after.indexOf(b) ? [a, b] : [])));
+}
 function changeSubject(before, after) {
   const names = /* @__PURE__ */ new Set(), old = counts([...before]), now = counts([...after]);
-  const guards = (own2, other2) => own2.filter((fact) => fact.startsWith("Business: Guard: ") && !other2.includes(fact)).flatMap((fact) => fact.replace(/^Business: Guard: | \[inside .*$/g, "").match(IDENTIFIER) ?? []);
+  const guards = (own2, other2) => own2.filter((fact) => fact.startsWith("Business: Guard: ") && !other2.includes(fact)).flatMap((fact) => {
+    const code = inside(fact).replace(/^Business: Guard: /, "");
+    return [...code.replace(/"[^"]*"/g, "").match(IDENTIFIER) ?? [], ...tokens(code)].filter((name) => !/^(?:null|true|false|this|new)$/.test(name));
+  });
   const [gone, fresh] = [guards(before, after), guards(after, before)], moved = [...gone.filter((name) => !fresh.includes(name)), ...fresh.filter((name) => !gone.includes(name))];
   const reach = (facts, call) => facts.filter((fact) => fact.startsWith(`Reach condition: ${call} \xB7 `)).join();
-  const rewritten = !moved.length && [...old.keys()].every((call) => !now.has(call) || reach(before, call) && reach(before, call) === reach(after, call));
+  const context = (facts, call) => facts.filter((fact) => fact.startsWith(`Call context: ${call} \xB7 `)).join();
+  const equal = (a, b, call) => a.includes("unknown") || b.includes("unknown") ? a === b && context(before, call) === context(after, call) : a === b || !a.includes(",Reach ") && !b.includes(",Reach ") && compareExpr(...[a, b].map((fact) => parseExpr(fact.slice(fact.indexOf(" \xB7 ") + 3)))).outcome === "same";
+  const same2 = (call) => reach(before, call) ? Boolean(reach(after, call)) && equal(reach(before, call), reach(after, call), call) : !reach(after, call) && GETTER.test(call) && old.get(call) === now.get(call);
+  const known = [...old.keys()].filter((call) => reach(before, call)), rewritten = !moved.length && known.length > 0 && [...old.keys()].every((call) => !now.has(call) || same2(call));
   for (const name of moved.length ? moved : rewritten ? [] : gone)
     names.add(name);
   const counted = [.../* @__PURE__ */ new Set([...old.keys(), ...now.keys()])], recounted = counted.filter((call) => old.get(call) !== now.get(call));
   for (const call of recounted)
     names.add(lastName(call));
-  const written = (facts) => facts.flatMap((fact) => /^Business: Invocation: (.+?)(?: \[inside .*)?$/.exec(fact)?.[1] ?? []);
-  const [said, says] = [written(before), written(after)];
-  for (const text2 of [...said.filter((text3) => !says.includes(text3)), ...says.filter((text3) => !said.includes(text3))]) {
-    const call = /^([\w$.]+)\(/.exec(text2)?.[1];
-    if (call)
-      names.add(lastName(call));
+  const values = (facts) => facts.filter((fact) => /^Business: (?!Guard|Invocation)/.test(fact) && !fact.startsWith("Business: Return: void"));
+  const other = (own2, than) => {
+    const texts2 = than.map(inside);
+    return own2.filter((fact) => !texts2.includes(inside(fact)));
+  };
+  const [was, is] = [other(values(before), values(after)), other(values(after), values(before))], [wasNames, isNames] = [was, is].map((facts) => new Set(facts.flatMap((fact) => [...tokens(fact.replace(/^Business: [^:]+: /, ""))])));
+  const differ = [...wasNames].filter((name) => !isNames.has(name)).concat([...isNames].filter((name) => !wasNames.has(name)));
+  for (const name of differ.length ? differ : [...wasNames])
+    names.add(name);
+  for (const fact of [...was, ...is]) {
+    const target = /^Business: Assignment: (?:this\.)?([\w$]+) = /.exec(fact)?.[1];
+    if (target)
+      names.add(target);
   }
-  const order2 = (facts) => firstOrder([...facts]).filter((call) => !recounted.includes(call)).join();
-  const about = (facts, call) => reach(before, call) && reach(after, call) ? reach(facts, call) : facts.filter((fact) => fact.startsWith(`Reach condition: ${call} \xB7 `) || fact.startsWith(`Call context: ${call} \xB7 `)).join();
-  const leaves = (fact) => fact.startsWith("Business: Return: void [inside ") && !(fact.match(IDENTIFIER) ?? []).some((name) => names.has(name));
-  const other = (own2, than) => own2.some((fact) => !than.includes(fact) && !leaves(fact) && /^(?:Business: (?!Guard|Invocation)|Constant used: |Annotation|Explicit annotation|Modifier: )/.test(fact) && !(fact.startsWith("Constant used: ") && names.has(/: ([\w$]+)/.exec(fact)[1])));
+  const constants = (facts) => new Map(facts.flatMap((fact) => {
+    const m2 = /^Constant used: ([\w$.]+) = (.+)$/.exec(fact);
+    return m2 ? [[m2[1], m2[2]]] : [];
+  })), [oldValues, newValues] = [constants(before), constants(after)];
+  for (const [name, value] of oldValues)
+    if (newValues.has(name) && newValues.get(name) !== value) {
+      const short2 = lastName(name), using = before.filter((fact) => fact.startsWith("Business: ") && new RegExp(`\\b${short2.replace(/\$/g, "\\$")}\\b`).test(inside(fact)));
+      for (const word of [short2, ...using.flatMap((fact) => [...tokens(inside(fact).replace(/^Business: [^:]+: /, ""))]), ...tokens(value)])
+        names.add(word);
+    }
+  const relocated = values(before).filter((fact) => !after.includes(fact) && !was.includes(fact) && !counted.some((call) => fact.includes(call + "(") && same2(call))).flatMap((fact) => [...tokens(fact), ...fact.replace(/^Business: [^:]+: /, "").match(/^[\w$.]+(?= = )/) ?? []]);
+  const reached2 = /* @__PURE__ */ new Set([...relocated, ...counted.filter((call) => !recounted.includes(call) && !same2(call) && (reach(before, call) && reach(after, call) || context(before, call) !== context(after, call)))]);
+  const written = (facts) => facts.flatMap((fact) => /^Business: Invocation: (.+)$/.exec(inside(fact))?.[1] ?? []), [said, says] = [written(before), written(after)];
+  const [older, newer] = [said.filter((text2) => !says.includes(text2)), says.filter((text2) => !said.includes(text2))], passed = /* @__PURE__ */ new Map(), callee = (text2) => /^([\w$.]+)\(/.exec(text2)?.[1];
+  const calls2 = /* @__PURE__ */ new Set([...recounted, ...reached2]), argument = (text2) => /* @__PURE__ */ new Set([...tokens(text2.slice(text2.indexOf("(") + 1)), ...text2.match(/\b(?:true|false|null|\d+)\b/g) ?? []]);
+  for (const text2 of [...older, ...newer]) {
+    const call = callee(text2), name = call && lastName(call);
+    if (!call || !name)
+      continue;
+    calls2.add(call);
+    if (recounted.includes(call))
+      continue;
+    if (!names.has(name))
+      passed.set(name, /* @__PURE__ */ new Set());
+    names.add(name);
+    const kept = new Set(newer.filter((other2) => callee(other2) === call).flatMap((other2) => [...argument(other2)]));
+    if (older.includes(text2)) {
+      for (const part of argument(text2))
+        if (!kept.has(part))
+          passed.get(name)?.add(part);
+    }
+  }
+  const order2 = swapped(firstOrder([...before]), firstOrder([...after])), movedOnly = /* @__PURE__ */ new Set();
+  for (const call of order2) {
+    const name = lastName(call);
+    calls2.add(call);
+    if (!names.has(name)) {
+      names.add(name);
+      movedOnly.add(name);
+    }
+  }
   for (const call of counted)
     if (call.includes("."))
       names.delete(call.split(".")[0]);
-  const read = order2(before) === order2(after) && COMPLETE.every((line) => before.includes(line) && after.includes(line)) && !other(before, after) && !other(after, before);
+  const unread = (own2, than) => own2.some((fact) => !than.includes(fact) && /^(?:Constant used: |Annotation|Explicit annotation|Unresolved annotation|Modifier: )/.test(fact) && !(fact.startsWith("Constant used: ") && names.has(/: ([\w$]+)/.exec(fact)[1])));
+  const read = COMPLETE.every((line) => before.includes(line) && after.includes(line)) && !unread(before, after) && !unread(after, before) && !([...was, ...is].length && !names.size);
+  const texts = new Set(is.flatMap((fact) => [...tokens(inside(fact))]));
+  const lost = [...recounted.filter((call) => !now.has(call)).map(lastName), ...was.flatMap((fact) => [...tokens(inside(fact).replace(/^Business: [^:]+: /, ""))]).filter((name) => !texts.has(name)), ...[...passed.values()].flatMap((parts) => [...parts])].filter((name) => /\w{3,}/.test(name) && !/^(?:true|false|null)$/.test(name));
   return {
     names,
+    gone: new Set(lost),
     dropped: new Set(gone.filter((name) => names.has(name) && !fresh.includes(name))),
-    reached: new Set(counted.filter((call) => !recounted.includes(call) && about(before, call) !== about(after, call))),
+    reached: reached2,
+    moved: movedOnly,
+    passed,
+    calls: calls2,
     whole: names.size > 0 && read,
-    unchanged: names.size === 0 && read && counted.every((call) => reach(before, call) && reach(before, call) === reach(after, call))
+    unchanged: names.size === 0 && read && !relocated.length && counted.every(same2)
   };
 }
 function concern(decision, names) {
-  const said = new Set(ruleOf(decision).match(IDENTIFIER) ?? []), named = [...names].filter((name) => said.has(name) && /[A-Z_]/.test(name));
+  const rule2 = ruleOf(decision), said = new Set(rule2.match(IDENTIFIER) ?? []);
+  const named = [...names].filter((name) => /^[\w$]+$/.test(name) ? said.has(name) && (/[A-Z_]/.test(name) || new RegExp(`\\.${name.replace(/\$/g, "\\$")}\\b|"${name.replace(/\$/g, "\\$")}"`).test(rule2)) : rule2.includes(name));
   if (named.length)
     return 10;
   const properties = new Set([...names].map(property));
   return (decision.dataKeys ?? []).some((key) => properties.has(key.split("#").pop())) || [...said].some((word) => property(word) !== word && properties.has(property(word))) ? 5 : 0;
 }
+function concerning(decision, subject) {
+  const rule2 = ruleOf(decision), has2 = (part) => rule2.includes(part);
+  return new Set([...subject.names].filter((name) => subject.moved.has(name) ? ORDER.test(rule2) : !subject.passed.has(name) || !onlyOrder(rule2) || [...subject.passed.get(name)].some(has2)));
+}
+function closer(version2, other, now) {
+  const [near, far] = [version2, other].map((facts) => changeSubject(facts, now).names), said = /^(?:Business: |Constant used: |(?:Explicit|Unresolved) annotation: |Annotation value: )/;
+  const distance = (facts) => facts.filter((fact) => said.test(fact) && !now.includes(fact)).length + now.filter((fact) => said.test(fact) && !facts.includes(fact)).length;
+  return near.size > 0 && [...near].every((name) => far.has(name)) && (near.size < far.size || distance(version2) < distance(other));
+}
+function newParts(before, after, decisions) {
+  const { names } = changeSubject(before, after), open3 = /* @__PURE__ */ new Set(), decided = /* @__PURE__ */ new Set();
+  const statements = (own2, than) => own2.filter((fact) => !than.includes(fact) && /^Business: (?!Invocation|Return: void)/.test(fact)), kind = (fact) => fact.split(": ")[1];
+  const [gone, come] = [statements(before, after), statements(after, before)], said = (fact) => [...names].filter((name) => inside(fact).includes(name)), words2 = (fact) => inside(fact).replace(/^Business: [^:]+: /, "").match(IDENTIFIER) ?? [];
+  const version2 = (fact, other, own2, others) => kind(fact) === kind(other) && ([own2, others].every((list) => list.filter((item) => kind(item) === kind(fact)).length === 1) || words2(fact).some((word) => words2(other).includes(word)));
+  const parts = [...gone.map((fact) => [.../* @__PURE__ */ new Set([...said(fact), ...come.filter((other) => version2(fact, other, gone, come)).flatMap(said)])]), ...come.filter((other) => !gone.some((fact) => version2(fact, other, gone, come))).map(said)], together = new Set(parts.flat());
+  for (const part of [...parts, ...[...names].filter((name) => !together.has(name)).map((name) => [name])]) {
+    const known = decisions.some((decision) => {
+      const rule2 = ruleOf(decision);
+      return concern({ requirement: rule2, reason: rule2, dataKeys: decision.dataKeys }, new Set(part)) > 0 || !silentAbout({ requirement: rule2, reason: "" }, part);
+    });
+    for (const name of part)
+      (known ? decided : open3).add(name);
+  }
+  for (const name of decided)
+    open3.delete(name);
+  return { open: open3, decided };
+}
 function untouched(decision, subject, before) {
-  const rule2 = ruleOf(decision), words2 = wordsOf(rule2), known = [...counts([...before]).keys()], ordered = /\b(?:before|after)\b/i.test(rule2) && !/\b(?:only|never|not|unless|except|if|when|every|always|without)\b/i.test(rule2);
+  const rule2 = ruleOf(decision), words2 = wordsOf(rule2.replace(/(?<=\w\.\w+)\([\w$., ]*\)/g, "")), known = [...counts([...before]).keys()], names = concerning(decision, subject);
   const named = known.some((call) => mentionsOperation(rule2, call));
-  if (!subject.whole || concern(named ? { requirement: rule2, reason: rule2 } : decision, subject.names) || !known.some((call) => mentionsOperation(rule2, call) || new RegExp("\\b" + lastName(call) + "\\(").test(rule2)) && !decision.dataKeys?.length)
+  if (!subject.whole || concern(named ? { requirement: rule2, reason: rule2 } : decision, names) || !known.some((call) => mentionsOperation(rule2, call) || new RegExp("\\b" + lastName(call) + "\\(").test(rule2)) && (!decision.dataKeys?.length || subject.reached.size && !/^[\w$.]+#\w+ must\b/.test(decision.requirement ?? decision.reason)))
     return false;
   const touches = (name) => [...wordsOf(name)].some((word) => words2.has(word));
-  return ![...subject.names].some(touches) && (ordered || ![...subject.reached].some((call) => touches(lastName(call))));
+  return ![...names].some(touches) && (onlyOrder(rule2) || ![...subject.reached].some((call) => touches(lastName(call))));
 }
 function silentAbout(decision, names) {
   const said = [...wordsOf([decision.requirement ?? "", decision.reason].join(" "))], alike = (a, b) => a === b || Math.min(a.length, b.length) > 4 && (a.startsWith(b) || b.startsWith(a));
   return ![...names].some((name) => [...wordsOf(name)].some((word) => said.some((other) => alike(word, other))));
 }
-var COUNT, CONTEXT, LEXICAL, REFERENCE_COUNT, TOTAL, COMPLETE, IDENTIFIER, lastName, property, wordsOf, ruleOf;
+var COUNT, CONTEXT, LEXICAL, REFERENCE_COUNT, TOTAL, COMPLETE, IDENTIFIER, lastName, property, wordsOf, tokens, inside, GETTER, ruleOf, ORDER, onlyOrder, silentOn;
 var init_DeltaFacts = __esm({
   "../core/dist/semantic/DeltaFacts.js"() {
     "use strict";
@@ -97280,7 +97369,13 @@ var init_DeltaFacts = __esm({
     lastName = (call) => call.split(".").pop();
     property = (name) => name.replace(/^(?:get|set|is|has)(?=[A-Z])/, "").replace(/^[A-Z](?![A-Z_])/, (c) => c.toLowerCase());
     wordsOf = (text2) => new Set((text2.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((word) => !/^(?:get|set|has|must|call|calls|calling|check|with|when|only|before|after|the|and|not|for|from|this|that|its)$/.test(word)).map((word) => word.replace(/(?:ing|ed|s)$/, "")));
-    ruleOf = (decision) => (decision.requirement ?? decision.reason).replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/; with .+? it (?:calls|returns|throws|does|makes) .*$/s, "");
+    tokens = (code) => new Set([...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m2) => m2[1]).filter((text2) => /\w{2,}/.test(text2)).concat(code.replace(/"(?:[^"\\]|\\.)*"/g, "").match(/[A-Za-z_$][\w$]*(?=\()|\b[A-Z][\w$]*/g) ?? []));
+    inside = (fact) => fact.replace(/ \[inside .*$/, "");
+    GETTER = /(?:^|\.)(?:get|is|has)[A-Z]\w*$/;
+    ruleOf = (decision) => (decision.requirement ?? decision.reason).replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/; with .+? it (?:calls|returns|throws|does|makes) .*$/s, "").replace(/^[\w$.]+#\w+(?= must\b)/, "");
+    ORDER = /\b(?:before|after|first|then|until|once|earlier|later|following)\b/i;
+    onlyOrder = (rule2) => /\b(?:before|after)\b/i.test(rule2) && !/\b(?:only|never|not|unless|except|if|when|every|always|without)\b/i.test(rule2);
+    silentOn = (decision, subject) => subject.whole && !subject.reached.size && silentAbout(decision, [...subject.names, ...subject.calls]);
   }
 });
 
@@ -97430,9 +97525,9 @@ function outsideTheChange(jobs) {
   });
   for (const { job, before, subject } of read) {
     const linked = linkedOnly(job);
-    if (!linked && !untouched(job.decision, subject, before))
+    if (!linked && !untouched(job.decision, subject, before) && !(job.decision.source.symbol === reviewedMethod(job).symbol && silentOn(job.decision, subject)))
       continue;
-    const about = read.filter((other) => other.job !== job && place(other.job) === place(job) && (linked ? !silentAbout(other.job.decision, subject.names) : [...other.subject.names].sort().join() === [...subject.names].sort().join())).map((other) => ({ job: other.job, score: concern(other.job.decision, other.subject.names) })).sort((a, b) => b.score - a.score)[0];
+    const about = read.filter((other) => other.job !== job && place(other.job) === place(job) && (linked ? !silentAbout(other.job.decision, subject.names) : [...other.subject.names].sort().join() === [...subject.names].sort().join())).map((other) => ({ job: other.job, score: concern(other.job.decision, concerning(other.job.decision, other.subject)) || (silentOn(other.job.decision, other.subject) || untouched(other.job.decision, other.subject, other.before) ? 0 : 3) })).sort((a, b) => b.score - a.score)[0];
     if (about?.score)
       found.set(job, about.job);
   }
@@ -98764,7 +98859,7 @@ function decidedAlready(rule2, decided) {
 function restates(rule2, earlier) {
   if (/\b(?:regardless|whatever|even)\b/i.test(rule2))
     return false;
-  const bare2 = rule2.replace(/,? for (?:every|each|all|any) \w+/gi, ""), words2 = stems(bareRule(bare2));
+  const bare2 = rule2.replace(/, when \S+(?: \S+){0,2} is (?:true|false)(?: and .+)?$/, "").replace(/,? for (?:every|each|all|any) \w+/gi, ""), words2 = stems(bareRule(bare2));
   return Boolean(decidedAlready(bare2, [earlier])) && [...stems(bareRule(earlier))].every((word) => words2.has(word));
 }
 function belongsTo(rule2, earlier, decided) {
@@ -98842,7 +98937,7 @@ var init_AnswerCheck = __esm({
       const m2 = /^(.*?)\b(before|after)\b([^.?!;,]*(?:\.\w[^.?!;,]*)*)/i.exec(text2);
       return m2 && (/before/i.test(m2[2]) ? [stems(m2[1]), stems(m2[3])] : [stems(m2[3]), stems(m2[1])]);
     };
-    bareRule = (text2) => text2.replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/^\S+#\w+\s+/, "").replace(/`/g, "");
+    bareRule = (text2) => text2.replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/^\S+#\w+\s+/, "").replace(/`/g, "").replace(/\bwhen\b/gi, "if");
     orderOnly = (text2) => text2.replace(/\b(?:immediately|directly|right|straight|instantly)\s+(after|before)\b/gi, "$1");
   }
 });
@@ -99020,14 +99115,24 @@ function changedDetail(probed) {
   }).replace(/`/g, "").replace(/<literal>/g, "a fixed value").trim();
   const order2 = find(/^Lexical first-call order changed: (.+) → (.+)$/);
   if (order2) {
-    const [was, is] = [order2[1], order2[2]].map((list) => list.split(", ").slice(0, 4).join(" before "));
+    const lists = [order2[1], order2[2]].map((list) => list.split(", ")), moved = swapped(...lists);
+    const [was, is] = lists.map((list) => list.filter((call) => !moved.size || moved.has(call)).slice(0, 4).join(" before "));
     return { now: `calls ${is}`, current: `call ${is}`, earlier: `call ${was}` };
   }
-  const expression = find(/^Expression changed: (checks|returns|calls|calculates) (.+) → (.+)$/), must = { checks: "check", returns: "return", calls: "call", calculates: "calculate" };
+  const expression = find(/^Expression changed: (checks|throws|sets|uses|returns|calls|calculates) (.+) → (.+)$/), must = { checks: "check", sets: "set", uses: "use", throws: "throw", returns: "return", calls: "call", calculates: "calculate" };
   if (expression) {
-    const [, verb, was, is] = expression, quote = (text2) => verb === "calls" ? text2 : `"${text2}"`;
+    const set3 = /^(?:sets|uses) (?:this\.)?([\w$.]+) = (.+) → \S+ = (.+)$/.exec(expression[0].replace(/^Expression changed: /, ""));
+    if (set3)
+      return { now: `${expression[1]} ${set3[1]} = ${set3[3]} instead of ${set3[2]}`, current: `${must[expression[1]]} ${set3[1]} = ${set3[3]}`, earlier: `${must[expression[1]]} ${set3[1]} = ${set3[2]}` };
+    const [, verb, was, is] = expression, quote = (text2) => /^(?:calls|throws)$/.test(verb) || /^"[^"]*"$/.test(text2) ? text2 : `"${text2}"`;
     return { now: `${verb} ${quote(is)} instead of ${quote(was)}`, current: `${must[verb]} ${quote(is)}`, earlier: `${must[verb]} ${quote(was)}` };
   }
+  const exception = find(/^Exception (removed|added): (.+)$/);
+  if (exception)
+    return exception[1] === "removed" ? { now: `no longer throws ${exception[2]}`, current: `work without throwing ${exception[2]}`, earlier: `throw ${exception[2]}` } : { now: `also throws ${exception[2]}`, current: `throw ${exception[2]}`, earlier: `not throw ${exception[2]}` };
+  const annotation = find(/^Annotation (removed|added): (@\w+)$/);
+  if (annotation)
+    return annotation[1] === "removed" ? { now: `no longer has ${annotation[2]}`, current: `work without ${annotation[2]}`, earlier: `have ${annotation[2]}` } : { now: `also has ${annotation[2]}`, current: `have ${annotation[2]}`, earlier: `work without ${annotation[2]}` };
   const guard = find(/^Condition (removed|added): (.+)$/);
   if (guard)
     return guard[1] === "removed" ? { now: `no longer checks "${guard[2]}"`, current: `work without the check "${guard[2]}"`, earlier: `check "${guard[2]}"` } : { now: `also checks "${guard[2]}"`, current: `check "${guard[2]}"`, earlier: `not depend on "${guard[2]}"` };
@@ -99041,6 +99146,10 @@ function changedDetail(probed) {
     return { now: `no longer calls ${unset}`, current: `work without calling ${unset}`, earlier: `call ${unset}` };
   if (set2 && !unset)
     return { now: `also calls ${set2}`, current: `call ${set2}`, earlier: `not call ${set2}` };
+  const never2 = find(/^Call count changed: (?!\S*\.(?:get|is|has|set)[A-Z])(\S+) \d+ → 0$/), fresh = find(/^Call count changed: (?!\S*\.(?:get|is|has|set)[A-Z])(\S+) 0 → \d+$/);
+  const counted = never2 && !fresh ? { now: `no longer calls ${never2[1]}`, current: `work without calling ${never2[1]}`, earlier: `call ${never2[1]}` } : fresh && !never2 ? { now: `also calls ${fresh[1]}`, current: `call ${fresh[1]}`, earlier: `not call ${fresh[1]}` } : void 0;
+  if (counted && probed.earlier.length && probed.fresh?.some((name) => counted.now.endsWith(name)) && !probed.fresh.some((name) => changed?.[0].includes(name)))
+    return counted;
   if (changed)
     return { now: `decides with "${code(changed[2])}" instead of "${code(changed[1])}"`, current: `decide with "${code(changed[2])}"`, earlier: `decide with "${code(changed[1])}"` };
   if (added && !gone)
@@ -99058,11 +99167,8 @@ function changedDetail(probed) {
     return { now: `calls ${extra}`, current: `call ${extra}`, earlier: `not call ${extra}` };
   if (dropped)
     return { now: `no longer calls ${dropped}`, current: `not call ${dropped}`, earlier: `call ${dropped}` };
-  const never2 = find(/^Call count changed: (?!\S*\.(?:get|is|has|set)[A-Z])(\S+) \d+ → 0$/), fresh = find(/^Call count changed: (?!\S*\.(?:get|is|has|set)[A-Z])(\S+) 0 → \d+$/);
-  if (never2 && !fresh)
-    return { now: `no longer calls ${never2[1]}`, current: `work without calling ${never2[1]}`, earlier: `call ${never2[1]}` };
-  if (fresh && !never2)
-    return { now: `also calls ${fresh[1]}`, current: `call ${fresh[1]}`, earlier: `not call ${fresh[1]}` };
+  if (counted)
+    return counted;
   const used = find(/^Observed data access added: (\S+)$/), unused = find(/^Observed data access removed: (\S+)$/);
   if (used)
     return { now: `also uses ${shortName(used[1])}`, current: `use ${shortName(used[1])}`, earlier: `not depend on ${shortName(used[1])}` };
@@ -99156,6 +99262,7 @@ var init_SpecificQuestions = __esm({
     "use strict";
     init_AnswerCheck();
     init_AnalysisSandbox();
+    init_DeltaFacts();
     needsQuestion = (probed) => probed.changes.length > 0 || probed.cases.some((item) => /^(?:last|first) value|both true$/.test(item.note));
     isChanged = (probed) => probed.cases.some((item) => affected(item));
     VAGUE = /\b(appropriate(?:ly)?|properly|correctly|as (?:expected|needed|required|intended)|sufficient(?:ly)?|adequate(?:ly)?|best practices?|gracefully|if necessary|(?:a|some|an)(?:other)? different \w+|(?:un)?intentional(?:ly)?)\b/i;
@@ -99800,14 +99907,18 @@ ${JSON.stringify(input2)}`;
         const accept = (reply, builtIn) => this.accept(reply, anchors, output2, root, checks, catalogQuestions, limit2, augment, () => {
         }, builtIn);
         const decidedHere = output2.memory.decisions.some((d) => d.status === "accepted" && d.source.symbol === anchors[0].method.symbol && d.semanticBaseline?.methodFingerprint === methodFingerprint(anchors[0].method) && semanticFacts(anchors[0].method).every((fact) => d.semanticBaseline.facts.includes(fact)));
-        if ((decidedHere || probed.restored) && probed.changes.length && !probed.reported)
+        const waiting = probed.waited && probed.fresh !== void 0;
+        if ((decidedHere || probed.restored) && (probed.changes.length || probed.waited) && !probed.reported && !waiting)
           return [];
+        const aboutNew = ({ question }) => probed.fresh?.some((name) => JSON.stringify(question).includes(name)) ?? false;
         if (augment?.logic) {
-          const asked = [...probed.reported || probed.earlier.some((item) => item.conflict) ? await this.askAboutChange(anchors, probed, input2, limit2, accept, decided, true) : [], ...await this.askAboutLogic(anchors[0], augment.logic, accept, decided)];
+          const asked = [...probed.reported || probed.earlier.some((item) => item.conflict) ? await this.askAboutChange(anchors, probed, input2, limit2, accept, decided, true) : [], ...(await this.askAboutLogic(anchors[0], augment.logic, accept, decided)).filter((asked2) => !waiting || aboutNew(asked2))];
+          if (asked.length && asked.length < limit2 && probed.fresh && probed.change && !probed.reported && !asked.some(aboutNew))
+            asked.push(...await this.askAboutChange(anchors, probed, input2, 1, accept, decided));
           if (asked.length || !augment.logic.decisions.length)
             return asked;
         }
-        if (augment?.logic && decidedHere)
+        if (augment?.logic && decidedHere && !waiting)
           return [];
         if (probed.change)
           return this.askAboutChange(anchors, probed, input2, limit2, accept, decided);
@@ -100458,7 +100569,8 @@ function changeJob(anchor2, output2, root, file2, before, conflicting) {
   const symbol2 = anchor2.method.symbol, filePath = output2.analysis.sourceFacts.filePath;
   const last = before && captureSemanticBaseline({ detections: [], deploymentContext: null, sourceFacts: before }, filePath, symbol2);
   const decided = last && last.methodFingerprint !== methodFingerprint(anchor2.method) ? output2.memory.decisions.filter((d) => d.status === "accepted" && conflicting?.has(d.id) && d.semanticBaseline && d.source.symbol === symbol2 && import_node_path13.default.resolve(root, d.source.file) === import_node_path13.default.resolve(filePath)).at(-1)?.semanticBaseline : void 0;
-  const baseline = decided ?? last;
+  const near = last && !decided ? output2.memory.decisions.filter((d) => d.status === "accepted" && !conflicting?.has(d.id) && d.semanticBaseline && d.source.symbol === symbol2 && import_node_path13.default.resolve(root, d.source.file) === import_node_path13.default.resolve(filePath) && closer(d.semanticBaseline.facts, last.facts, semanticFacts(anchor2.method))).at(-1)?.semanticBaseline : void 0;
+  const baseline = decided ?? near ?? last;
   const decision = {
     id: "discovery",
     category: "discovery",
@@ -100502,19 +100614,36 @@ function wholeResults(examples, returnType) {
 }
 function expressionChange(before, after) {
   const parse3 = (facts) => facts.flatMap((fact) => {
-    const m2 = /^Business: (Guard|Return|Invocation|Local initialization): (.+?)(?: \[inside (?!loop)[^\]]*\])?(?: \[inside loop\])?$/.exec(fact);
-    return m2 && !/REDACTED|<literal>|\{| → |…/.test(m2[2]) && m2[2].length <= 110 ? [{ kind: m2[1], text: m2[2] }] : [];
+    const m2 = /^Business: (Guard|Throw|Assignment|Return|Invocation|Local initialization): (.+?)(?: \[inside (?!loop)[^\]]*\])?(?: \[inside loop\])?$/.exec(fact);
+    return m2 && !(m2[1] === "Throw" && !m2[2].startsWith("new ")) && !/REDACTED|<literal>|\{| → |…/.test(m2[2]) && m2[2].length <= 110 ? [{ kind: m2[1], text: m2[2] }] : [];
   });
   const { names, whole } = changeSubject(before, after), kept = (text2) => whole && names.size > 0 && !(text2.match(/[A-Za-z_$][\w$]*/g) ?? []).some((name) => names.has(name));
-  const [was, is] = [parse3(before), parse3(after)].map((items) => items.filter((item) => item.kind !== "Guard" || !kept(item.text))), only = (own2, other, kind) => own2.filter((item) => item.kind === kind && !other.some((o) => o.kind === kind && o.text === item.text));
-  for (const [kind, verb] of [["Guard", "checks"], ["Return", "returns"], ["Local initialization", "calculates"], ["Invocation", "calls"]]) {
+  const only = (own2, other, kind) => own2.filter((item) => item.kind === kind && !other.some((o) => o.kind === kind && o.text === item.text));
+  const [gone, come] = [only(parse3(before), parse3(after), "Guard"), only(parse3(after), parse3(before), "Guard")], identifiers = (text2) => [...new Set(text2.match(/[A-Za-z_$][\w$]*/g) ?? [])].sort().join();
+  if (gone.length === 1 && come.length === 1 && identifiers(gone[0].text) !== identifiers(come[0].text))
+    return `Expression changed: checks ${gone[0].text} \u2192 ${come[0].text}`;
+  const [was, is] = [parse3(before), parse3(after)].map((items) => items.filter((item) => item.kind !== "Guard" || !kept(item.text)));
+  for (const [kind, verb] of [["Guard", "checks"], ["Throw", "throws"], ["Assignment", "sets"], ["Return", "returns"], ["Local initialization", "calculates"], ["Invocation", "calls"]]) {
     const [a, b] = [only(was, is, kind), only(is, was, kind)], callee = (text2) => text2.slice(0, text2.indexOf("(") + 1);
     const pair = kind === "Invocation" ? a.flatMap((x2) => b.filter((y) => callee(x2.text) === callee(y.text)).map((y) => [x2, y])).sort((x2, y) => y[1].text.length - x2[1].text.length)[0] : a.length === 1 && b.length === 1 ? [a[0], b[0]] : void 0;
     if (kind === "Guard" && a.length + b.length === 1)
       return a.length ? `Condition removed: ${a[0].text}` : `Condition added: ${b[0].text}`;
+    if (kind === "Throw" && a.length + b.length === 1)
+      return `Exception ${a.length ? "removed" : "added"}: ${thrown((a[0] ?? b[0]).text)}`;
+    if (pair && kind === "Throw" && thrown(pair[0].text) !== thrown(pair[1].text))
+      return `Expression changed: throws ${thrown(pair[0].text)} \u2192 ${thrown(pair[1].text)}`;
     if (pair)
       return `Expression changed: ${verb} ${pair[0].text} \u2192 ${pair[1].text}`;
   }
+  const lines = (own2, other, pattern) => own2.filter((fact) => !other.includes(fact)).flatMap((fact) => {
+    const m2 = pattern.exec(fact);
+    return m2 ? [m2] : [];
+  });
+  const [noted, marked] = [lines(before, after, ANNOTATION), lines(after, before, ANNOTATION)], [old, now] = [lines(before, after, CONSTANT2), lines(after, before, CONSTANT2)];
+  if (noted.length + marked.length === 1)
+    return `Annotation ${noted.length ? "removed" : "added"}: @${(noted[0] ?? marked[0])[1]}`;
+  if (old.length === 1 && now.length === 1 && old[0][1] === now[0][1])
+    return `Expression changed: uses ${old[0][1]} = ${old[0][2]} \u2192 ${now[0][1]} = ${now[0][2]}`;
   return void 0;
 }
 async function describeChange(job, data) {
@@ -100539,7 +100668,7 @@ function mentioned(finding, index, anchor2) {
   const [entry] = matches.sort((a, b) => finding.indexOf(names(a)) - finding.indexOf(names(b)));
   return { kind: "method", relationship: "method", file: entry.file, symbol: entry.method.symbol, methodFingerprint: methodFingerprint(entry.method), facts: semanticFacts(entry.method), cited: [] };
 }
-var import_node_path13, MAX_ROUNDS, MAX_FUNCTIONS, MAX_FINDINGS2, MAX_TOOLS, PROBE_GUIDE, EXAMPLE, inputNames, RUN_EXAMPLE, SCHEMA, declarationChanged, changeText, brokenText, isAccessor, MethodProbe;
+var import_node_path13, MAX_ROUNDS, MAX_FUNCTIONS, MAX_FINDINGS2, MAX_TOOLS, PROBE_GUIDE, EXAMPLE, inputNames, RUN_EXAMPLE, SCHEMA, declarationChanged, changeText, brokenText, ANNOTATION, CONSTANT2, thrown, isAccessor, MethodProbe;
 var init_MethodProbe = __esm({
   "../core/dist/discovery/MethodProbe.js"() {
     "use strict";
@@ -100596,6 +100725,9 @@ findings must come from data and name the method they are about; return [] when 
     declarationChanged = (job) => job.evidence.some((fact) => (fact.kind === "added" || fact.kind === "removed") && /(?:annotation|Annotation value|Modifier): /.test(fact.text));
     changeText = (change) => `with ${change.inputs} the earlier version ${change.before}, the current version ${change.after}`;
     brokenText = ({ then, says, inputs, before, after }) => `when ${then} runs afterwards, ${says}: true before the change, no longer true. With ${inputs}, ${then} ${before} before and ${after} now`;
+    ANNOTATION = /^(?:Unresolved|Explicit) annotation: (?:.*\.)?(\w+)$/;
+    CONSTANT2 = /^Constant used: ([\w$.]+) = (.+)$/;
+    thrown = (text2) => /^new ([\w.]+)/.exec(text2)?.[1] ?? text2;
     isAccessor = ({ method }) => /^(?:get|is|set|has)[A-Z]/.test(method.methodName) && !method.calls.length && (method.statementKinds ?? []).filter((kind) => kind !== "BlockStmt").length <= 1;
     MethodProbe = class {
       provider;
@@ -100619,7 +100751,7 @@ findings must come from data and name the method they are about; return [] when 
         const examples = wholeResults({ ...computed, change: found && telling(found, computed.trials) }, anchor2.method.returnType), { change } = examples;
         if (change !== found && changes.length)
           changes[0] = changeText(change);
-        const broken = relations.flatMap(({ then, says, example: example2 }) => says && example2 ? [{ then, says, ...example2 }] : []).slice(0, 2);
+        const broken = relations.flatMap(({ then, says: says2, example: example2 }) => says2 && example2 ? [{ then, says: says2, ...example2 }] : []).slice(0, 2);
         if (changes.length)
           changes.push(...broken.map(brokenText));
         const { undecided } = computed;
@@ -100632,7 +100764,9 @@ findings must come from data and name the method they are about; return [] when 
         if (changes.length)
           this.report({ method: anchor2.method.symbol, question: "What changed since the last questions?", outcome: changes.join("\n    ") });
         const findings = await this.investigate(anchor2, job, data, cases.map((item) => `with ${item.inputs}: ${item.result} (${item.note})`), changes, linked, logic);
-        return { cases, trials: examples.trials, broken, changes, ...this.earlier(anchor2, output2, root, changed, job, broken, Boolean(change)), ...change ? { change } : {}, findings, constants: Object.entries(data.after.constants ?? {}).slice(0, 6).map(([name, value]) => constantFact(name, value)) };
+        const { decided, ...earlier } = this.earlier(anchor2, output2, root, changed, job, broken, Boolean(change));
+        const says = (text2, names = []) => names.some((name) => text2.includes(name)), left = changes.filter((text2, i2) => change && i2 === 0 || !says(text2, decided) || says(text2, earlier.fresh));
+        return { cases, trials: examples.trials, broken, changes: left, ...earlier, ...change ? { change } : {}, findings, constants: Object.entries(data.after.constants ?? {}).slice(0, 6).map(([name, value]) => constantFact(name, value)) };
       }
       earlier(anchor2, output2, root, changed, job, broken, differs) {
         if (!changed)
@@ -100640,16 +100774,26 @@ findings must come from data and name the method they are about; return [] when 
         const file2 = import_node_path13.default.resolve(output2.analysis.sourceFacts.filePath), here = (d) => import_node_path13.default.resolve(root, d.file) === file2 && d.symbol === anchor2.method.symbol;
         const conflict = (d) => this.options.conflicting?.has(d.id) ?? false;
         const known = output2.memory.decisions.filter((d) => d.status === "accepted" && (here(d.source) || conflict(d) && d.dependencies?.some(here))), reported = known.filter(conflict);
-        const { names } = changeSubject(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? []);
+        const subject = changeSubject(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? []);
         const as = (d) => {
           const then = here(d.source) && d.semanticBaseline ? changeSubject(d.semanticBaseline.facts, job.versions?.after.facts ?? []) : void 0;
           return then?.unchanged === true;
         };
-        const last = this.options.before?.methods.find((method) => method.symbol === anchor2.method.symbol), restored = last !== void 0 && known.some(as) && !changeSubject(semanticFacts(last), semanticFacts(anchor2.method)).unchanged;
-        const score = (d) => (conflict(d) && broken.some(({ then }) => d.source.symbol.startsWith(then + "(")) ? 20 : 0) + (conflict(d) || differs && !as(d) ? concern(d, names) : 0);
+        const last = this.options.before?.methods.find((method) => method.symbol === anchor2.method.symbol), waited = this.options.waited?.has(anchor2.method.symbol) ?? false;
+        const restored = last !== void 0 && known.some(as) && (waited || !changeSubject(semanticFacts(last), semanticFacts(anchor2.method)).unchanged);
+        const settled = output2.memory.decisions.filter((d) => here(d.source) && (d.status === "accepted" || waited && d.status === "superseded"));
+        const { open: open3, decided } = newParts(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? [], settled), mixed = open3.size > 0 && decided.size > 0;
+        const score = (d) => (conflict(d) && broken.some(({ then }) => d.source.symbol.startsWith(then + "(")) ? 20 : 0) + (conflict(d) || differs && !mixed && !as(d) ? concern(d, concerning(d, subject)) : 0);
         const ranked = [...known].sort((a, b) => score(b) - score(a) || Number(conflict(b)) - Number(conflict(a)));
         const about = ranked[0] && score(ranked[0]) ? ranked[0] : reported.length === 1 ? reported[0] : void 0;
-        return { earlier: ranked.sort((a, b) => Number(b === about) - Number(a === about)).slice(0, 4).map((d) => ({ id: d.id, text: d.requirement ?? d.reason, conflict: d === about })), ...reported.length ? { reported: true } : {}, ...restored ? { restored } : {} };
+        return {
+          earlier: ranked.sort((a, b) => Number(b === about) - Number(a === about)).slice(0, 4).map((d) => ({ id: d.id, text: d.requirement ?? d.reason, conflict: d === about })),
+          ...reported.length ? { reported: true } : {},
+          ...restored ? { restored } : {},
+          ...open3.size ? { fresh: [...open3] } : {},
+          ...waited ? { waited } : {},
+          ...mixed && !reported.length ? { decided: [...decided] } : {}
+        };
       }
       report(step) {
         try {
@@ -101230,8 +101374,12 @@ var init_AgenticDiscoveryService = __esm({
         const changed = (anchor2) => options.before !== void 0 && old.get(anchor2.method.symbol) !== discoveryFingerprint(anchor2.method);
         const eligible = undecidedAnchors(output2, root).filter((anchor2) => !isAccessor(anchor2) && (!options.only || options.only.has(anchor2.method.symbol))).sort((a, b) => Number(changed(b)) - Number(changed(a)));
         const logic = await this.readLogic(options, output2, eligible, eligible.filter(changed)), rank2 = (anchor2) => logic.has(anchor2) ? 0 : 1;
+        const missed = logic.size ? eligible.filter((anchor2) => changed(anchor2) && !logic.has(anchor2)).slice(0, options.maxMethods) : [];
+        if (missed.length)
+          for (const [anchor2, items] of await this.readLogic(options, output2, missed, missed))
+            logic.set(anchor2, items);
         const recentCovered = eligible.filter(changed).some((anchor2) => logic.has(anchor2));
-        const anchors = eligible.sort((a, b) => rank2(a) - rank2(b)).filter((anchor2) => !logic.size || logic.has(anchor2) || changed(anchor2) && (!recentCovered || (options.conflicting?.size ?? 0) > 0)).slice(0, options.maxMethods);
+        const anchors = eligible.sort((a, b) => rank2(a) - rank2(b)).filter((anchor2) => !logic.size || logic.has(anchor2) || changed(anchor2)).slice(0, options.maxMethods);
         let failure2, failed = 0;
         for (const anchor2 of anchors) {
           if (results.length >= limit2 || options.superseded?.())
@@ -101243,6 +101391,10 @@ var init_AgenticDiscoveryService = __esm({
             await workspace7.seedEmptyReferences();
             const facts = workspace7.extraFacts()[anchor2.id] ?? [], sources = workspace7.extraSources()[anchor2.id] ?? [];
             const decisions = logic.get(anchor2) ?? [], { findings, ...probed } = await probe.probe(anchor2, output2, root, file2, facts, decisions);
+            if (logic.size && !decisions.length && !probed.changes.length) {
+              options.onAsked?.(anchor2.method.symbol);
+              continue;
+            }
             const near = new Map([...sources, ...findings.map((finding) => finding.source)].flatMap((source) => source?.kind === "method" && source.file !== file2 && !/#(?:get|set|is|has)[A-Z]\w*\(/.test(source.symbol) ? [[source.symbol, source.file]] : []));
             const code = (path25, symbol2, max) => excerpt(this.options.index.source(path25)?.code ?? "", [symbol2.replace(/\(.*$/, "").split("#").pop()], max);
             decisions.forEach((item) => {
@@ -101254,7 +101406,7 @@ var init_AgenticDiscoveryService = __esm({
               facts: { [anchor2.id]: [...facts, ...findings.map((finding) => finding.text)] },
               sources: { [anchor2.id]: [...sources, ...findings.map((finding) => finding.source)] },
               probed: { [anchor2.id]: probed },
-              ...recentCovered || decisions.length ? { logic: { code: code(file2, anchor2.method.symbol, 4e3), decisions } } : {}
+              ...decisions.length || recentCovered && probed.reported ? { logic: { code: code(file2, anchor2.method.symbol, 4e3), decisions } } : {}
             }, [anchor2.id]));
             options.onAsked?.(anchor2.method.symbol);
           } catch (error62) {
@@ -101491,9 +101643,9 @@ function comparison(condition, property2, value) {
   const bare2 = new RegExp(`^(!?)${read}$`).exec(condition);
   if (bare2)
     return value === "true" ? !bare2[1] : value === "false" ? Boolean(bare2[1]) : void 0;
-  const compared = new RegExp(`^${read} (==|!=) (${CONSTANT2})$`).exec(condition);
-  const flipped = compared ? null : new RegExp(`^(${CONSTANT2}) (==|!=) ${read}$`).exec(condition);
-  const equals = new RegExp(`^(!?)(?:${read}\\.equals\\((${CONSTANT2})\\)|(${CONSTANT2})\\.equals\\(${read}\\))$`).exec(condition);
+  const compared = new RegExp(`^${read} (==|!=) (${CONSTANT3})$`).exec(condition);
+  const flipped = compared ? null : new RegExp(`^(${CONSTANT3}) (==|!=) ${read}$`).exec(condition);
+  const equals = new RegExp(`^(!?)(?:${read}\\.equals\\((${CONSTANT3})\\)|(${CONSTANT3})\\.equals\\(${read}\\))$`).exec(condition);
   const other = constant(compared?.[2] ?? flipped?.[1] ?? equals?.[2] ?? equals?.[3] ?? "");
   const same2 = other === void 0 ? void 0 : sameConstant(value, other);
   return same2 === void 0 ? void 0 : (compared?.[1] ?? flipped?.[2]) === "!=" || equals?.[1] === "!" ? !same2 : same2;
@@ -101541,14 +101693,14 @@ function readerEffects(job, readers) {
   }
   return out.sort((a, b) => Number(a.effect === "same") - Number(b.effect === "same")).slice(0, 3);
 }
-var CONSTANT2, constant;
+var CONSTANT3, constant;
 var init_ReaderCheck = __esm({
   "../core/dist/semantic/ReaderCheck.js"() {
     "use strict";
     init_BusinessFacts();
     init_SemanticEvidence();
-    CONSTANT2 = String.raw`(?:[\w$]+\.)*[A-Z][A-Z0-9_]*|true|false|"[^"]*"`;
-    constant = (text2) => new RegExp(`^(?:${CONSTANT2})$`).test(text2) && !/REDACTED/.test(text2) ? text2 : void 0;
+    CONSTANT3 = String.raw`(?:[\w$]+\.)*[A-Z][A-Z0-9_]*|true|false|"[^"]*"`;
+    constant = (text2) => new RegExp(`^(?:${CONSTANT3})$`).test(text2) && !/REDACTED/.test(text2) ? text2 : void 0;
   }
 });
 
@@ -102375,7 +102527,7 @@ function compactInput(job, reviewId, isolated = false) {
   const id = (fact) => isolated ? fact.id : reviewId + "." + fact.id;
   const intentText = job.decision.requirement ?? job.decision.reason;
   const ops = intentOperations(intentText);
-  const tokens = (text2) => text2.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().match(/[a-z][a-z0-9]{2,}/g) ?? [];
+  const tokens2 = (text2) => text2.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().match(/[a-z][a-z0-9]{2,}/g) ?? [];
   const stop = /* @__PURE__ */ new Set([
     "the",
     "and",
@@ -102402,14 +102554,14 @@ function compactInput(job, reviewId, isolated = false) {
     "operation",
     "request"
   ]);
-  const words2 = new Set(tokens(intentText).filter((word) => !stop.has(word)));
+  const words2 = new Set(tokens2(intentText).filter((word) => !stop.has(word)));
   const dataKeys = job.decision.dataKeys ?? [];
   const score = (fact) => {
     const text2 = currentPrefix && fact.text.startsWith(currentPrefix) ? fact.text.slice(currentPrefix.length) : fact.text;
     const keyed = dataKeys.filter((key) => text2.includes(key)).length * 20;
     if (ops.length)
       return keyed + ops.filter((op) => mentionsOperation(text2, op)).length * 10;
-    return keyed + new Set(tokens(text2).filter((word) => words2.has(word))).size;
+    return keyed + new Set(tokens2(text2).filter((word) => words2.has(word))).size;
   };
   const counted = namedCallCounts(job).slice(0, 3).map((item) => item.fact);
   const ranked = job.evidence.filter((fact) => fact.kind === "delta" || fact.kind === "current" && (fact.text.includes("Call context: ") || fact.text.includes("Call occurrences: ") || fact.text.includes("Data access") || fact.text.includes("Business:"))).map((fact, i2) => ({ fact, i: i2, score: score(fact) })).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || Number(b.fact.kind === "delta") - Number(a.fact.kind === "delta") || a.i - b.i).map((item) => item.fact);
@@ -102887,7 +103039,7 @@ var init_SemanticReviewService = __esm({
       withExample(outcome2, behavior) {
         const { result } = outcome2;
         const example2 = behavior.comparison?.example;
-        if (!result || !behavior.text || !example2 || !example2.resultChanged && !example2.callsChanged)
+        if (!result || !behavior.text || !example2 || !(example2.resultChanged || example2.callsChanged || example2.before !== example2.after))
           return outcome2;
         const step = { origin: "built-in", question: "Do both versions behave the same on example inputs?", outcome: behavior.text };
         try {
@@ -103260,8 +103412,8 @@ function withConditions(rule2, job) {
 async function proposeIntents(provider, job, result, code, decided) {
   const subject = shortName3(job.decision.source.symbol), earlier = job.decision.requirement ?? job.decision.reason, whole = code.join("\n\n");
   const methods = [job.decision.source.symbol, reviewedMethod(job).symbol].map((symbol2) => shortName3(symbol2).split("#").pop()), shown2 = excerpt(whole, methods, 7e3);
-  const { dropped } = job.versions?.before ? changeSubject(job.versions.before.facts, job.versions.after.facts) : { dropped: /* @__PURE__ */ new Set() };
-  const known = new Set([whole, earlier, result.change ?? "", result.headline ?? ""].join(" ").match(/[A-Za-z_$][\w$]*/g) ?? []);
+  const facts = job.versions?.before ? [job.versions.before.facts, job.versions.after.facts] : void 0, { dropped, gone } = facts ? changeSubject(...facts) : { dropped: /* @__PURE__ */ new Set(), gone: /* @__PURE__ */ new Set() };
+  const known = new Set([whole, earlier, result.change ?? "", result.headline ?? "", ...facts?.[0] ?? []].join(" ").match(/[A-Za-z_$][\w$]*/g) ?? []);
   const wrong = ({ label, rule: rule2, reason, ifBroken }) => {
     const claim2 = CLAIM.exec([label, rule2, reason, ifBroken].join(" | "));
     if (claim2 && ![whole, earlier].some((text2) => text2.toLowerCase().includes(claim2[0].toLowerCase())))
@@ -103284,8 +103436,20 @@ async function proposeIntents(provider, job, result, code, decided) {
     const other = belongsTo(rule2, earlier, decided);
     if (other)
       return `it belongs to another decision: "${withoutReason(other).slice(0, 160)}"`;
-    const back = /\b(?:regardless|whatever|even|without|no longer|not|never|every|always|any)\b/i.test(rule2) ? void 0 : [...dropped].find((name) => new RegExp(`\\b${name.replace(/\$/g, "\\$")}\\b`).test(rule2));
-    return back ? `it asks for ${back}, which the code no longer checks` : void 0;
+    const given = /\b(?:regardless|whatever|no matter|irrespective|even|without (?:checking|asking)|no longer)\b[^,;]*/gi, demanded = rule2.replace(given, ""), waived = (rule2.match(given) ?? []).join(" ");
+    const says = (text2) => (name) => new RegExp(`\\b${name.replace(/\$/g, "\\$")}\\b`).test(text2);
+    const asks = [...dropped].find(says((/\b(?:if|when|unless)\b.*/i.exec(demanded) ?? [""])[0]));
+    const back = /\b(?:not|never)\b/i.test(demanded) ? void 0 : [...dropped].find(says(demanded));
+    const still = (facts?.[1] ?? []).flatMap((fact) => {
+      const m2 = /^Reach condition: (\S+) · (.+)$/.exec(fact);
+      return m2 && says(demanded)(m2[1].split(".").pop()) ? m2[2].match(/[A-Za-z_$][\w$]*(?=\()/g) ?? [] : [];
+    }).find(says(waived));
+    if (still)
+      return `it does not care about ${still}, which the code still checks`;
+    if (back || asks)
+      return `it asks for ${back ?? asks}, which the code no longer checks`;
+    const lost = /\b(?:without|instead|not|never)\b/i.test(demanded) ? void 0 : [...gone].find((name) => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(demanded));
+    return lost ? `it asks for ${lost}, which the code no longer has` : void 0;
   };
   const found = /* @__PURE__ */ new Map();
   let problems = [];
@@ -103687,6 +103851,10 @@ var WorkspaceMonitor = class {
     watcher.onDidDelete((uri) => this.enqueue(uri));
     this.watchers.push(watcher);
   }
+  /** As after a save: a warning was settled, and questions that waited for that can be asked. */
+  recheck(file2) {
+    this.enqueue(vscode3.Uri.file(file2));
+  }
   enqueue(uri) {
     if (this.disposed || !vscode3.workspace.isTrusted) {
       return;
@@ -103862,6 +104030,26 @@ var AutomaticQuestionService = class {
   semanticVerification;
   lastEvidence = /* @__PURE__ */ new Map();
   pendingQuestions = /* @__PURE__ */ new Map();
+  /** Called whenever the questions that wait for an answer change. */
+  onPending = () => {
+  };
+  /** Files with questions that wait for an answer. */
+  waiting() {
+    return [...this.pendingQuestions].map(([file2, questions]) => ({ file: file2, count: questions.length }));
+  }
+  /** Questions stay here until they are answered: closing a message or a list, or opening another file, loses nothing. */
+  keep(sourceFile, questions) {
+    const key = path20.resolve(sourceFile);
+    if (questions.length) {
+      this.pendingQuestions.set(key, questions);
+    } else {
+      this.pendingQuestions.delete(key);
+    }
+    this.onPending();
+  }
+  settle(sourceFile, question) {
+    this.keep(sourceFile, (this.pendingQuestions.get(path20.resolve(sourceFile)) ?? []).filter((other) => other !== question));
+  }
   /** Per file: the version discovery last asked about, and the methods it finished, by fingerprint. */
   discovered = /* @__PURE__ */ new Map();
   // Keep slow AI generation off the historical verification scheduler.
@@ -103906,7 +104094,7 @@ var AutomaticQuestionService = class {
     if (process.env.AI_PROVIDER?.toLowerCase() !== "ollama") {
       return;
     }
-    const discovery = this.discovered.get(sourceFile) ?? { before: this.semanticVerification.cachedIndex(projectRoot)?.source(sourceFile), asked: /* @__PURE__ */ new Map() };
+    const discovery = this.discovered.get(sourceFile) ?? { before: this.semanticVerification.cachedIndex(projectRoot)?.source(sourceFile), asked: /* @__PURE__ */ new Map(), waited: /* @__PURE__ */ new Set() };
     this.discovered.set(sourceFile, discovery);
     try {
       await this.semanticVerification.process(
@@ -103933,7 +104121,7 @@ var AutomaticQuestionService = class {
     } = await Promise.resolve().then(() => (init_api2(), api_exports));
     const enabled = vscode4.workspace.isTrusted && vscode4.workspace.getConfiguration("devrecall", vscode4.Uri.file(sourceFile)).get("experimentalDiscovery", false);
     if (result.analysis.detections.length === 0 && !(enabled && discoveryEligible2(result))) {
-      this.pendingQuestions.delete(sourceFile);
+      this.keep(sourceFile, []);
       this.lastEvidence.delete(sourceFile);
       return;
     }
@@ -103944,8 +104132,13 @@ var AutomaticQuestionService = class {
     const agentic = enabled && vscode4.workspace.getConfiguration("devrecall", vscode4.Uri.file(sourceFile)).get("experimentalAgenticDiscovery", false);
     const fingerprints = new Map((result.analysis.sourceFacts?.methods ?? []).map((method) => [method.symbol, discoveryFingerprint2(method)]));
     const undecided = this.semanticVerification.openMethods();
+    for (const symbol2 of discovery.waited) {
+      if (!undecided.has(symbol2) && discovery.asked.get(symbol2) === fingerprints.get(symbol2)) {
+        discovery.waited.delete(symbol2);
+      }
+    }
     const unanswered = agentic ? (this.pendingQuestions.get(sourceFile) ?? []).filter((question) => question.discoveryOrigin === "ai-discovered" && isQuestionCurrent2(question, result) && discovery.asked.get(question.detection.symbol) === fingerprints.get(question.detection.symbol)) : [];
-    this.pendingQuestions.delete(sourceFile);
+    this.keep(sourceFile, unanswered);
     const loader = new KnowledgeLoader2(this.knowledgePath);
     const provider = AIProviderFactory2.create();
     const index = agentic ? await this.semanticVerification.projectIndex(projectRoot) : void 0;
@@ -103963,9 +104156,11 @@ var AutomaticQuestionService = class {
           before: discovery.before,
           maxMethods: MAX_METHODS_PER_SAVE,
           only: new Set([...fingerprints].filter(([symbol2, print]) => discovery.asked.get(symbol2) !== print && !undecided.has(symbol2)).map(([symbol2]) => symbol2)),
+          waited: discovery.waited,
           superseded: () => this.queued.has(sourceFile),
           onAsked: (symbol2) => {
             discovery.asked.set(symbol2, fingerprints.get(symbol2));
+            discovery.waited.delete(symbol2);
           }
         }
       } : void 0
@@ -103975,20 +104170,20 @@ var AutomaticQuestionService = class {
       result,
       projectRoot
     )).filter((question) => question.discoveryOrigin !== "ai-discovered" || !undecided.has(question.detection.symbol));
-    const questions = [...generated, ...unanswered];
+    const questions = [...generated, ...this.pendingQuestions.get(sourceFile) ?? []];
     if (this.queued.has(sourceFile)) {
       if (agentic) {
-        this.pendingQuestions.set(sourceFile, questions);
+        this.keep(sourceFile, questions);
       }
       return;
     }
     this.lastEvidence.set(sourceFile, signature);
     if (result.analysis.sourceFacts) {
-      discovery.before = result.analysis.sourceFacts;
+      const { before } = discovery, held = [...fingerprints].filter(([symbol2, print]) => undecided.has(symbol2) || discovery.asked.has(symbol2) && discovery.asked.get(symbol2) !== print).map(([symbol2]) => symbol2), kept = before?.methods.filter((method) => held.includes(method.symbol)) ?? [];
+      held.filter((symbol2) => undecided.has(symbol2)).forEach((symbol2) => discovery.waited.add(symbol2));
+      discovery.before = { ...result.analysis.sourceFacts, methods: [...result.analysis.sourceFacts.methods.filter((method) => !held.includes(method.symbol)), ...kept] };
     }
-    if (questions.length > 0) {
-      this.pendingQuestions.set(sourceFile, questions);
-    }
+    this.keep(sourceFile, questions);
     if (generated.length === 0) {
       return;
     }
@@ -104020,14 +104215,15 @@ var AutomaticQuestionService = class {
     if (!questions) {
       return void 0;
     }
-    this.pendingQuestions.delete(key);
     const { isQuestionCurrent: isQuestionCurrent2, isQuestionReviewed: isQuestionReviewed2, investigatedSources: investigatedSources2 } = await Promise.resolve().then(() => (init_api2(), api_exports));
     const cached2 = this.semanticVerification.cachedIndex(projectRoot);
     const context = cached2 ? { method: (file2, symbol2) => cached2.method(file2, symbol2)?.method } : void 0;
     const enabled = vscode4.workspace.isTrusted && process.env.AI_PROVIDER?.toLowerCase() === "ollama" && vscode4.workspace.getConfiguration("devrecall", vscode4.Uri.file(sourceFile)).get("experimentalDiscovery", false);
-    return questions.filter(
+    const current = questions.filter(
       (question) => (question.discoveryOrigin !== "ai-discovered" || enabled) && isQuestionCurrent2(question, result, investigatedSources2(question).length ? context : void 0) && !isQuestionReviewed2(question, result, projectRoot)
     );
+    this.keep(key, current);
+    return current;
   }
 };
 
@@ -104042,7 +104238,7 @@ var rich = (text2) => text2.split(/(`[^`]+`|[\w$]+(?:[.#][\w$]+)+(?:\([^)]*\))?)
 var shortName4 = (symbol2) => symbol2.replace(/\(.*$/, "").replace(/^.*\.(?=[\w$]+#)/, "");
 function example(result) {
   for (const text2 of [...(result.followUp ?? []).map((step) => step.outcome), result.change ?? "", ...result.evidence.map((fact) => fact.text)]) {
-    const match2 = /\bwith (.+?): the recorded version (.+?)[;,] the current version (.+?)\.? \([\w ]+\)/i.exec(text2);
+    const match2 = /\bwith (.+?): the recorded version (.+?)[;,] the current version (.+?)\.? \([\w ]+\)/i.exec(text2.replace(/\b(?:\w+\.)*?(\w+)\.ANOTHER_VALUE\b/g, "another $1"));
     const steps = (part) => part.replace(/^calls /, "").split(", then ");
     if (match2) {
       return { inputs: match2[1], before: steps(match2[2]), now: steps(match2[3]) };
@@ -104595,6 +104791,7 @@ var SemanticVerificationService = class {
     for (const [key, warning] of this.open) {
       if (warning.file === path23.resolve(file2) && !active.has(key)) this.open.delete(key);
     }
+    this.onWarnings();
     for (const item of plan.unchanged) {
       this.close(item.key);
       if (cache[item.key]?.snapshotKey !== item.snapshotKey) {
@@ -104623,6 +104820,7 @@ var SemanticVerificationService = class {
     };
     const showDiagnostic = async (job, result) => {
       this.open.set(job.key, { job, result, root, file: path23.resolve(file2), symbol: reviewedMethod2(job).symbol, current: () => jobCurrent(job, true) });
+      this.onWarnings();
       const location = locateHistoricalMethod2(output2.analysis.sourceFacts, root, file2, job);
       if (!location) return false;
       const original = index?.method(job.decision.source.file, job.decision.source.symbol);
@@ -104799,6 +104997,16 @@ var SemanticVerificationService = class {
       }
     }).catch((error62) => console.error("DevRecall: Could not handle the choice about a warning.", error62));
   }
+  /** Called whenever a warning is opened or settled. */
+  onWarnings = () => {
+  };
+  /** Called with the changed file when a decision was replaced, which happens without a save. */
+  onDecisionChanged = () => {
+  };
+  /** Warnings that wait for a choice, for the entry in the status bar. */
+  warnings() {
+    return [...this.open.values()].map(({ job, result }) => ({ id: job.decision.id, text: headline(job, result) }));
+  }
   /** Methods whose change goes against a decision, until the developer fixed the code or changed the decision. */
   openMethods() {
     return new Set([...this.open.values()].map((warning) => warning.symbol));
@@ -104815,7 +105023,9 @@ var SemanticVerificationService = class {
   }
   close(key) {
     this.diagnostics.remove(key);
-    this.open.delete(key);
+    if (this.open.delete(key)) {
+      this.onWarnings();
+    }
   }
   async stillOpen(key) {
     const warning = this.open.get(key);
@@ -104877,6 +105087,7 @@ var SemanticVerificationService = class {
       console.log("DevRecall: Decision changed:", JSON.stringify(next, null, 2));
       this.close(key);
       closeEvidence(decision.id);
+      this.onDecisionChanged(path23.resolve(root, reviewedMethod2(job).file));
       void vscode8.window.showInformationMessage("DevRecall: Saved. Later changes are checked against: " + next.requirement);
     } catch (error62) {
       console.error("DevRecall: The decision could not be changed.", error62);
@@ -104934,7 +105145,35 @@ function activate(context) {
     ),
     automaticQuestions
   );
+  semanticVerification.onDecisionChanged = (file2) => monitor.recheck(file2);
   context.subscriptions.push(monitor, semanticVerification);
+  const status = vscode10.window.createStatusBarItem("devrecall.waiting", vscode10.StatusBarAlignment.Left, 100);
+  status.name = "DevRecall";
+  status.command = "devrecall.openWaiting";
+  const showWaiting = () => {
+    const warnings = semanticVerification.warnings().length, questions = automaticQuestions.waiting().reduce((sum, { count }) => sum + count, 0);
+    const parts = [[warnings, "warning"], [questions, "question"]].flatMap(([count, word]) => count ? [`${count} ${word}${count === 1 ? "" : "s"}`] : []);
+    status.text = `${warnings ? "$(warning)" : "$(question)"} DevRecall: ${parts.join(", ")}`;
+    status.tooltip = "Waiting for you. Click to open.";
+    status.backgroundColor = new vscode10.ThemeColor("statusBarItem.warningBackground");
+    if (parts.length) {
+      status.show();
+    } else {
+      status.hide();
+    }
+  };
+  semanticVerification.onWarnings = automaticQuestions.onPending = showWaiting;
+  context.subscriptions.push(status, vscode10.commands.registerCommand("devrecall.openWaiting", async () => {
+    const items = [
+      ...semanticVerification.warnings().map(({ id, text: text2 }) => ({ label: "$(warning) " + text2, detail: "Fix the code or change the decision", open: async () => semanticVerification.review(id) })),
+      ...automaticQuestions.waiting().map(({ file: file2, count }) => ({ label: `$(question) ${count} question${count === 1 ? "" : "s"} about ${path24.basename(file2)}`, detail: "", open: async () => {
+        await vscode10.window.showTextDocument(await vscode10.workspace.openTextDocument(file2));
+        await vscode10.commands.executeCommand("devrecall.analyzeCurrentFile");
+      } }))
+    ];
+    const picked = items.length > 1 ? await vscode10.window.showQuickPick(items, { title: "DevRecall is waiting for you" }) : items[0];
+    await picked?.open();
+  }));
   for (const folder of vscode10.workspace.workspaceFolders ?? []) {
     const settings = vscode10.workspace.getConfiguration("devrecall", folder.uri);
     if (vscode10.workspace.isTrusted && process.env.AI_PROVIDER?.toLowerCase() === "ollama" && settings.get("experimentalDiscovery", false) && settings.get("experimentalAgenticDiscovery", false)) {
@@ -104972,9 +105211,15 @@ function activate(context) {
       vscode10.window.showErrorMessage("DevRecall: Saved decisions were not updated. " + String(error62));
     }
   }));
+  let asking = false;
   const disposable = vscode10.commands.registerCommand(
     "devrecall.analyzeCurrentFile",
     async () => {
+      if (asking) {
+        vscode10.window.showInformationMessage("DevRecall: A question is already open. Answer it, or press Esc to answer it later.");
+        return;
+      }
+      let mine = false;
       const editor = vscode10.window.activeTextEditor;
       if (!editor) {
         vscode10.window.showWarningMessage(
@@ -105100,6 +105345,7 @@ function activate(context) {
               );
             }
           );
+          automaticQuestions.keep(filePath, questions);
         }
         const undecided = semanticVerification.openMethods(), prepared = questions.length;
         questions = questions.filter((question) => question.discoveryOrigin !== "ai-discovered" || !undecided.has(question.detection.symbol));
@@ -105119,9 +105365,14 @@ function activate(context) {
         const decisionValidator = new DecisionValidator2();
         const supportedChecks = await knowledgeLoader.getSupportedChecks();
         const toBeCorrected = /* @__PURE__ */ new Set();
+        if (asking) {
+          return;
+        }
+        asking = mine = true;
         for (const question of questions) {
           if (toBeCorrected.has(question.detection.symbol) && !question.detection.evidence?.earlier) {
             console.log("DevRecall: Question left out until the code is changed:", question.question.question);
+            automaticQuestions.settle(filePath, question);
             continue;
           }
           const selected = await presenter.present(
@@ -105140,6 +105391,7 @@ function activate(context) {
               if (semanticVerification.conflicting(true).has(selected.keepsEarlier)) {
                 toBeCorrected.add(question.detection.symbol);
               }
+              automaticQuestions.settle(filePath, question);
               vscode10.window.showInformationMessage("DevRecall: The earlier decision was confirmed. If the current code breaks it, the warning stays until the code is changed.");
             } catch (error62) {
               vscode10.window.showWarningMessage("DevRecall: The confirmation could not be saved. " + String(error62));
@@ -105188,6 +105440,7 @@ function activate(context) {
           }
           if (isQuestionReviewed2(question, latest, projectRoot)) {
             vscode10.window.showInformationMessage("DevRecall: This concern has already been reviewed.");
+            automaticQuestions.settle(filePath, question);
             continue;
           }
           let evaluation;
@@ -105224,6 +105477,7 @@ function activate(context) {
               continue;
             }
             await (selected.replaces ? decisionStore.replace(decision, selected.replaces) : decisionStore.save(decision));
+            automaticQuestions.settle(filePath, question);
             console.log("DevRecall: Recorded decision:", JSON.stringify(decision, null, 2));
           } catch (error62) {
             vscode10.window.showWarningMessage(
@@ -105260,6 +105514,10 @@ function activate(context) {
         vscode10.window.showErrorMessage(
           `DevRecall analysis failed: ${String(error62)}`
         );
+      } finally {
+        if (mine) {
+          asking = false;
+        }
       }
     }
   );

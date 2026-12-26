@@ -1,5 +1,6 @@
 import { affected, inputValues } from "./AnswerCheck.js";
 import { limitsIn } from "../semantic/AnalysisSandbox.js";
+import { swapped } from "../semantic/DeltaFacts.js";
 /**
  * Questions about a method DevRecall has already run on example inputs. The answer is saved as a requirement
  * and later compared with changed code, so it has to say which method, which value and which outcome.
@@ -189,14 +190,26 @@ function changedDetail(probed) {
     }).replace(/`/g, "").replace(/<literal>/g, "a fixed value").trim();
     const order = find(/^Lexical first-call order changed: (.+) → (.+)$/);
     if (order) {
-        const [was, is] = [order[1], order[2]].map(list => list.split(", ").slice(0, 4).join(" before "));
+        // Calls that kept their place are not what changed.
+        const lists = [order[1], order[2]].map(list => list.split(", ")), moved = swapped(...lists);
+        const [was, is] = lists.map(list => list.filter(call => !moved.size || moved.has(call)).slice(0, 4).join(" before "));
         return { now: `calls ${is}`, current: `call ${is}`, earlier: `call ${was}` };
     }
-    const expression = find(/^Expression changed: (checks|returns|calls|calculates) (.+) → (.+)$/), must = { checks: "check", returns: "return", calls: "call", calculates: "calculate" };
+    const expression = find(/^Expression changed: (checks|throws|sets|uses|returns|calls|calculates) (.+) → (.+)$/), must = { checks: "check", sets: "set", uses: "use", throws: "throw", returns: "return", calls: "call", calculates: "calculate" };
     if (expression) {
-        const [, verb, was, is] = expression, quote = (text) => verb === "calls" ? text : `"${text}"`;
+        const set = /^(?:sets|uses) (?:this\.)?([\w$.]+) = (.+) → \S+ = (.+)$/.exec(expression[0].replace(/^Expression changed: /, ""));
+        if (set)
+            return { now: `${expression[1]} ${set[1]} = ${set[3]} instead of ${set[2]}`, current: `${must[expression[1]]} ${set[1]} = ${set[3]}`, earlier: `${must[expression[1]]} ${set[1]} = ${set[2]}` };
+        const [, verb, was, is] = expression, quote = (text) => /^(?:calls|throws)$/.test(verb) || /^"[^"]*"$/.test(text) ? text : `"${text}"`;
         return { now: `${verb} ${quote(is)} instead of ${quote(was)}`, current: `${must[verb]} ${quote(is)}`, earlier: `${must[verb]} ${quote(was)}` };
     }
+    const exception = find(/^Exception (removed|added): (.+)$/);
+    if (exception)
+        return exception[1] === "removed" ? { now: `no longer throws ${exception[2]}`, current: `work without throwing ${exception[2]}`, earlier: `throw ${exception[2]}` }
+            : { now: `also throws ${exception[2]}`, current: `throw ${exception[2]}`, earlier: `not throw ${exception[2]}` };
+    const annotation = find(/^Annotation (removed|added): (@\w+)$/);
+    if (annotation)
+        return annotation[1] === "removed" ? { now: `no longer has ${annotation[2]}`, current: `work without ${annotation[2]}`, earlier: `have ${annotation[2]}` } : { now: `also has ${annotation[2]}`, current: `have ${annotation[2]}`, earlier: `work without ${annotation[2]}` };
     const guard = find(/^Condition (removed|added): (.+)$/);
     if (guard)
         return guard[1] === "removed" ? { now: `no longer checks "${guard[2]}"`, current: `work without the check "${guard[2]}"`, earlier: `check "${guard[2]}"` }
@@ -209,6 +222,12 @@ function changedDetail(probed) {
         return { now: `no longer calls ${unset}`, current: `work without calling ${unset}`, earlier: `call ${unset}` };
     if (set && !unset)
         return { now: `also calls ${set}`, current: `call ${set}`, earlier: `not call ${set}` };
+    const never = find(/^Call count changed: (?!\S*\.(?:get|is|has|set)[A-Z])(\S+) \d+ → 0$/), fresh = find(/^Call count changed: (?!\S*\.(?:get|is|has|set)[A-Z])(\S+) 0 → \d+$/);
+    const counted = never && !fresh ? { now: `no longer calls ${never[1]}`, current: `work without calling ${never[1]}`, earlier: `call ${never[1]}` } :
+        fresh && !never ? { now: `also calls ${fresh[1]}`, current: `call ${fresh[1]}`, earlier: `not call ${fresh[1]}` } : undefined;
+    // The example shows the whole change. When a part of it is decided, only the counted call is sure to belong to the rest.
+    if (counted && probed.earlier.length && probed.fresh?.some(name => counted.now.endsWith(name)) && !probed.fresh.some(name => changed?.[0].includes(name)))
+        return counted;
     if (changed)
         return { now: `decides with "${code(changed[2])}" instead of "${code(changed[1])}"`, current: `decide with "${code(changed[2])}"`, earlier: `decide with "${code(changed[1])}"` };
     if (added && !gone)
@@ -227,11 +246,8 @@ function changedDetail(probed) {
         return { now: `calls ${extra}`, current: `call ${extra}`, earlier: `not call ${extra}` };
     if (dropped)
         return { now: `no longer calls ${dropped}`, current: `not call ${dropped}`, earlier: `call ${dropped}` };
-    const never = find(/^Call count changed: (?!\S*\.(?:get|is|has|set)[A-Z])(\S+) \d+ → 0$/), fresh = find(/^Call count changed: (?!\S*\.(?:get|is|has|set)[A-Z])(\S+) 0 → \d+$/);
-    if (never && !fresh)
-        return { now: `no longer calls ${never[1]}`, current: `work without calling ${never[1]}`, earlier: `call ${never[1]}` };
-    if (fresh && !never)
-        return { now: `also calls ${fresh[1]}`, current: `call ${fresh[1]}`, earlier: `not call ${fresh[1]}` };
+    if (counted)
+        return counted;
     const used = find(/^Observed data access added: (\S+)$/), unused = find(/^Observed data access removed: (\S+)$/);
     if (used)
         return { now: `also uses ${shortName(used[1])}`, current: `use ${shortName(used[1])}`, earlier: `not depend on ${shortName(used[1])}` };

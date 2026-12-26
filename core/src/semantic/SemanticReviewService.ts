@@ -577,7 +577,7 @@ export class SemanticReviewService {
     private withExample(outcome: SemanticBatchOutcome, behavior: BehaviorCheck): SemanticBatchOutcome {
         const {result} = outcome;
         const example = behavior.comparison?.example;
-        if (!result || !behavior.text || !example || !example.resultChanged && !example.callsChanged) return outcome;
+        if (!result || !behavior.text || !example || !(example.resultChanged || example.callsChanged || example.before !== example.after)) return outcome;
         const step: FollowUpStep = {origin:"built-in",question:"Do both versions behave the same on example inputs?",outcome:behavior.text};
         try { this.followUp.onStep?.(step); } catch { /* logging only */ }
         return {...outcome,result:{...result,evidence:[...result.evidence,{id:"P1",kind:"probe",text:behavior.text}],followUp:[step]}};

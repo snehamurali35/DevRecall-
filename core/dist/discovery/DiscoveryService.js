@@ -368,14 +368,20 @@ ${JSON.stringify(input)}`;
         // Changed back to the version a decision was made on, for example after a warning: that has been answered.
         const decidedHere = output.memory.decisions.some(d => d.status === "accepted" && d.source.symbol === anchors[0].method.symbol && d.semanticBaseline?.methodFingerprint === methodFingerprint(anchors[0].method) &&
             semanticFacts(anchors[0].method).every(fact => d.semanticBaseline.facts.includes(fact)));
-        if ((decidedHere || probed.restored) && probed.changes.length && !probed.reported)
+        const waiting = probed.waited && probed.fresh !== undefined;
+        if ((decidedHere || probed.restored) && (probed.changes.length || probed.waited) && !probed.reported && !waiting)
             return [];
+        const aboutNew = ({ question }) => probed.fresh?.some(name => JSON.stringify(question).includes(name)) ?? false;
         if (augment?.logic) {
-            const asked = [...probed.reported || probed.earlier.some(item => item.conflict) ? await this.askAboutChange(anchors, probed, input, limit, accept, decided, true) : [], ...await this.askAboutLogic(anchors[0], augment.logic, accept, decided)];
+            // Right after a warning only the new part is open: the rest was just decided.
+            const asked = [...probed.reported || probed.earlier.some(item => item.conflict) ? await this.askAboutChange(anchors, probed, input, limit, accept, decided, true) : [], ...(await this.askAboutLogic(anchors[0], augment.logic, accept, decided)).filter(asked => !waiting || aboutNew(asked))];
+            // The questions about the logic may all be about something older. What is new gets its question too.
+            if (asked.length && asked.length < limit && probed.fresh && probed.change && !probed.reported && !asked.some(aboutNew))
+                asked.push(...await this.askAboutChange(anchors, probed, input, 1, accept, decided));
             if (asked.length || !augment.logic.decisions.length)
                 return asked;
         }
-        if (augment?.logic && decidedHere)
+        if (augment?.logic && decidedHere && !waiting)
             return [];
         if (probed.change)
             return this.askAboutChange(anchors, probed, input, limit, accept, decided);

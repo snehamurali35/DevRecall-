@@ -226,7 +226,7 @@ const stems = (text) => new Set((text.replace(/([a-z])([A-Z])/g, "$1 $2").toLowe
 const share = (a, b) => [...a].filter(word => b.has(word)).length / Math.max(1, new Set([...a, ...b]).size);
 /** "a before b" and "b after a": what comes first, and what follows. */
 const order = (text) => { const m = /^(.*?)\b(before|after)\b([^.?!;,]*(?:\.\w[^.?!;,]*)*)/i.exec(text); return m && (/before/i.test(m[2]) ? [stems(m[1]), stems(m[3])] : [stems(m[3]), stems(m[1])]); };
-const bareRule = (text) => text.replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/^\S+#\w+\s+/, "").replace(/`/g, "");
+const bareRule = (text) => text.replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/^\S+#\w+\s+/, "").replace(/`/g, "").replace(/\bwhen\b/gi, "if");
 /** "Immediately after" would forbid a harmless line in between. What counts is the order. */
 export const orderOnly = (text) => text.replace(/\b(?:immediately|directly|right|straight|instantly)\s+(after|before)\b/gi, "$1");
 /** The accepted decision that already says this. Only close wording counts: "refund only if" is not "refund if", and 24 is not 48. */
@@ -243,7 +243,7 @@ export function decidedAlready(rule, decided) {
 export function restates(rule, earlier) {
     if (/\b(?:regardless|whatever|even)\b/i.test(rule))
         return false;
-    const bare = rule.replace(/,? for (?:every|each|all|any) \w+/gi, ""), words = stems(bareRule(bare));
+    const bare = rule.replace(/, when \S+(?: \S+){0,2} is (?:true|false)(?: and .+)?$/, "").replace(/,? for (?:every|each|all|any) \w+/gi, ""), words = stems(bareRule(bare));
     return Boolean(decidedAlready(bare, [earlier])) && [...stems(bareRule(earlier))].every(word => words.has(word));
 }
 /** The other decision about the call this rule demands, when the earlier one does not speak of that call. */

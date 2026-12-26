@@ -567,7 +567,7 @@ export class SemanticReviewService {
     withExample(outcome, behavior) {
         const { result } = outcome;
         const example = behavior.comparison?.example;
-        if (!result || !behavior.text || !example || !example.resultChanged && !example.callsChanged)
+        if (!result || !behavior.text || !example || !(example.resultChanged || example.callsChanged || example.before !== example.after))
             return outcome;
         const step = { origin: "built-in", question: "Do both versions behave the same on example inputs?", outcome: behavior.text };
         try {
