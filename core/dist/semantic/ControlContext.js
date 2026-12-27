@@ -1,7 +1,7 @@
 import { shorten } from "./ShownValues.js";
 const LOOPS = new Set(["ForStmt", "ForEachStmt", "WhileStmt", "DoStmt"]);
 const MAX_COND = 100;
-const MAX_FACTS = 12;
+const MAX_FACTS = 24;
 const MAX_TEXT = 160;
 export const CONTEXT_COMPLETE = "Call context coverage: complete bounded lexical shape";
 export const CONTEXT_PARTIAL = "Call context coverage: incomplete; do not infer missing context";

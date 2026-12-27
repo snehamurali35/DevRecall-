@@ -52,6 +52,9 @@ function firstOrder(facts) {
  * already contain the same expression, the access was there and only the analyzer is new.
  */
 function newlyReported(fact, baseline) {
+    // Older decisions hold the first 16 calls only.
+    if (/^Lexical call (?:1[7-9]|[2-9]\d): /.test(fact) && !baseline.some(f => f.startsWith("Lexical call 17: ")) && baseline.some(f => Number(/^Total observed call occurrences: (\d+)$/.exec(f)?.[1]) > 16))
+        return true;
     const expression = /^Data access: \S+ \S+ \(scoped-[^)]*\) · (.+?)(?: \[inside .*)?$/.exec(fact)?.[1];
     return expression !== undefined && !baseline.includes(fact) && !baseline.some(f => f.includes("(scoped-")) &&
         baseline.some(f => f.startsWith("Business: ") && f.includes(expression));
@@ -326,25 +329,56 @@ export function closer(version, other, now) {
     const distance = (facts) => facts.filter(fact => said.test(fact) && !now.includes(fact)).length + now.filter(fact => said.test(fact) && !facts.includes(fact)).length;
     return near.size > 0 && [...near].every(name => far.has(name)) && (near.size < far.size || distance(version) < distance(other));
 }
+/** Two pieces of code that ask or do the same kind of thing. The object a call is made on may well stand in both without that. */
+export function alike(a, b) {
+    const words = (code) => (code.replace(/"[^"]*"/g, "").match(/[A-Za-z_$][\w$]*\b(?!\s*\.\s*[A-Za-z_$])/g) ?? []).filter(word => !/^(?:null|true|false|this|new|equals)$/.test(word));
+    return words(a).some(word => words(b).includes(word));
+}
 /**
  * One save can hold several changes. `open` holds the names of those no decision speaks of, `decided` the names of the others.
  * What stands in one condition or statement is one change.
  */
 export function newParts(before, after, decisions) {
-    const { names } = changeSubject(before, after), open = new Set(), decided = new Set();
+    const subject = changeSubject(before, after), { names } = subject, open = new Set(), decided = new Set();
     const statements = (own, than) => own.filter(fact => !than.includes(fact) && /^Business: (?!Invocation|Return: void)/.test(fact)), kind = (fact) => fact.split(": ")[1];
-    const [gone, come] = [statements(before, after), statements(after, before)], said = (fact) => [...names].filter(name => inside(fact).includes(name)), words = (fact) => inside(fact).replace(/^Business: [^:]+: /, "").match(IDENTIFIER) ?? [];
+    const [gone, come] = [statements(before, after), statements(after, before)], said = (fact) => [...names].filter(name => inside(fact).includes(name));
     // The old and the new version of a statement belong together.
-    const version = (fact, other, own, others) => kind(fact) === kind(other) && ([own, others].every(list => list.filter(item => kind(item) === kind(fact)).length === 1) || words(fact).some(word => words(other).includes(word)));
+    const version = (fact, other, own, others) => kind(fact) === kind(other) && ([own, others].every(list => list.filter(item => kind(item) === kind(fact)).length === 1) || alike(inside(fact).replace(/^Business: [^:]+: /, ""), inside(other).replace(/^Business: [^:]+: /, "")));
     const parts = [...gone.map(fact => [...new Set([...said(fact), ...come.filter(other => version(fact, other, gone, come)).flatMap(said)])]), ...come.filter(other => !gone.some(fact => version(fact, other, gone, come))).map(said)], together = new Set(parts.flat());
+    // What a decision says about unchanged statements covers no change.
+    const relevant = decisions.filter(decision => !statementKept(decision, subject, before, after));
     for (const part of [...parts, ...[...names].filter(name => !together.has(name)).map(name => [name])]) {
-        const known = decisions.some(decision => { const rule = ruleOf(decision); return concern({ requirement: rule, reason: rule, dataKeys: decision.dataKeys }, new Set(part)) > 0 || !silentAbout({ requirement: rule, reason: "" }, part); });
+        const known = relevant.some(decision => { const rule = ruleOf(decision); return concern({ requirement: rule, reason: rule, dataKeys: decision.dataKeys }, new Set(part)) > 0 || !silentAbout({ requirement: rule, reason: "" }, part); });
         for (const name of part)
             (known ? decided : open).add(name);
     }
     for (const name of decided)
         open.delete(name);
     return { open, decided };
+}
+/**
+ * True when the decision names a constant, such as ActionType.FRIDGE_REPORT, and every statement with it is the same, in the same place.
+ * The same call with another constant next to it is another statement.
+ */
+export function statementKept(decision, subject, before, after) {
+    const rule = ruleOf(decision), constants = [...new Set(rule.match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|(?<=\b[A-Z][\w$]*\.)[A-Z][A-Z0-9_]+\b/g) ?? [])];
+    if (!constants.length || ORDER.test(rule.replace(/[\w$]+(?:\.[\w$]+)+/g, "")) || ![before, after].every(facts => facts.includes(BUSINESS_COMPLETE)))
+        return false;
+    const [old, now] = [before, after].map(facts => facts.filter(fact => fact.startsWith("Business: "))), equal = (keep) => old.filter(keep).join("\n") === now.filter(keep).join("\n");
+    const has = (fact) => constants.some(name => new RegExp("\\b" + name + "\\b").test(fact)), callee = (fact) => /^Business: Invocation: ([\w$.]+)\(/.exec(fact)?.[1];
+    const own = new Set(old.filter(has).flatMap(fact => callee(fact) ?? []));
+    // Returns, exceptions, loops and assignments decide whether it is reached and what it acts on.
+    if (!constants.every(name => old.some(fact => new RegExp("\\b" + name + "\\b").test(fact))) || old.some(fact => has(fact) && /\bloop\b/.test(fact)) || !own.size || !equal(has) || !equal(fact => !/^Business: (?:Guard|Invocation): /.test(fact)))
+        return false;
+    const other = [...old.filter(fact => !now.includes(fact)), ...now.filter(fact => !old.includes(fact))].filter(fact => fact.startsWith("Business: Invocation: "));
+    if (other.some(fact => { const call = callee(fact); return !(call && own.has(call)) && !/\.(?:equals|(?:get|is|has)[A-Z]\w*)\([^()]*\)(?: \[|$)/.test(fact); }))
+        return false;
+    const rest = (facts) => facts.slice(facts.map(has).lastIndexOf(true)).join("\n");
+    // What stands in the statement or its condition is the same there. Elsewhere it belongs to another statement.
+    const kept = old.filter(has).join("\n"), names = new Set([...subject.names].filter(name => !kept.includes(name)));
+    if (/\b(?:start|begin|beginning)\b/i.test(rule) || /\b(?:end|last|finally)\b/i.test(rule) && rest(old) !== rest(now))
+        return false;
+    return !concern(decision, names) && silentAbout(decision, names);
 }
 /** True when everything the decision speaks of is as before, so that a change which is about something else cannot break it. */
 export function untouched(decision, subject, before) {
@@ -365,4 +399,10 @@ export const silentOn = (decision, subject) => subject.whole && !subject.reached
 export function silentAbout(decision, names) {
     const said = [...wordsOf([decision.requirement ?? "", decision.reason].join(" "))], alike = (a, b) => a === b || Math.min(a.length, b.length) > 4 && (a.startsWith(b) || b.startsWith(a));
     return ![...names].some(name => [...wordsOf(name)].some(word => said.some(other => alike(word, other))));
+}
+/** Words that stand only in the statements that changed. What the unchanged ones say as well does not tell the two apart. */
+export function changedWords(before, after) {
+    const lines = (facts) => facts.filter(fact => fact.startsWith("Business: ")), [old, now] = [lines(before), lines(after)], text = (facts) => wordsOf(facts.map(fact => fact.replace(/^Business: [^:]+: /, "")).join(" "));
+    const same = text(old.filter(fact => now.includes(fact)));
+    return new Set([...text([...old.filter(fact => !now.includes(fact)), ...now.filter(fact => !old.includes(fact))])].filter(word => !same.has(word)));
 }

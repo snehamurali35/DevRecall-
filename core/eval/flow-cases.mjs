@@ -248,4 +248,33 @@ export const FLOW_CASES=[
         if (page.isLocked()) {
             throw new NotAllowedException();
         }`]],rules:[["Wiki#edit","Wiki#edit must throw NotAllowedException if page.isLocked(). Reason: Reviewed pages stay as they are.",1],["Wiki#edit","Wiki#edit must throw NotAllowedException if user.isGuest(). Reason: Every edit has an author.",null],["Wiki#edit","Wiki#edit must call page.touch() after pages.store(page). Reason: The date belongs to the stored text.",0]]},
+{id:"same-call",files:{...enm("Action","CLEANED, FILLED, REPAIRED, REPORT, DIRTY"),...bean("Report",["String","condition"],["int","food"]),...java("Awards",`    public List<Action> awardsFor(Report report, Report earlier) {
+        List<Action> awards = new ArrayList<>();
+        if (earlier == null) {
+            awards.add(Action.REPORT);
+            return awards;
+        }
+        if (report.getFood() > 0) {
+            awards.add(Action.FILLED);
+        }
+        if (earlier.getCondition().equals("dirty") && report.getCondition().equals("good")) {
+            awards.add(Action.CLEANED);
+        }
+        if (earlier.getCondition().equals("out of order") && report.getCondition().equals("good")) {
+            awards.add(Action.REPAIRED);
+        }
+        awards.add(Action.REPORT);
+        return awards;
+    }`,"import java.util.ArrayList;\nimport java.util.List;\n\n")},edits:[["Awards","report.getFood() > 0","report.getFood() > earlier.getFood()"],["Awards",`        awards.add(Action.REPORT);
+        return awards;
+    }
+}`,`        if (!earlier.getCondition().equals("dirty") && report.getCondition().equals("dirty")) {
+            awards.add(Action.DIRTY);
+        }
+        awards.add(Action.REPORT);
+        return awards;
+    }
+}`]],rules:[["Awards#awardsFor","Awards#awardsFor must call awards.add(Action.FILLED) only if report.getFood() > 0. Reason: Full fridges help people.",1],
+ ["Awards#awardsFor","Awards#awardsFor must always add Action.REPORT at the end. Reason: Every report gets a base reward, ensuring acknowledgment.",0],
+ ["Awards#awardsFor","Awards#awardsFor must reward Action.REPAIRED only if earlier.getCondition().equals('out of order') and report.getCondition().equals('good'). Reason: Maintenance efforts are acknowledged and incentivized.",0]]},
 ];

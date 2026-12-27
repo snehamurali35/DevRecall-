@@ -45,6 +45,8 @@ export declare function concern(decision: Intent, names: ReadonlySet<string>): n
 export declare function concerning(decision: Intent, subject: ReturnType<typeof changeSubject>): Set<string>;
 /** True when less is different from this version than from the other one: the code went back to it, with something new in it. */
 export declare function closer(version: readonly string[], other: readonly string[], now: readonly string[]): boolean;
+/** Two pieces of code that ask or do the same kind of thing. The object a call is made on may well stand in both without that. */
+export declare function alike(a: string, b: string): boolean;
 /**
  * One save can hold several changes. `open` holds the names of those no decision speaks of, `decided` the names of the others.
  * What stands in one condition or statement is one change.
@@ -53,10 +55,17 @@ export declare function newParts(before: readonly string[], after: readonly stri
     open: Set<string>;
     decided: Set<string>;
 };
+/**
+ * True when the decision names a constant, such as ActionType.FRIDGE_REPORT, and every statement with it is the same, in the same place.
+ * The same call with another constant next to it is another statement.
+ */
+export declare function statementKept(decision: Intent, subject: ReturnType<typeof changeSubject>, before: readonly string[], after: readonly string[]): boolean;
 /** True when everything the decision speaks of is as before, so that a change which is about something else cannot break it. */
 export declare function untouched(decision: Intent, subject: ReturnType<typeof changeSubject>, before: readonly string[]): boolean;
 /** A rule in business words that speaks of nothing that changed. When calls are reached in other cases now, words alone do not tell. */
 export declare const silentOn: (decision: Intent, subject: ReturnType<typeof changeSubject>) => boolean;
 /** Neither the rule nor its reason speaks of these names, in code or in words: "cancelled" for setCancelled. */
 export declare function silentAbout(decision: Intent, names: Iterable<string>): boolean;
+/** Words that stand only in the statements that changed. What the unchanged ones say as well does not tell the two apart. */
+export declare function changedWords(before: readonly string[], after: readonly string[]): Set<string>;
 export {};

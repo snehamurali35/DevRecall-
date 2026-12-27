@@ -3,7 +3,14 @@ import { promisify } from "node:util";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-const execFileAsync = promisify(execFile);
+const execute = promisify(execFile);
+// Maven compiles into one folder, so two runs at the same time can fail.
+let running = Promise.resolve();
+const execFileAsync = (command, args, options) => {
+    const next = running.then(() => execute(command, args, options));
+    running = next.catch(() => undefined);
+    return next;
+};
 export async function fileFingerprint(file) {
     return "sha256:" + createHash("sha256").update(await readFile(file)).digest("hex");
 }

@@ -2,6 +2,22 @@
     "version": "0.2.0",
     "configurations": [
         {
+            "name": "Run Extension (fridge rewards demo)",
+            "type": "extensionHost",
+            "request": "launch",
+            "args": [
+                "--extensionDevelopmentPath=${workspaceFolder}",
+                "${workspaceFolder}/../examples/fridge-rewards-demo"
+            ],
+            "outFiles": [
+                "${workspaceFolder}/dist/**/*.js"
+            ],
+            "env": {
+                "AI_PROVIDER": "ollama",
+                "OLLAMA_MODEL": "qwen2.5-coder:14b"
+            }
+        },
+        {
             "name": "Run Extension (full workflow demo)",
             "type": "extensionHost",
             "request": "launch",

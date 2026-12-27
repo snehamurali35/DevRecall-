@@ -525,6 +525,46 @@ test("real run: rules saved after step 3 of the demo, with links to more than th
     assert.equal(linkedOnly(words), undefined);
 });
 
+test("two rules on the same object are two changes, and a caller's rule that names neither is left out", async () => {
+    const { newParts } = await import("../dist/semantic/DeltaFacts.js"), { outsideTheChange } = await import("../dist/semantic/SemanticEvidence.js");
+    const facts = (...guards) => [...guards.map(guard => "Business: Guard: " + guard), ...["report.getFood", "report.getCondition", "awards.add"].map(call => `Call occurrences: ${call} = ${guards.length}`), "Business fact coverage: partial; missing facts are not absence"];
+    const before = facts("report.getFood() > 0"), after = facts("report.getFood() > earlier.getFood()", '!earlier.getCondition().equals("dirty") && report.getCondition().equals("dirty")');
+    const rule = "Rules#awards must reward food only if report.getFood() > 0", { open, decided } = newParts(before, after, [{ requirement: rule, reason: rule }]);
+    assert.ok(open.has("getCondition") && !open.has("getFood") && decided.has("getFood"));
+    const job = (id, requirement, method) => ({ decision: { id, requirement, reason: requirement, source: { file: "A.java", symbol: method } }, evidence: [], versions: { before: { facts: before }, after: { facts: after } },
+        ...(method === "demo.Rules#awards()" ? {} : { relatedContext: { changedFile: "A.java", changedSymbol: "demo.Rules#awards()", anchorFile: "A.java", relationship: "calls" } }) });
+    const own = job("own", rule, "demo.Rules#awards()"), skipped = text => { const other = job("other", text, "demo.Consumer#process()"); return outsideTheChange([own, other]).has(other); };
+    assert.equal(skipped("Consumer#process must call writer.update(user) only if writer.write(user) returns true"), true);
+    assert.equal(skipped("Consumer#process must call writer.update(user) only if there is food"), false);
+    assert.equal(outsideTheChange([job("other", "Consumer#process must call writer.update(user) only if writer.write(user) returns true", "demo.Consumer#process()")]).size, 0);
+});
+
+test("real run: rules about other awards than the one that changed", async () => {
+    const { changeSubject, statementKept } = await import("../dist/semantic/DeltaFacts.js"), { outsideTheChange } = await import("../dist/semantic/SemanticEvidence.js"), { expressionChange } = await import("../dist/discovery/MethodProbe.js"), { madeFromOther } = await import("../dist/discovery/AnswerCheck.js"), { changeHeadline } = await import("../dist/discovery/SpecificQuestions.js");
+    const block = (guard, name) => [`Business: Guard: ${guard}`, `Business: Invocation: awards.add(ActionType.${name}) [inside if ${guard}]`], out = 'earlier.getCondition().equals("out of order") && report.getCondition().equals("good")', dirty = '!earlier.getCondition().equals("dirty") && report.getCondition().equals("dirty")';
+    const facts = (food, more = [], end = ["Business: Invocation: awards.add(ActionType.FRIDGE_REPORT)"], repaired = out) => { const lines = [...block(food, "FRIDGE_FILLED"), ...block(repaired, "FRIDGE_REPAIRED"), ...more, ...end, "Business: Return: awards"], count = name => lines.filter(line => line.includes("Invocation") && line.includes(name) || line.includes("Guard") && line.includes(name)).length;
+        return [...lines, ...["report.getFood", "earlier.getFood", "report.getCondition", "earlier.getCondition", "awards.add"].filter(count).map(call => `Call occurrences: ${call} = ${count(call)}`), "Business fact coverage: complete bounded lexical extraction"]; };
+    const before = facts("report.getFood() > 0"), after = facts("report.getFood() > earlier.getFood()", block(dirty, "FRIDGE_REPORTED_DIRTY"));
+    const rules = { report: "Rules#awards must always add ActionType.FRIDGE_REPORT at the end. Reason: Every report gets a base reward, ensuring acknowledgment.", repaired: "Rules#awards must reward ActionType.FRIDGE_REPAIRED only if earlier.getCondition().equals('out of order') and report.getCondition().equals('good'). Reason: Maintenance efforts are acknowledged and incentivized.",
+        filled: "Rules#awards must call awards.add(ActionType.FRIDGE_FILLED) only if report.getFood() > 0. Reason: Full fridges help people.", id: "Consumer#process must generate the award ID using the user ID, fridge ID, and epoch timestamp to ensure uniqueness. Reason: Tracking and auditing awards require a unique identifier." };
+    const kept = (rule, now) => statementKept({ requirement: rules[rule], reason: rules[rule] }, changeSubject(before, now), before, now);
+    assert.deepEqual(["report", "repaired", "filled"].map(rule => kept(rule, after)), [true, true, false]);
+    const report = "Business: Invocation: awards.add(ActionType.FRIDGE_REPORT)";
+    for (const now of [facts("report.getFood() > 0", [], []), facts("report.getFood() > 0", [], [report + " [inside if report.isNew()]"]), facts("report.getFood() > 0", [], [report, ...block(dirty, "FRIDGE_FILLED")]),
+        facts("report.getFood() > 0", [`Business: Guard: ${dirty}`, `Business: Return: awards [inside if ${dirty}]`]), facts("report.getFood() > 0", ["Business: Invocation: awards.clear()"])]) assert.equal(kept("report", now), false);
+    assert.equal(kept("repaired", facts("report.getFood() > 0", [], [report], 'earlier.getCondition().equals("out of order")')), false);
+    const job = (id, now = after) => ({ decision: { id, requirement: rules[id], reason: rules[id], source: { file: "A.java", symbol: id === "id" ? "demo.Consumer#process()" : "demo.Rules#awards()" } }, evidence: [], versions: { before: { facts: before }, after: { facts: now } }, ...(id === "id" ? { relatedContext: { changedFile: "A.java", changedSymbol: "demo.Rules#awards()", anchorFile: "A.java", relationship: "calls" } } : {}) });
+    assert.deepEqual([...outsideTheChange(Object.keys(rules).map(id => job(id)))].map(([item, about]) => [item.decision.id, about.decision.id]), [["report", "filled"], ["repaired", "filled"], ["id", "filled"]]);
+    // Without a decision about the change, a rule of the same method with unchanged statements is left out, a caller's rule is not.
+    assert.deepEqual([...outsideTheChange([job("report"), job("id")]).keys()].map(item => item.decision.id), ["report"]);
+    assert.equal(expressionChange(before, after), "Expression changed: checks report.getFood() > 0 → report.getFood() > earlier.getFood()");
+    assert.equal(changeHeadline(["Boolean value changed: if condition: `report.getFood() > 0` → `report.getFood() > earlier.getFood()` | unknown && unknown"]), 'decides with "report.getFood() > earlier.getFood()" instead of "report.getFood() > 0"');
+    // The rule qwen offered for the award ID is not what the code does.
+    const code = 'String userId = report.getUserId(); String awardId = "AWARD#" + report.getFridgeId() + "#TS#" + report.getEpochTimestamp();';
+    assert.match(madeFromOther(rules.id, code), /^awardId is not made from user ID/);
+    for (const [rule, text] of [["Consumer#process must generate the award ID using the fridge ID and epoch timestamp", code], [rules.id, code.replace('"AWARD#"', "userId")], [rules.id, "String userId = report.getUserId(); String awardId = ids.create(report);"], ["Consumer#process must call writer.write(userId)", code]]) assert.equal(madeFromOther(rule, text), undefined);
+});
+
 test("one save with a decided and a new change: only the new part is open", async () => {
     const { newParts } = await import("../dist/semantic/DeltaFacts.js"), done = ["Business fact coverage: complete bounded lexical extraction", "Call context coverage: complete bounded lexical shape", "Boolean logic coverage: complete"];
     const facts = (hours, ...calls) => [...(hours ? ["Business: Guard: appointment.getHoursUntilStart() >= FREE_HOURS", "Call occurrences: appointment.getHoursUntilStart = 1"] : []), ...calls.flatMap(call => [`Call occurrences: ${call} = 1`, `Reach condition: ${call} · true`]), ...done];

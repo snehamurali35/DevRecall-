@@ -2,7 +2,7 @@ import path from "node:path";
 import { analysisData } from "../semantic/AnalysisData.js";
 import { compareVersions, normalizeCode, parameterName, relationsBetween, runGrounded } from "../semantic/AnalysisSandbox.js";
 import { analysisName } from "../semantic/AnalysisToolbox.js";
-import { changeSubject, closer, concern, concerning, newParts } from "../semantic/DeltaFacts.js";
+import { alike, changeSubject, closer, concern, concerning, newParts } from "../semantic/DeltaFacts.js";
 import { captureSemanticBaseline, planSemanticReviews, semanticFacts } from "../semantic/SemanticEvidence.js";
 import { constantFact } from "../semantic/ShownValues.js";
 import { DISCOVERY_PATTERN, methodFingerprint } from "./DiscoveryEvidence.js";
@@ -99,6 +99,10 @@ export function expressionChange(before, after) {
     // One part of a condition is gone: the rest of it stayed.
     if (gone.length === 1 && come.length === 1 && identifiers(gone[0].text) !== identifiers(come[0].text))
         return `Expression changed: checks ${gone[0].text} → ${come[0].text}`;
+    // A new condition next to the changed one is another change.
+    const versions = gone.length === 1 && come.length > 1 ? come.filter(item => alike(gone[0].text, item.text)) : [];
+    if (versions.length === 1)
+        return `Expression changed: checks ${gone[0].text} → ${versions[0].text}`;
     const [was, is] = [parse(before), parse(after)].map(items => items.filter(item => item.kind !== "Guard" || !kept(item.text)));
     for (const [kind, verb] of [["Guard", "checks"], ["Throw", "throws"], ["Assignment", "sets"], ["Return", "returns"], ["Local initialization", "calculates"], ["Invocation", "calls"]]) {
         const [a, b] = [only(was, is, kind), only(is, was, kind)], callee = (text) => text.slice(0, text.indexOf("(") + 1);

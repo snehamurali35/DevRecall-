@@ -214,7 +214,9 @@ function changedDetail(probed) {
     if (guard)
         return guard[1] === "removed" ? { now: `no longer checks "${guard[2]}"`, current: `work without the check "${guard[2]}"`, earlier: `check "${guard[2]}"` }
             : { now: `also checks "${guard[2]}"`, current: `check "${guard[2]}"`, earlier: `not depend on "${guard[2]}"` };
-    const changed = find(/^Boolean value changed: [^:]+: (.+) → (.+)$/), added = find(/^Boolean value introduced: [^:]+: (.+)$/), gone = find(/^Boolean value no longer present: [^:]+: (.+)$/);
+    // Parts the analyzer could not read say nothing to a reader.
+    const readable = (match) => match?.map(text => text.split(" | ").filter(part => !/\bunknown\b/.test(part)).join(" | ")), both = readable(find(/^Boolean value changed: [^:]+: (.+) → (.+)$/));
+    const changed = both?.[1] && both[2] ? both : undefined, added = find(/^Boolean value introduced: [^:]+: (.+)$/), gone = find(/^Boolean value no longer present: [^:]+: (.+)$/);
     // A true or false passed to a call is not a condition: what matters is that the call is gone or new.
     const passed = (kind, count) => { const m = find(new RegExp(`^Boolean value ${kind}: argument 1 of (\\S+): (true|false)$`)); return m && find(new RegExp(`^Call count changed: ${m[1].replace(/[.$]/g, "\\$&")} ${count}$`)) ? `${m[1]}(${m[2]})` : undefined; };
     const unset = passed("no longer present", "\\d+ → 0"), set = passed("introduced", "0 → \\d+");

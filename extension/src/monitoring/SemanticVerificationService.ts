@@ -310,7 +310,7 @@ export class SemanticVerificationService implements vscode.Disposable {
             if (!await isCurrent()) break;
             const about = outside.get(job);
             if (about) {
-                console.log("DevRecall: Not reviewed:", job.decision.id, "- the change is about what", about.decision.id, "decides.");
+                console.log("DevRecall: Not reviewed:", job.decision.id, about === job ? "- what it decides is unchanged." : "- the change is about what " + about.decision.id + " decides.");
                 this.close(job.key);
                 mark(job.key,job.snapshotKey,"NOT_CONCERNED");
                 continue;

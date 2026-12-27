@@ -1,4 +1,4 @@
-import { affected, decidedAlready, falseClaim, misleadingLabel, orderOnly, otherOrder, withoutFalseReason } from "./AnswerCheck.js";
+import { affected, decidedAlready, falseClaim, misleadingLabel, orderOnly, otherOrder, withoutFalseReason, madeFromOther } from "./AnswerCheck.js";
 import { unspecific, VAGUE } from "./SpecificQuestions.js";
 /**
  * After a change DevRecall knows what changed, what both versions do and which rule each answer stands for. The model puts that into
@@ -74,6 +74,9 @@ export function logicQuestion(item, anchor, row, method, facts) {
         return "write 2 or 3 different answers";
     if (!answers.some(answer => answer.fits === true))
         return "at least one answer has to fit the code as it is";
+    const untrue = answers.filter(answer => answer.fits === true).map(answer => madeFromOther(String(answer.rule), facts[0] ?? "")).find(Boolean);
+    if (untrue)
+        return `an answer says something that is not true for the code: ${untrue}`;
     return unspecific(question, options, facts, facts, method) ?? { anchor, case: "none", evidenceIds: row.evidenceIds, category: "design-intent", impact: "high", confidence: "high", worded: true, question, explanation, options,
         concernKey: "logic-" + (item.detail.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 50).replace(/-+$/, "") || "decision") };
 }

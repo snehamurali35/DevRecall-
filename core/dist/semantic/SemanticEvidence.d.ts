@@ -94,6 +94,7 @@ export declare function linkedOnly(job: SemanticReviewJob): string | undefined;
 export declare const accessChanged: (job: SemanticReviewJob, key: string) => boolean;
 /**
  * Decisions the change does not concern, with the one it does concern. Only when that one is reviewed as well: a change is never passed over.
+ * A decision whose own statement is as before stands with itself: there is nothing to review.
  * Reviewing the others costs minutes each, and a small model tends to blame them for a change that is about something else.
  */
 export declare function outsideTheChange(jobs: SemanticReviewJob[]): Map<SemanticReviewJob, SemanticReviewJob>;

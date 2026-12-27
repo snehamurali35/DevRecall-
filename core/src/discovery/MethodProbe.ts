@@ -7,7 +7,7 @@ import { analysisData } from "../semantic/AnalysisData.js";
 import type { LogicDecision } from "./SpecificQuestions.js";
 import { compareVersions, normalizeCode, parameterName, relationsBetween, runGrounded, type AnalysisData } from "../semantic/AnalysisSandbox.js";
 import { analysisName, type AnalysisDraft, type AnalysisToolbox } from "../semantic/AnalysisToolbox.js";
-import { changeSubject, closer, concern, concerning, newParts } from "../semantic/DeltaFacts.js";
+import { alike, changeSubject, closer, concern, concerning, newParts } from "../semantic/DeltaFacts.js";
 import { captureSemanticBaseline, planSemanticReviews, semanticFacts, type SemanticReviewJob } from "../semantic/SemanticEvidence.js";
 import { constantFact } from "../semantic/ShownValues.js";
 import { DISCOVERY_PATTERN, methodFingerprint } from "./DiscoveryEvidence.js";
@@ -146,6 +146,9 @@ export function expressionChange(before: string[], after: string[]): string | un
     const [gone, come] = [only(parse(before), parse(after), "Guard"), only(parse(after), parse(before), "Guard")], identifiers = (text: string) => [...new Set(text.match(/[A-Za-z_$][\w$]*/g) ?? [])].sort().join();
     // One part of a condition is gone: the rest of it stayed.
     if (gone.length === 1 && come.length === 1 && identifiers(gone[0].text) !== identifiers(come[0].text)) return `Expression changed: checks ${gone[0].text} → ${come[0].text}`;
+    // A new condition next to the changed one is another change.
+    const versions = gone.length === 1 && come.length > 1 ? come.filter(item => alike(gone[0].text, item.text)) : [];
+    if (versions.length === 1) return `Expression changed: checks ${gone[0].text} → ${versions[0].text}`;
     const [was, is] = [parse(before), parse(after)].map(items => items.filter(item => item.kind !== "Guard" || !kept(item.text))) as [ReturnType<typeof parse>, ReturnType<typeof parse>];
     for (const [kind, verb] of [["Guard", "checks"], ["Throw", "throws"], ["Assignment", "sets"], ["Return", "returns"], ["Local initialization", "calculates"], ["Invocation", "calls"]]) {
         const [a, b] = [only(was, is, kind), only(is, was, kind)], callee = (text: string) => text.slice(0, text.indexOf("(") + 1);

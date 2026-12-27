@@ -291,3 +291,18 @@ export function untrue(question: string, options: RawAnswer[], example: MethodCa
     }
     return undefined;
 }
+
+/** "build the award ID using the user ID" when the code builds awardId from other values. Undefined when that cannot be read from the code. */
+export function madeFromOther(rule: string, code: string): string | undefined {
+    const compact = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const said = /\b(?:generat|build|creat|construct|compos|comput|calculat|deriv|form)\w*\s+(?:(?:the|an?|each|its|unique)\s+)*(.{2,40}?)\s+(?:using|from|with|out of|based on)\s+(.+)$/i.exec(rule.replace(/\s*Reason: .*$/s, "").replace(/,?\s+(?:to|so that|in order|because|which|only if|if|when)\s.*$/s, ""));
+    if (!said) return undefined;
+    const values = new Map([...code.matchAll(/\b([a-z]\w*)\s*=\s*([^=;][^;]*);/g)].map(match => [match[1]!, match[2]!] as const)), name = [...values.keys()].find(key => compact(key) === compact(said[1]!));
+    if (!name) return undefined;
+    let made = values.get(name)!;
+    // A value may come through another variable. What a helper makes of its arguments is not visible here.
+    for (let i = 0; i < 3; i++) made += " " + (made.match(/[a-z]\w*/g) ?? []).filter(key => key !== name && values.has(key) && !made.includes(values.get(key)!)).map(key => values.get(key)).join(" ");
+    if (/\w\([^)]/.test(made.replace(/"(?:[^"\\]|\\.)*"/g, ""))) return undefined;
+    const names = [...new Set(code.match(/[A-Za-z_]\w*/g) ?? [])].map(compact), wrong = said[2]!.split(/,|\band\b/).map(part => part.replace(/^\s*(?:the|an?|its)\s+/i, "").trim()).find(part => compact(part).length > 2 && names.includes(compact(part)) && !compact(made).includes(compact(part)));
+    return wrong && `${name} is not made from ${wrong}, but as ${values.get(name)!.replace(/\s+/g, " ").slice(0, 160)}`;
+}

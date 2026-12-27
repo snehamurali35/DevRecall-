@@ -42,3 +42,5 @@ export declare function belongsTo(rule: string, earlier: string, decided: string
 export declare function otherOrder(question: string, rule: string): boolean;
 /** Why the question or one of its rules contradicts what the method was seen to do; undefined when nothing does. */
 export declare function untrue(question: string, options: RawAnswer[], example: MethodCase | undefined, earlier: boolean, probed: ProbedMethod, method: MethodFacts, anchor: string): string | undefined;
+/** "build the award ID using the user ID" when the code builds awardId from other values. Undefined when that cannot be read from the code. */
+export declare function madeFromOther(rule: string, code: string): string | undefined;

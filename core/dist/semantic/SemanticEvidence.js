@@ -2,9 +2,9 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { DISCOVERY_PATTERN, methodFingerprint } from "../discovery/DiscoveryEvidence.js";
 import { controlContextFacts } from "./ControlContext.js";
-import { businessFacts, dataFacts } from "./BusinessFacts.js";
+import { BUSINESS_COMPLETE, businessFacts, dataFacts } from "./BusinessFacts.js";
 import { VALUES_HIDDEN, VALUES_SHOWN, comparableWith, constantChanges, constantFact, shorten, showsValues } from "./ShownValues.js";
-import { changeSubject, compareFacts, concern, concerning, silentOn, untouched, silentAbout } from "./DeltaFacts.js";
+import { changeSubject, changedWords, compareFacts, intentOperations, mentionsOperation, concern, concerning, silentOn, statementKept, untouched, silentAbout } from "./DeltaFacts.js";
 import { logicFacts, storedShape } from "./LogicModel.js";
 /** The method under review: the changed one, or the one that uses a changed constant. */
 export const reviewedMethod = (job) => job.relatedContext && !job.constant
@@ -14,7 +14,7 @@ function hash(value) {
 }
 /** Bounded lexical facts, with values when the analyzer supplied them. Order is syntactic, not a runtime trace. */
 export function semanticFacts(method) {
-    const calls = method.calls.slice(0, 16);
+    const calls = method.calls.slice(0, 40);
     const counts = new Map();
     for (const call of method.calls)
         counts.set(call, (counts.get(call) ?? 0) + 1);
@@ -146,19 +146,32 @@ export function linkedOnly(job) {
 export const accessChanged = (job, key) => job.evidence.some(fact => fact.kind === "delta" && fact.text.includes(`Data access changed: ${key} `));
 /**
  * Decisions the change does not concern, with the one it does concern. Only when that one is reviewed as well: a change is never passed over.
+ * A decision whose own statement is as before stands with itself: there is nothing to review.
  * Reviewing the others costs minutes each, and a small model tends to blame them for a change that is about something else.
  */
 export function outsideTheChange(jobs) {
     const found = new Map(), place = (job) => { const { file, symbol } = reviewedMethod(job); return file + "|" + symbol; };
-    const read = jobs.flatMap(job => { const before = job.versions?.before?.facts; return before && !job.constant ? [{ job, before, subject: changeSubject(before, job.versions.after.facts) }] : []; });
-    for (const { job, before, subject } of read) {
-        const linked = linkedOnly(job);
-        if (!linked && !untouched(job.decision, subject, before) && !(job.decision.source.symbol === reviewedMethod(job).symbol && silentOn(job.decision, subject)))
+    const read = jobs.flatMap(job => {
+        const before = job.versions?.before?.facts;
+        if (!before || job.constant)
+            return [];
+        const subject = changeSubject(before, job.versions.after.facts);
+        return [{ job, before, subject, kept: job.decision.source.symbol === reviewedMethod(job).symbol && statementKept(job.decision, subject, before, job.versions.after.facts) }];
+    });
+    for (const { job, before, subject, kept } of read) {
+        const linked = linkedOnly(job), named = intentOperations(job.decision.requirement ?? job.decision.reason);
+        // A decision about a caller that names nothing in the changed method, neither what changed nor any call it makes.
+        const elsewhere = job.decision.source.symbol !== reviewedMethod(job).symbol && (named.length > 0 || [before, job.versions.after.facts].every(facts => facts.includes(BUSINESS_COMPLETE))) &&
+            !concern(job.decision, subject.names) && silentAbout(job.decision, [...subject.names, ...changedWords(before, job.versions.after.facts)]) && ![...before, ...job.versions.after.facts].some(fact => named.some(op => mentionsOperation(fact, op))) &&
+            !(job.decision.dataKeys ?? []).some(key => accessChanged(job, key));
+        if (!kept && !linked && !elsewhere && !untouched(job.decision, subject, before) && !(job.decision.source.symbol === reviewedMethod(job).symbol && silentOn(job.decision, subject)))
             continue;
         // A decision that only shares a property gives way to one that speaks of the change, whichever method that one is about.
-        const about = read.filter(other => other.job !== job && place(other.job) === place(job) && (linked ? !silentAbout(other.job.decision, subject.names) : [...other.subject.names].sort().join() === [...subject.names].sort().join()))
+        const about = read.filter(other => other.job !== job && !other.kept && place(other.job) === place(job) && (linked ? !silentAbout(other.job.decision, subject.names) : [...other.subject.names].sort().join() === [...subject.names].sort().join()))
             .map(other => ({ job: other.job, score: concern(other.job.decision, concerning(other.job.decision, other.subject)) || (silentOn(other.job.decision, other.subject) || untouched(other.job.decision, other.subject, other.before) ? 0 : 3) })).sort((a, b) => b.score - a.score)[0];
-        if (about?.score)
+        if (kept)
+            found.set(job, about?.score ? about.job : job);
+        else if (about?.score && (about.score >= 5 || linked || !elsewhere || untouched(job.decision, subject, before)))
             found.set(job, about.job);
     }
     return found;
