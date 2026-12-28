@@ -55,7 +55,7 @@ test("a changed method is run, probed with generated code, and asked about in th
     assert.match(prompts.final[0], /otherCode.*Generated analysis \(unreviewed\): .*demo\.TravelPass#reduced: customer\.getAge\(\) >= 60/);
     assert.equal(steps.filter(step => step.code).length, 1);
     assert.equal(question.question.question, wording.question);
-    assert.deepEqual(question.detection.evidence.example, { inputs: "customer.getAge() = 65", result: "returns false" });
+    assert.deepEqual(question.detection.evidence.example, { inputs: "customer.getAge() = 65", result: "returns false", before: "returns true" });
     // What the code does today is computed, never the model's guess.
     const of = version => question.question.options.find(option => option.version === version);
     assert.match(of("earlier").currentCodeImpact, /does something else .* expects "returns true".*returns false/);

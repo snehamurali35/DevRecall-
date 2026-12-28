@@ -30,6 +30,8 @@ export interface ProbeOptions {
     superseded?: () => boolean;
     /** The method was handled, with or without a question. */
     onAsked?: (symbol: string) => void;
+    /** Nothing was asked, only because the answers of the model had a wrong form. */
+    onRefused?: (symbol: string) => void;
     onStep?: (step: ProbeStep) => void;
 }
 export interface ProbeStep {

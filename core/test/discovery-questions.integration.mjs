@@ -119,7 +119,7 @@ async function logicRun(item, plan, asks, functions = [], decided = []) {
         const { questions } = await discover(entry, { generate: async prompt => {
             const phase = prompt.startsWith("Read this Java file") ? "read" : prompt.startsWith("DevRecall will ask") ? "probe" : prompt.startsWith("Ask the developer of a Java method") ? "ask" : "other";
             prompts[phase].push(prompt);
-            if (phase === "read") return { decisions: plan };
+            if (phase === "read") return { purpose: "Keeps the records of a small business.", decisions: plan };
             if (phase === "probe") return { questions: prompts.probe.length === 1 ? functions : [] };
             return phase === "ask" ? { evidenceIds: [prompt.match(/^(M\d+\.\w+): /m)[1]], ...structuredClone(asks[Math.min(prompts.ask.length, asks.length) - 1]) } : { questions: [] };
         } }, { onStep: step => steps.push(step), decided });
@@ -127,8 +127,8 @@ async function logicRun(item, plan, asks, functions = [], decided = []) {
     } finally { console.log = log; }
 }
 const portions = { decision: "Lines are stored in portions, so a failure leaves part of the import behind", method: "SupplierImport#run", detail: "if (batch.size() == BATCH) { products.saveAll(batch); batch.clear(); }",
-    unclear: "Why part of a file may stay stored", reasons: ["Most prices are new", "The file is too large"], look: "Who starts the import, and whether it runs again" };
-const whyPortions = { question: "SupplierImport#run stores every BATCH lines with products.saveAll, and NightJob#night starts it with the newest file. Why may part of a file stay stored when a later portion fails?", explanation: "NightJob#night does not start the same file again.",
+    unclear: "Why part of a file may stay stored", alternatives: ["Most prices are new", "The file is too large"], look: "Who starts the import, and whether it runs again" };
+const whyPortions = { question: "SupplierImport#run stores every BATCH lines with products.saveAll, and NightJob#night starts it with the newest file. What has to happen with the stored portions when a later one fails?", explanation: "NightJob#night does not start the same file again.",
     answers: [{ label: "Yes, most prices should be new in the morning", rule: "SupplierImport#run must store each portion of BATCH lines with products.saveAll and keep it when a later one fails", fits: true, reason: "Customers see new prices for most products", ifBroken: "One bad line keeps all prices old." },
         { label: "A file is stored completely or not at all", rule: "SupplierImport#run must call products.saveAll once with all lines of a file", fits: false, reason: "Purchasing can trust that a file is complete.", ifBroken: "Nobody knows which prices are new." }] };
 const starters = { question: "Who starts the import?", name: "starters", params: [], code: 'function analyze(data, params) { return {answer: "Who starts it", findings: data.methods.filter(m => m.calls.includes("supplierImport.run")).map(m => m.owner + "#" + m.name + " starts it")}; }' };
@@ -143,7 +143,8 @@ test("a large piece of new code is asked about by the decisions its logic rests 
     assert.ok(![...prompts.read, ...prompts.ask].some(prompt => prompt.includes("hunter2secret")));
     assert.equal(prompts.ask.length, 1);
     // Generated code looks into the decision, follows what it found, and the question can cite it.
-    assert.match(prompts.probe[0], /Lines are stored in portions[\s\S]*Worth knowing: Who starts the import/);
+    assert.match(prompts.probe[0], /Lines are stored in portions[\s\S]*could have meant: Most prices are new; or: The file is too large[\s\S]*Worth knowing: Who starts the import/);
+    assert.match(prompts.ask[0], /What the file is for: Keeps the records of a small business\.[\s\S]*Behaviors to start from: Most prices are new; The file is too large/);
     assert.match(prompts.probe[1], /Your functions found this[\s\S]*NightJob#night starts it/);
     assert.match(prompts.ask[0], /OTHER CODE:[\s\S]*supplierImport\.run\(inbox\.newest\(\)\)/);
     assert.equal(questions.length, 1);
@@ -153,9 +154,9 @@ test("a large piece of new code is asked about by the decisions its logic rests 
 });
 
 test("after a change the logic is asked about, not the difference; a broken decision is still asked about", { timeout: 180000 }, async () => {
-    const restore = { decision: "A deleted note stays in the database", method: "NoteService#delete", detail: "", unclear: "Why", reasons: ["a", "b"], look: "" };
+    const restore = { decision: "A deleted note stays in the database", method: "NoteService#delete", detail: "", unclear: "Why", alternatives: ["a", "b"], look: "" };
     const deleted = SEEN_LOGIC_CASES.find(item => item.id === "note-really-deleted"), line = deleted.edits[0][2].match(/\w+\.\w+\(\w*\)/)[0], call = line.split("(")[0];
-    const ask = { question: `NoteService#delete removes a note with ${call}. Why is nothing of the note kept?`, explanation: "Nothing is left of it.", answers: [
+    const ask = { question: `NoteService#delete removes a note with ${call}. What has to be left of the note afterwards?`, explanation: "Nothing is left of it.", answers: [
         { label: "Users expect deleted notes to be gone", rule: `NoteService#delete must remove the note with ${call}`, fits: true, reason: "Users can rely on it that nobody reads a deleted note.", ifBroken: "Private notes stay readable." },
         { label: "A note has to stay for a while", rule: `NoteService#delete must not call ${call} before the user had time to restore the note`, fits: false, reason: "Users can undo a mistake.", ifBroken: "Notes are lost." }] };
     const { questions, prompts } = await logicRun(deleted, [{ ...restore, detail: line }], [{ ...ask, question: "Was this intentional?" }, ask]);
@@ -179,9 +180,9 @@ test("a decision behind the logic is linked to the properties it speaks of, and 
     const item = { id: "reminder-skips-cancelled", set: "questions", kind: "question", evidence: "changed method", expect: "harmless", undecided: true, at: ["ReminderJob", "remind"], requirement: "No reminder for a cancelled visit.",
         files: { ...java("Visit", "    private boolean cancelled;\n\n    public boolean isCancelled() {\n        return cancelled;\n    }\n\n    public void setCancelled(boolean cancelled) {\n        this.cancelled = cancelled;\n    }"), ...java("ReminderJob", "") },
         edits: [["ReminderJob", "public class ReminderJob {\n", "public class ReminderJob {\n    private final Mailer mailer;\n\n    public void remind(Visit visit) {\n        if (visit.isCancelled()) {\n            return;\n        }\n        mailer.send(visit);\n    }\n"]] };
-    const plan = { decision: "Cancelled visits get no reminder", method: "ReminderJob#remind", detail: "if (visit.isCancelled()) {", unclear: "Why", reasons: ["a", "b"], look: "Who cancels" };
+    const plan = { decision: "Cancelled visits get no reminder", method: "ReminderJob#remind", detail: "if (visit.isCancelled()) {", unclear: "Why", alternatives: ["a", "b"], look: "Who cancels" };
     const answer = (label, rule, fits) => ({ label, rule, fits, reason: "Customers do not come in vain.", ifBroken: "Customers come in vain." });
-    const ask = { question: "ReminderJob#remind returns before mailer.send when visit.isCancelled(). Why is there no reminder?", explanation: "mailer.send is skipped.",
+    const ask = { question: "ReminderJob#remind returns before mailer.send when visit.isCancelled(). Who has to get a reminder?", explanation: "mailer.send is skipped.",
         answers: [answer("Nobody comes", "ReminderJob#remind must not call mailer.send if visit.isCancelled()", true), answer("Remind everybody", "ReminderJob#remind must call mailer.send for every visit", false)] };
     const { questions: [first] } = await logicRun(item, [plan], [ask]);
     assert.deepEqual(first.detection.evidence.dataKeys, ["demo.Visit#cancelled"]);
@@ -194,10 +195,10 @@ test("a decision behind the logic is linked to the properties it speaks of, and 
 test("rules that qwen saved in the demo are completed: both sides of a condition, the value that is set, what goes wrong", { timeout: 180000 }, async () => {
     const body = "    private static final int FREE_HOURS = 24;\n\n    public void cancel(Appointment appointment) {\n        if (appointment.isCancelled()) {\n            return;\n        }\n        appointment.setCancelled(true);\n        appointments.save(appointment);\n        if (appointment.getHoursUntilStart() >= FREE_HOURS) {\n            payments.refund(appointment);\n        }\n    }";
     const item = { ...SEEN_LOGIC_CASES[0], id: "cancellation-demo", at: ["CancellationDesk", "cancel"], edits: [], files: { "CancellationDesk.java": `package demo;\n\npublic class CancellationDesk {\n${body}\n}\n` } };
-    const point = detail => ({ decision: "d", method: "CancellationDesk#cancel", detail, unclear: "u", reasons: ["a", "b"], look: "" });
+    const point = detail => ({ decision: "d", method: "CancellationDesk#cancel", detail, unclear: "u", alternatives: ["a", "b"], look: "" });
     const answer = (label, rule, fits, reason, ifBroken) => ({ label, rule: "CancellationDesk#cancel must " + rule, fits, reason, ifBroken });
     const other = answer("Customers may cancel at any time", "call payments.refund for every cancelled appointment", false, "Customers trust the practice.", "Customers lose money.");
-    const refund = (rule, ifBroken) => ({ question: "CancellationDesk#cancel calls payments.refund when appointment.getHoursUntilStart() is FREE_HOURS or more. Why does money go back only then?", explanation: "FREE_HOURS is 24.",
+    const refund = (rule, ifBroken) => ({ question: "CancellationDesk#cancel calls payments.refund when appointment.getHoursUntilStart() is FREE_HOURS or more. What has to happen with the money after a later cancellation?", explanation: "FREE_HOURS is 24.",
         answers: [answer("Refund from 24 hours", rule, true, "Business wants to ensure fair refund policies by issuing refunds for cancellations made 24 hours or more before the start", ifBroken), other] });
     const short = refund("issue a refund if appointment.getHoursUntilStart() is 24 or more", "Refunds are issued for cancellations made exactly 24 hours before the start."), full = refund("call payments.refund only if appointment.getHoursUntilStart() is 24 or more", "The practice pays back appointments it can no longer fill.");
     const hours = point("if (appointment.getHoursUntilStart() >= FREE_HOURS) { payments.refund(appointment); }");
@@ -206,19 +207,22 @@ test("rules that qwen saved in the demo are completed: both sides of a condition
     assert.match(fixed.prompts.ask[1], /says nothing about the other case\. Write "only if"/);
     assert.match(fixed.prompts.ask[1], /describes what happens when the rule is followed/);
     assert.match(fixed.questions[0].question.options[0].requirement, /payments\.refund only if/);
-    // Not improved, or answered with something unusable: a rule that covers one side is still better than no question.
-    for (const second of [short, {}]) assert.match((await logicRun(item, [hours], [short, second])).questions[0].question.options[0].requirement, /issue a refund if/);
+    // Not improved, or answered with something unusable: a rule that covers one side is not offered, and the other answer alone is no choice.
+    for (const second of [short, {}]) assert.equal((await logicRun(item, [hours], [short, second])).questions.length, 0);
+    // With a third, complete answer the question stays, without the incomplete one.
+    const half = answer("Refund from two days", "issue a refund if appointment.getHoursUntilStart() is 48 or more", false, "The practice can fill the place.", "The practice loses money.");
+    assert.deepEqual((await logicRun(item, [hours], [{ ...full, answers: [...full.answers, half] }])).questions[0].question.options.map(option => option.label), full.answers.map(answer => answer.label));
     // A complete question is not sent back.
     assert.equal((await logicRun(item, [hours], [full])).prompts.ask.length, 1);
 
-    const order = rule => ({ question: "CancellationDesk#cancel calls appointments.save before payments.refund. Why in this order?", explanation: "Both follow each other.",
+    const order = rule => ({ question: "CancellationDesk#cancel calls appointments.save before payments.refund. What has to be done first, in case one of them fails?", explanation: "Both follow each other.",
         answers: [answer("Save first", rule, true, "Accounting finds a cancellation for every refund.", "Money goes back for an appointment that nobody cancelled."), other] });
     const state = await logicRun(item, [point("appointment.setCancelled(true);\nappointments.save(appointment);")], [order("save the appointment before calling payments.refund"), order("call appointment.setCancelled(true) and appointments.save before payments.refund")]);
     assert.match(state.prompts.ask[1], /leaves out setCancelled\(true\), which belongs to this decision/);
     assert.match(state.questions[0].question.options[0].requirement, /setCancelled\(true\) and appointments\.save/);
 
     const twice = question => ({ question, explanation: "It returns early.", answers: [answer("Nothing happens twice", "check if the appointment is already cancelled with appointment.isCancelled() before proceeding", true, "Customers get their money once.", "Customers are refunded twice."), other] });
-    const checked = await logicRun(item, [point("if (appointment.isCancelled()) { return; }")], [twice("CancellationDesk#cancel prevents re-scheduling of cancelled appointments with appointment.isCancelled(). Why is this done?"), twice("CancellationDesk#cancel returns at once when appointment.isCancelled(). Why?")]);
+    const checked = await logicRun(item, [point("if (appointment.isCancelled()) { return; }")], [twice("CancellationDesk#cancel prevents re-scheduling of cancelled appointments with appointment.isCancelled(). What has to happen with a second call?"), twice("CancellationDesk#cancel returns at once when appointment.isCancelled(). What has to happen with a second call?")]);
     assert.match(checked.prompts.ask[1], /refused: the question states a purpose\. Say only what the code does[^;]*\. Correct it/);
     assert.match(checked.questions[0].question.question, /returns at once/);
 
@@ -227,7 +231,7 @@ test("rules that qwen saved in the demo are completed: both sides of a condition
         source: { file: "CancellationDesk.java", symbol: "demo.CancellationDesk#cancel(Appointment)", fingerprint: "sha256:other", patternId: "AI_DISCOVERED_CONCERN" } }];
     const set = answer("Reminders read the stored value", "call appointment.setCancelled(true) before appointments.save", true, "The desk finds every cancelled appointment.", "Customers are reminded of a visit they cancelled.");
     const old = answer("Save the appointment before refunding", "save the appointment before calling payments.refund", true, "Accounting finds it.", "Money goes back twice.");
-    const purpose = answers => ({ question: "CancellationDesk#cancel calls appointment.setCancelled(true) before appointments.save. Why is it set before saving?", explanation: "Both follow each other.", answers });
+    const purpose = answers => ({ question: "CancellationDesk#cancel calls appointment.setCancelled(true) before appointments.save. What has to be stored?", explanation: "Both follow each other.", answers });
     const marked = point("appointment.setCancelled(true);"), runDecided = (...asks) => logicRun(item, [marked], asks, [], accepted);
     const better = await runDecided(purpose([old, other]), purpose([set, other]));
     assert.match(better.prompts.ask[0], /Decided already\. Do not offer these[\s\S]*save the appointment before calling payments\.refund/);
@@ -236,4 +240,90 @@ test("rules that qwen saved in the demo are completed: both sides of a condition
     // Never improved: the repeated answer goes. Without another one that describes the code, there is nothing left to ask.
     assert.deepEqual((await runDecided(purpose([old, set, other]))).questions[0].question.options.map(option => option.label), [set.label, other.label]);
     assert.ok(!(await runDecided(purpose([old, other]))).questions.some(q => q.question.options.some(option => option.label === old.label)));
+});
+
+test("every answer is another behavior: the same one with another reason is sent back, then replaced by its opposite", { timeout: 180000 }, async () => {
+    const item = { ...SEEN_LOGIC_CASES[0], id: "scan-stored", at: ["ScanDesk", "receive"], edits: [], files: { "ScanDesk.java": `package demo;\n\npublic class ScanDesk {\n    private final UnknownScans unknownScans;\n\n    public void receive(Scan scan, Parcel parcel) {\n        if (parcel == null) {\n            unknownScans.save(scan);\n            return;\n        }\n        parcel.setStatus(scan.getStatus());\n    }\n}\n` } };
+    const plan = { kind: "missing data", decision: "Scans without a parcel are kept", method: "ScanDesk#receive", detail: "unknownScans.save(scan);", unclear: "A scan whose code nobody knows", alternatives: ["Keep it", "Refuse it"], look: "" };
+    const answer = (label, rule, fits, reason, outcome) => ({ label, rule: "ScanDesk#receive must " + rule, fits, reason, outcome, ifBroken: "Parcels get lost without a trace." });
+    const keep = "call unknownScans.save only if parcel == null", first = answer("Match it later", keep, true, "The parcel may be registered later.", "The scan waits in unknownScans.");
+    const again = answer("Show it to the staff", keep, true, "Somebody can look for the parcel.", "The scan is listed."), refuse = answer("Refuse the scan", "throw an exception only if parcel == null", false, "The driver notices a wrong label at once.", "The driver sees an error.");
+    const ask = answers => ({ situation: "A scan of an unknown code", question: "ScanDesk#receive stores a scan with unknownScans.save when parcel == null. What has to happen with such a scan?", explanation: "The method returns afterwards.", answers });
+
+    const fixed = await logicRun(item, [plan], [ask([first, again]), ask([first, refuse])]);
+    assert.match(fixed.prompts.ask[1], /ask for the same behavior/);
+    const { question } = fixed.questions[0];
+    assert.deepEqual(question.options.map(option => [option.label, option.outcome]), [[first.label, first.outcome], [refuse.label, refuse.outcome]]);
+    assert.match(question.explanation, /Take this case: A scan of an unknown code\.$/);
+    assert.equal(question.category, "missing-data");
+
+    // Still one behavior: DevRecall adds the opposite, so that the developer decides something.
+    const { questions } = await logicRun(item, [plan], [ask([first, again])]);
+    assert.equal(questions[0].question.options.length, 2);
+    assert.match(questions[0].question.options[1].requirement, /must call unknownScans\.save regardless of parcel == null/);
+
+    // Whether the code is right is for DevRecall to find out.
+    const right = await logicRun(item, [plan], [{ ...ask([first, refuse]), question: "ScanDesk#receive calls unknownScans.save when parcel == null. Is this correct?" }, ask([first, refuse])]);
+    assert.match(right.prompts.ask[1], /it asks whether the code is right/);
+});
+
+test("a step that was deleted is asked about first, not the rules that were decided before", { timeout: 180000 }, async () => {
+    const block = (guard, name) => `        if (${guard}) {\n            awards.add(ActionType.${name});\n        }\n`, more = "newReport.getFoodPercentage() > previousReport.getFoodPercentage()";
+    const dirty = '!previousReport.getCondition().equals("dirty") && newReport.getCondition().equals("dirty")', step = "awards.add(ActionType.FRIDGE_REPORTED_DIRTY)";
+    const item = { id: "dirty-reward-deleted", undecided: true, at: ["Rules", "getFridgeReportAwards"], edits: [["Rules", block(dirty, "FRIDGE_REPORTED_DIRTY"), ""]], files: {
+        "Rules.java": `package demo;\n\npublic class Rules {\n    public List<ActionType> getFridgeReportAwards(StatusReport newReport, StatusReport previousReport) {\n        List<ActionType> awards = new ArrayList<>();\n        if (previousReport == null) {\n            awards.add(ActionType.FRIDGE_REPORT);\n            return awards;\n        }\n${block(more, "FRIDGE_FILLED")}${block('previousReport.getCondition().equals("dirty") && newReport.getCondition().equals("good")', "FRIDGE_CLEANED")}${block(dirty, "FRIDGE_REPORTED_DIRTY")}        awards.add(ActionType.FRIDGE_REPORT);\n        return awards;\n    }\n}\n`,
+        "StatusReport.java": "package demo;\n\npublic class StatusReport {\n    private int foodPercentage;\n    private String condition;\n\n    public int getFoodPercentage() {\n        return foodPercentage;\n    }\n\n    public String getCondition() {\n        return condition;\n    }\n}\n" } };
+    const saved = (id, requirement) => ({ id, status: "accepted", considerationId: "discovery:" + id, title: "t", reason: "r", requirement, evidence: [], dependencies: [],
+        source: { file: "Rules.java", symbol: "demo.Rules#getFridgeReportAwards(StatusReport, StatusReport)", fingerprint: "sha256:other", patternId: "AI_DISCOVERED_CONCERN" } });
+    const food = saved("DEC-1", `Rules#getFridgeReportAwards must reward ActionType.FRIDGE_FILLED only if ${more}`);
+    // The model speaks of the decided food reward only.
+    const point = { decision: "Food reward", method: "Rules#getFridgeReportAwards", detail: `if (${more}) {`, unclear: "Which amount counts", alternatives: ["More food", "Any food"], look: "" };
+    const answer = (label, rule, fits) => ({ label, rule: "Rules#getFridgeReportAwards must reward ActionType.FRIDGE_FILLED only if " + rule, fits, reason: "Staff see a fair reward.", ifBroken: "Staff lose points." });
+    const ask = { question: "Rules#getFridgeReportAwards calls awards.add for more food. What has to happen for a report?", explanation: "The code adds an award.", answers: [answer("Only more food", more, true), answer("Any food", "newReport.getFoodPercentage() > 0", false)] };
+
+    const { questions } = await logicRun(item, [point], [ask], [], [food]);
+    assert.equal(questions[0]?.question.question, `Rules#getFridgeReportAwards calls awards.add for FRIDGE_REPORT, FRIDGE_FILLED and FRIDGE_CLEANED. What has to come of it when ${dirty}?`);
+    assert.deepEqual(questions[0].question.options.map(option => option.requirement), [`Rules#getFridgeReportAwards must not call ${step}`, `Rules#getFridgeReportAwards must call ${step} only if ${dirty}`]);
+    // Put back, on a version that another decision was made on: this case is still open, and one question is enough.
+    const back = { ...item, files: { ...item.files, "Rules.java": item.files["Rules.java"].replace(block(dirty, "FRIDGE_REPORTED_DIRTY"), "") } };
+    back.edits = [["Rules", block('previousReport.getCondition().equals("dirty") && newReport.getCondition().equals("good")', "FRIDGE_CLEANED"), block('previousReport.getCondition().equals("dirty") && newReport.getCondition().equals("good")', "FRIDGE_CLEANED") + block(dirty, "FRIDGE_REPORTED_DIRTY")]];
+    const again = await logicRun(back, [point], [ask], [], [food]);
+    assert.equal(again.questions.length, 1, JSON.stringify(again.questions.map(({ question }) => question.question)));
+    assert.match(again.questions[0].question.question, /and for FRIDGE_REPORTED_DIRTY\. What has to come of it when /);
+    // The condition went with the step. Without any decision it is still one question.
+    const first = await logicRun(item, [point], [ask]);
+    assert.equal(first.questions.filter(({ question }) => question.question.includes("What has to come of it when")).length, 1);
+    assert.ok(!first.questions.some(({ question }) => /no longer/.test(question.question)));
+    // Once that is decided, it is not asked again.
+    const settled = await logicRun(item, [point], [ask], [], [food, saved("DEC-2", `Rules#getFridgeReportAwards must not call ${step}`)]);
+    assert.ok(!settled.questions.some(({ question }) => question.question.includes("What has to come of it when") || question.question.includes("no longer")));
+});
+
+test("the first question is about what the file is there for, never about two equal values", { timeout: 180000 }, async () => {
+    // A help desk, a parking garage and a parcel shop: nothing here is made for one file.
+    const code = (name, params, body) => `package demo;\n\npublic class ${name} {\n    public List<String> ${params} {\n        List<String> found = new ArrayList<>();\n${body}        return found;\n    }\n}\n`;
+    const part = (guard, call) => `        if (${guard}) {\n            ${call};\n        }\n`;
+    const files = [
+        ["HelpDesk", "toTell", "toTell(Ticket ticket, Ticket last)", [["ticket.getPriority() > last.getPriority()", "found.add(Contact.ON_CALL)"], ['ticket.getCustomer().equals("key")', "found.add(Contact.ACCOUNT_MANAGER)"]], "ON_CALL and ACCOUNT_MANAGER"],
+        ["Garage", "leave", "leave(Stay stay, Stay booked)", [["stay.getHours() > booked.getHours()", "found.add(Fee.EXTRA_TIME)"], ["stay.isTicketLost()", "found.add(Fee.LOST_TICKET)"], ['stay.getPlace().equals("charger")', "found.add(Fee.CHARGING_PLACE)"]], "EXTRA_TIME, LOST_TICKET and CHARGING_PLACE"]];
+    for (const [name, method, params, parts, listed] of files) {
+        const M = `${name}#${method}`, [[guard, call]] = parts, item = { id: name, undecided: true, at: [name, method], edits: [], files: { [name + ".java"]: code(name, params, parts.map(([when, does]) => part(when, does)).join("")) } };
+        const answer = (label, rule, fits) => ({ label, rule: `${M} must ${rule}`, fits, reason: "People are treated the same.", ifBroken: "Somebody is forgotten.", outcome: label });
+        // What a real run came up with.
+        const equal = { question: `${M} calls ${call} only if ${guard}. What has to happen at the exact threshold?`, explanation: "Both are compared.", answers: [answer("Only when it is more", `call ${call} only if ${guard}`, true), answer("Require a minimum increase", `call ${call} only if it grows by more than a threshold (e.g., > 10%)`, false)] };
+        const limit = { level: "case", decision: "Values at the exact threshold do not count", method: M, detail: `if (${guard}) {`, unclear: "The values are equal", alternatives: ["Count", "Do not count"], look: "" };
+        const own = await logicRun(item, [limit], [equal]);
+        assert.match(own.prompts.read[0], /"toldApart":\[\{"method":/);
+        assert.match(own.prompts.ask[1], /two values that happen to be equal/);
+        assert.deepEqual(own.questions.map(({ question }) => question.question), [`${M} calls found.add for ${listed}, each in a case of its own. What has to happen when more than one of these cases applies?`]);
+
+        // A good question of the model is taken as it is, ahead of single cases.
+        const [first, second] = parts.map(([, does]) => does), both = { question: `${M} calls ${first} and ${second} independently. Which of them has to come of it when both cases apply?`, explanation: "Each has a condition of its own.", answers: [answer("Both, each counts", `call ${first} and ${second} independently of each other`, true), answer("Only the first", `not call ${second} when it calls ${first}`, false)] };
+        const { questions, prompts } = await logicRun(item, [limit, { ...limit, level: "purpose", decision: "Each case counts", detail: first, unclear: "Both at once" }], [both]);
+        assert.equal(questions[0].question.question, both.question);
+        assert.match(prompts.ask[0], /what the code is there for/);
+        // An answer with a made-up number is not offered.
+        const number = await logicRun(item, [{ ...limit, level: "purpose", decision: "Each case counts", detail: first, unclear: "Both at once" }], [{ ...both, answers: [...both.answers, answer("From ten percent on", `call ${first} only if it grows by 10 percent, otherwise not`, false)] }]);
+        assert.ok(!JSON.stringify(number.questions).includes("ten percent"));
+    }
 });

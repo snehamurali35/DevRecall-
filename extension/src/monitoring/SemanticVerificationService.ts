@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { closeEvidence, headline, pickIntent, showEvidence } from "../ui/EvidencePanel";
+import { closeEvidence, headline, openDecision, pickIntent, showEvidence } from "../ui/EvidencePanel";
 import * as path from "node:path";
 import { HistoricalDiagnostics } from "../ui/HistoricalDiagnostics";
 import { reviewProposedAnalyses } from "../ui/AnalysisReview";
@@ -8,7 +8,7 @@ import type { ProbeOptions, FollowUpStep, AnalysisToolbox, AnalyzerOutput, Seman
 type Cache = Record<string, { snapshotKey: string; status: string; result?: SemanticReviewResult; policyVersion?: number; model?: string }>;
 const CACHE_KEY = "devrecall.semanticReview.v1";
 // 6: results are followed up before being accepted, so earlier "no conflict" results are reviewed again.
-const REVIEW_POLICY_VERSION = 24;
+const REVIEW_POLICY_VERSION = 29;
 
 /** Shown to the developer: a conflict, or a changed condition that could not be ruled out. */
 const isFinding = (result?: SemanticReviewResult) => result?.status === "POTENTIAL_CONFLICT" || result?.needsReview === true;
@@ -479,7 +479,7 @@ export class SemanticVerificationService implements vscode.Disposable {
             return;
         }
         const { job, result } = warning;
-        showEvidence(job,result,{ fix: () => this.fixCode(job.key), change: () => this.changeDecision(job.key) });
+        showEvidence(job,result,{ fix: () => this.fixCode(job.key), change: () => this.changeDecision(job.key), why: () => openDecision(warning.root,job.decision.id) });
     }
 
     private close(key: string): void {
@@ -509,7 +509,7 @@ export class SemanticVerificationService implements vscode.Disposable {
     private async changeDecision(key: string): Promise<void> {
         const warning = await this.stillOpen(key);
         if (!warning) { return; }
-        const { AIProviderFactory, AnalyzerClient, DecisionStore, proposeIntents, changedDecision, reviewedMethod } = await import("core");
+        const { AIProviderFactory, AnalyzerClient, DecisionStore, proposeIntents, changedDecision, linkDependencies, reviewedMethod } = await import("core");
         const { job, result, root } = warning, { decision } = job, local = AIProviderFactory.createLocalDiscovery();
         if (!local) { return; }
         const source = path.resolve(root,decision.source.file), store = new DecisionStore(root);
@@ -528,9 +528,9 @@ export class SemanticVerificationService implements vscode.Disposable {
             const picked = await pickIntent(job,proposed.intents);
             // Without a selection the warning keeps its entry in Problems, and with it both choices.
             if (!picked || !await this.stillOpen(key)) { return; }
-            const next = changedDecision(job,result,picked,proposed.output.analysis,root);
+            const next = changedDecision(job,result,picked,proposed.output.analysis,root,proposed.intents);
             const dependencies = await this.captureDependencies(next,proposed.output,root,source);
-            if (dependencies) { next.dependencies = dependencies; }
+            if (dependencies) { next.dependencies = dependencies; linkDependencies(next); }
             if (!await this.stillOpen(key)) { return; }
             await store.replace(next,decision.id);
             console.log("DevRecall: Decision changed:",JSON.stringify(next,null,2));

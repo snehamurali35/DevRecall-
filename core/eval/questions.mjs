@@ -64,7 +64,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         await writeFile(file, JSON.stringify({ model, rows }, null, 2));
         print(`\n=== ${entry.item.id}${options.compare ? probe ? " (new)" : " (before)" : ""}: ${row.questions} question(s), ${row.seconds}s${error ? "  FAILED: " + error : ""}`);
         for (const step of steps.filter(step => !step.code && /changed since/.test(step.question))) print("  changed: " + step.outcome.split("\n")[0]);
-        for (const step of steps.filter(step => /decisions does the logic/.test(step.question))) print("  logic: " + step.outcome);
+        for (const step of steps.filter(step => /decisions does its logic/.test(step.question))) print("  logic: " + step.outcome);
         for (const step of written) print(`  function: ${step.question}\n     ${step.outcome.replace(/\s+/g, " ").slice(0, 260)}`);
         for (const { question, detection } of found.questions) {
             print((detection.evidence.writtenBy ? "  Q (written by DevRecall): " : "  Q: ") + question.question);

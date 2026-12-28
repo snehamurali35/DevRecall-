@@ -49,6 +49,15 @@ export declare class SemanticReviewService {
      * Never reinterpret cross-review citation IDs or retry valid insufficient-evidence results. */
     reviewWithRecovery(jobs: SemanticReviewJob[], canReview?: (job: SemanticReviewJob) => Promise<boolean>, onRetry?: (job: SemanticReviewJob, reason: string) => void): AsyncGenerator<SemanticBatchOutcome>;
     /**
+     * A claim is only shown when the code bears it out. The statements the rule is about are compared, with their conditions and
+     * values: as before, there is nothing to warn about; different, the claim stands; not to be found, it is shown as open.
+     */
+    private checked;
+    /** When the statement of the rule changed and a run shows that what it asks for no longer happens, no doubt of the model is left to weigh. */
+    private proof;
+    /** A rule in business words names no code. The model says which statements it means, and is not told what changed. */
+    private linesOfRule;
+    /**
      * Anything short of a reported conflict is provisional. The model says whether the facts and
      * delta were enough; if not, its questions are answered and the review runs once more. "No
      * conflict" survives only if no changed condition tied to the requirement is left unexplained

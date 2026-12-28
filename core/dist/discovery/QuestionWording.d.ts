@@ -1,3 +1,4 @@
+import type { RawAnswer } from "../ai/RawResponseSchema.js";
 import type { MethodFacts } from "../models/Analysis.js";
 import type { ProbedMethod } from "./DiscoveryService.js";
 import { type Draft, type LogicDecision } from "./SpecificQuestions.js";
@@ -68,9 +69,16 @@ export declare function wordingPrompt(drafts: Draft[], method: MethodFacts, prob
 type Row = Record<string, unknown>;
 /** The question the model wrote about a decision behind the logic, as discovery accepts it, or what is wrong with it. */
 export declare function logicQuestion(item: LogicDecision, anchor: string, row: Row | undefined, method: MethodFacts, facts: string[]): Row | string;
-/** What makes a question about the logic weaker without making it wrong. The model gets one chance to improve it; after that the question is used as it is. */
-export declare function incomplete(item: LogicDecision, row: Row, code: string, decided?: string[]): string | undefined;
+/**
+ * The answers that ask for different behaviors: one that the code follows, and those that would need other code. When the model has only one behavior
+ * for its reasons, the opposite is added, so that there is something to decide. Nothing when that cannot be said either.
+ */
+export declare function distinct(options: RawAnswer[], fits: unknown[], item: LogicDecision, method: MethodFacts): RawAnswer[];
+/** What makes a question about the logic weaker without making it wrong. The model gets one chance to improve it; after that the answers concerned are left out. */
+export declare function incomplete(item: LogicDecision, row: Row, code: string, decided?: string[], sorted?: boolean): string | undefined;
 /** The draft in the words of the model, or why those words cannot be used. */
+/** The reasons the model gave, for answers whose question or label was refused. */
+export declare function withReasons(draft: Draft, row: Row | undefined, probed: ProbedMethod): Draft;
 export declare function worded(draft: Draft, id: string, row: Row | undefined, probed: ProbedMethod, method: MethodFacts, facts: string[], decided?: string[]): {
     draft: Draft;
 } | {

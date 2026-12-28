@@ -34,6 +34,12 @@ export declare function sameDecision(a: {
 export declare const orderOnly: (text: string) => string;
 /** The accepted decision that already says this. Only close wording counts: "refund only if" is not "refund if", and 24 is not 48. */
 export declare function decidedAlready(rule: string, decided: string[]): string | undefined;
+/** Whether the rules speak of this code already: of every constant in it, or of its condition. */
+export declare function answers(detail: string, rules: string[]): boolean;
+/** Two answers that ask the code for the same, perhaps for another reason. Another limit, operator or name makes it another behavior. */
+export declare function sameBehavior(a: string, b: string): boolean;
+/** "Only if time > lastScan" for code that returns when "time < lastScan": at the same time both differ. The code has the last word on what it does. */
+export declare function otherLimit(rule: string, code: string): string | undefined;
 /** The earlier rule with "for every appointment" behind it is still the earlier rule. Where it loses a condition or applies regardless of one, it is a new one. */
 export declare function restates(rule: string, earlier: string): boolean;
 /** The other decision about the call this rule demands, when the earlier one does not speak of that call. */

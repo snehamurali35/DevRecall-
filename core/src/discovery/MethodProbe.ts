@@ -7,7 +7,7 @@ import { analysisData } from "../semantic/AnalysisData.js";
 import type { LogicDecision } from "./SpecificQuestions.js";
 import { compareVersions, normalizeCode, parameterName, relationsBetween, runGrounded, type AnalysisData } from "../semantic/AnalysisSandbox.js";
 import { analysisName, type AnalysisDraft, type AnalysisToolbox } from "../semantic/AnalysisToolbox.js";
-import { alike, changeSubject, closer, concern, concerning, newParts } from "../semantic/DeltaFacts.js";
+import { addedCode, alike, changeSubject, checkRule, closer, concern, concerning, newParts } from "../semantic/DeltaFacts.js";
 import { captureSemanticBaseline, planSemanticReviews, semanticFacts, type SemanticReviewJob } from "../semantic/SemanticEvidence.js";
 import { constantFact } from "../semantic/ShownValues.js";
 import { DISCOVERY_PATTERN, methodFingerprint } from "./DiscoveryEvidence.js";
@@ -39,6 +39,8 @@ export interface ProbeOptions {
     superseded?: () => boolean;
     /** The method was handled, with or without a question. */
     onAsked?: (symbol: string) => void;
+    /** Nothing was asked, only because the answers of the model had a wrong form. */
+    onRefused?: (symbol: string) => void;
     onStep?: (step: ProbeStep) => void;
 }
 
@@ -222,13 +224,13 @@ export class MethodProbe {
         return { cases, trials: examples.trials, broken, changes: left, ...earlier, ...(change ? { change } : {}), findings, constants: Object.entries(data.after.constants ?? {}).slice(0, 6).map(([name, value]) => constantFact(name, value)) };
     }
 
-    private earlier(anchor: Anchor, output: AnalyzerOutput, root: string, changed: boolean, job: SemanticReviewJob, broken: NonNullable<ProbedMethod["broken"]>, differs: boolean): Pick<ProbedMethod, "earlier" | "reported" | "restored" | "fresh" | "waited"> & { decided?: string[] } {
+    private earlier(anchor: Anchor, output: AnalyzerOutput, root: string, changed: boolean, job: SemanticReviewJob, broken: NonNullable<ProbedMethod["broken"]>, differs: boolean): Pick<ProbedMethod, "earlier" | "reported" | "restored" | "fresh" | "added" | "additions" | "removed" | "mixed" | "waited"> & { decided?: string[] } {
         if (!changed) return { earlier: [] };
         const file = path.resolve(output.analysis.sourceFacts!.filePath), here = (d: { file: string; symbol: string }) => path.resolve(root, d.file) === file && d.symbol === anchor.method.symbol;
         const conflict = (d: Decision) => this.options.conflicting?.has(d.id) ?? false;
         // A decision about another method counts when this change was reported to break it.
         const known = output.memory.decisions.filter(d => d.status === "accepted" && (here(d.source) || conflict(d) && d.dependencies?.some(here))), reported = known.filter(conflict);
-        // One change is one question, about the decision it concerns. That one counts even if the review found that it still holds as worded.
+        // Only actual historical findings can reopen an earlier decision as a potential conflict; lexical similarity only prioritizes context.
         const subject = changeSubject(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? []);
         // Changed back to what was decided, perhaps written in another way: there is nothing to ask about that decision.
         const as = (d: Decision) => { const then = here(d.source) && d.semanticBaseline ? changeSubject(d.semanticBaseline.facts, job.versions?.after.facts ?? []) : undefined; return then?.unchanged === true; };
@@ -238,10 +240,19 @@ export class MethodProbe {
         // A decision that was just replaced still says what the warning was about.
         const settled = output.memory.decisions.filter(d => here(d.source) && (d.status === "accepted" || waited && d.status === "superseded"));
         const { open, decided } = newParts(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? [], settled), mixed = open.size > 0 && decided.size > 0;
-        const score = (d: Decision) => (conflict(d) && broken.some(({ then }) => d.source.symbol.startsWith(then + "(")) ? 20 : 0) + (conflict(d) || differs && !mixed && !as(d) ? concern(d, concerning(d, subject)) : 0);
+        // Names such as "getCondition" stand in older code too. What only the new step says tells whether a question is about it.
+        const added = addedCode(job.versions?.before?.facts ?? [], job.versions?.after.facts ?? [], settled);
+        // What is gone was wanted once. When no decision speaks of it and nothing took its place, that is what the change is about.
+        const removed = added.some(step => !step.kind) ? [] : addedCode(job.versions?.after.facts ?? [], job.versions?.before?.facts ?? [], settled).filter(step => !step.kind);
+        // The same condition written as an early return looks like a changed context. Next to a really new step only that one is new for certain, the rest is in `open`.
+        const certain = added.some(step => !step.kind) ? added.filter(step => !step.kind) : added, own = certain.map(step => step.code + " " + step.when).join(" ");
+        const fresh = added.length ? [...certain.flatMap(step => step.names), ...[...open].filter(name => !own.includes(name))] : [...open];
+        // A decision whose own statements are the same as before is not what the change is about.
+        const untouched = (d: Decision) => here(d.source) && !conflict(d) && checkRule(d, job.versions?.before?.facts ?? [], job.versions?.after.facts ?? []) === "kept";
+        const score = (d: Decision) => (conflict(d) && broken.some(({ then }) => d.source.symbol.startsWith(then + "(")) ? 20 : 0) + (conflict(d) || differs && !mixed && !as(d) && !untouched(d) ? concern(d, concerning(d, subject)) : 0);
         const ranked = [...known].sort((a, b) => score(b) - score(a) || Number(conflict(b)) - Number(conflict(a)));
-        const about = ranked[0] && score(ranked[0]) ? ranked[0] : reported.length === 1 ? reported[0] : undefined;
-        return { earlier: ranked.sort((a, b) => Number(b === about) - Number(a === about)).slice(0, 4).map(d => ({ id: d.id, text: d.requirement ?? d.reason, conflict: d === about })), ...(reported.length ? { reported: true } : {}), ...(restored ? { restored } : {}), ...(open.size ? { fresh: [...open] } : {}), ...(waited ? { waited } : {}),
+        const about = ranked.find(conflict);
+        return { earlier: ranked.sort((a, b) => Number(b === about) - Number(a === about)).slice(0, 4).map(d => ({ id: d.id, text: d.requirement ?? d.reason, conflict: conflict(d) })), ...(reported.length ? { reported: true } : {}), ...(restored ? { restored } : {}), ...(fresh.length ? { fresh } : {}), ...(added.length ? { added: added[0], additions: added, mixed } : {}), ...(removed.length ? { removed } : {}), ...(waited ? { waited } : {}),
             ...(mixed && !reported.length ? { decided: [...decided] } : {}) };
     }
 
@@ -321,8 +332,9 @@ export class MethodProbe {
 implementation detail: an order of steps, a condition, a call, or how this method and another one fit together. Find the evidence for it.
 The cases show what the method does on example inputs. They do not show how the rest of the project treats the same data.
 ${logic.length ? `The questions will be about these decisions behind its logic:
-${logic.map(item => `- ${item.decision} (${item.detail}). Worth knowing: ${item.look}`).join("\n")}
-Find out what each one means in this project: who depends on it, how other code does the same, what happens before and after. You do not have to find the reason, the developer will be asked for it.
+${logic.map(item => `- ${item.decision} (${item.detail}). The developer could have meant: ${item.alternatives.join("; or: ") || "this, or something else"}. They part here: ${item.unclear}. Worth knowing: ${item.look}`).join("\n")}
+Find the situation in which these behaviors give different results, and what the code really does there: with run() where an input decides, otherwise in the methods that call it, use the same data, undo it or repeat it.
+You do not have to find out which one is meant, the developer will be asked for it. What only shows with real servers, threads or databases cannot be run here: report which code guards against it, or that none does.
 ` : ""}Write 1 or ${MAX_FUNCTIONS} questions about the code, each with one function that finds the answer. ${alone ? `No other method of the project uses this data, so do not search for one:
 run data.after on inputs the cases leave out, such as zero, two conditions at once or a value exactly at a limit, and report the results that may surprise the developer.` : `Useful questions are, for example:
 - Which method relies on the value this method writes, or undoes what it does?

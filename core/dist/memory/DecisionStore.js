@@ -1,3 +1,4 @@
+import { withoutCollectors } from "../semantic/DecisionScope.js";
 import path from "node:path";
 import { readFile, writeFile, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -14,6 +15,9 @@ export class DecisionStore {
             if (memory.schemaVersion !== 1 || !Array.isArray(memory.decisions)) {
                 throw new Error("Invalid decision memory format.");
             }
+            for (const { contract } of memory.decisions)
+                if (contract?.scope?.subjects)
+                    contract.scope = withoutCollectors(contract.scope);
             return memory;
         }
         catch (error) {

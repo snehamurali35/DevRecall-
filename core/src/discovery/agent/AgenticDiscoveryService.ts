@@ -1,13 +1,18 @@
+import { methodText } from "../../semantic/DecisionScope.js";
 import path from "node:path";
 import type { AIProvider } from "../../ai/AIProvider.js";
 import type { GeneratedQuestion } from "../../ai/QuestionGenerator.js";
 import type { SupportedCheck } from "../../memory/MonitoringCondition.js";
+import type { InvestigationStep } from "../../models/Decision.js";
 import type { AnalyzerOutput, MethodFacts } from "../../models/Analysis.js";
 import { discoveryFingerprint } from "../DiscoveryEvidence.js";
-import { excerpt, logicPrompt, logicSchema, type LogicDecision } from "../SpecificQuestions.js";
+import { answers } from "../AnswerCheck.js";
+import { borderline, casesOf, excerpt, logicPrompt, logicSchema, type LogicDecision } from "../SpecificQuestions.js";
 import type { DependencyIndex, MethodEntry } from "../../dependencies/DependencyIndex.js";
 import { DiscoveryService, undecidedAnchors, DISCOVERY_BATCH_SIZE, MAX_BATCH_QUESTIONS, type Anchor, type DiscoveryAugment } from "../DiscoveryService.js";
 import { MethodProbe, isAccessor, type ProbeOptions } from "../MethodProbe.js";
+import { addedCode, type AddedCode } from "../../semantic/DeltaFacts.js";
+import { semanticFacts } from "../../semantic/SemanticEvidence.js";
 import { AGENT_TOOLS, AgentWorkspace, type AgentTool, type Lookup } from "./AgentWorkspace.js";
 
 export interface AgentStep {
@@ -36,9 +41,9 @@ export interface AgenticOptions {
 
 const DEFAULT_MAX_STEPS = 3;
 const MAX_INVALID = 2;
-const MAX_QUESTIONS_PER_METHOD = 3;
+const MAX_QUESTIONS_PER_METHOD = 5;
 /** Decisions asked about for one file, and how much of it the model reads at once. */
-const MAX_LOGIC = 3, MAX_FILE_CODE = 9000;
+const MAX_LOGIC = 5, MAX_FILE_CODE = 9000;
 
 function stepSchema(anchorIds: string[], symbols: string[], queries: string[]) {
     return {
@@ -112,7 +117,8 @@ export class AgenticDiscoveryService {
     /** One method at a time: a small model asks about details only when it does not have to divide its attention. */
     private async probeMethods(options: ProbeOptions, output: AnalyzerOutput, root: string, file: string, registeredChecks: SupportedCheck[],
                                catalogQuestions: GeneratedQuestion[], limit: number): Promise<GeneratedQuestion[]> {
-        const base = new DiscoveryService(this.provider), probe = new MethodProbe(this.provider, this.options.index, options), results: GeneratedQuestion[] = [];
+        const base = new DiscoveryService(this.provider), looked: InvestigationStep[] = [], results: GeneratedQuestion[] = [];
+        const probe = new MethodProbe(this.provider, this.options.index, { ...options, onStep: step => { looked.push({ question: step.question.slice(0, 300), ...(step.code ? { code: step.code.slice(0, 2000) } : {}), ...(step.params && Object.keys(step.params).length ? { inputs: step.params } : {}), outcome: step.outcome.slice(0, 500) }); options.onStep?.(step); } });
         this.options.index.update({ ...output.analysis.sourceFacts!, contentFingerprint: output.analyzedContentFingerprint ?? output.analysis.sourceFacts!.contentFingerprint });
         const old = new Map(options.before?.methods.map(method => [method.symbol, discoveryFingerprint(method)]));
         const changed = (anchor: { method: MethodFacts }) => options.before !== undefined && old.get(anchor.method.symbol) !== discoveryFingerprint(anchor.method);
@@ -123,25 +129,25 @@ export class AgenticDiscoveryService {
         const missed = logic.size ? eligible.filter(anchor => changed(anchor) && !logic.has(anchor)).slice(0, options.maxMethods) : [];
         if (missed.length) for (const [anchor, items] of await this.readLogic(options, output, missed, missed)) logic.set(anchor, items);
         const recentCovered = eligible.filter(changed).some(anchor => logic.has(anchor));
-        const anchors = eligible.sort((a, b) => rank(a) - rank(b)).filter(anchor => !logic.size || logic.has(anchor) || changed(anchor)).slice(0, options.maxMethods);
+        const anchors = eligible.sort((a, b) => rank(a) - rank(b)).slice(0, options.maxMethods);
         let failure: unknown, failed = 0;
         for (const anchor of anchors) {
             if (results.length >= limit || options.superseded?.()) break;
             try {
+                looked.length = 0;
                 const workspace = new AgentWorkspace(this.options.index, output.memory.decisions, [{ id: anchor.id, file, symbol: anchor.method.symbol }], this.options.isFresh);
                 await workspace.seedData(); await workspace.seedCallers(); await workspace.seedEmptyReferences();
                 const facts = workspace.extraFacts()[anchor.id] ?? [], sources = workspace.extraSources()[anchor.id] ?? [];
                 const decisions = logic.get(anchor) ?? [], { findings, ...probed } = await probe.probe(anchor, output, root, file, facts, decisions);
-                // Written another way and nothing else: no decision was made there.
-                if (logic.size && !decisions.length && !probed.changes.length) { options.onAsked?.(anchor.method.symbol); continue; }
                 const near = new Map([...sources, ...findings.map(finding => finding.source)].flatMap(source => source?.kind === "method" && source.file !== file && !/#(?:get|set|is|has)[A-Z]\w*\(/.test(source.symbol) ? [[source.symbol, source.file] as const] : []));
                 const code = (path: string, symbol: string, max: number) => excerpt(this.options.index.source(path)?.code ?? "", [symbol.replace(/\(.*$/, "").split("#").pop()!], max);
                 decisions.forEach(item => { item.around = [...near].slice(0, 3).map(([symbol, path]) => code(path, symbol, 1200)); });
                 if (options.superseded?.()) break;
-                results.push(...await base.generate(output, root, registeredChecks, catalogQuestions, Math.min(MAX_QUESTIONS_PER_METHOD, limit - results.length), {
+                const asked = await base.generate(output, root, registeredChecks, catalogQuestions, Math.min(MAX_QUESTIONS_PER_METHOD, limit - results.length), {
                     facts: { [anchor.id]: [...facts, ...findings.map(finding => finding.text)] }, sources: { [anchor.id]: [...sources, ...findings.map(finding => finding.source)] },
-                    probed: { [anchor.id]: probed }, ...(decisions.length || recentCovered && probed.reported ? { logic: { code: code(file, anchor.method.symbol, 4000), decisions } } : {}) }, [anchor.id]));
-                options.onAsked?.(anchor.method.symbol);
+                    probed: { [anchor.id]: { ...probed, looked: [...looked], ...(changed(anchor) ? { earlierCode: methodText(options.before!.code, options.before!.methods.find(method => method.symbol === anchor.method.symbol))?.text } : {}) } }, ...(decisions.length || recentCovered && probed.reported ? { logic: { code: code(file, anchor.method.symbol, 4000), decisions } } : {}) }, [anchor.id]);
+                results.push(...asked);
+                (!asked.length && decisions.some(item => item.refused) && options.onRefused ? options.onRefused : options.onAsked)?.(anchor.method.symbol);
             } catch (error) {
                 failure = error; failed++;
                 console.warn("DevRecall: discovery of " + anchor.method.symbol + " failed; continuing", String(error));
@@ -159,17 +165,82 @@ export class AgenticDiscoveryService {
         const own = new Set(source.methods.map(method => method.symbol)), other = (entries: MethodEntry[], says: string) => entries.filter(entry => !own.has(entry.method.symbol) && !isAccessor(entry)).map(entry => `${name(entry.method)} ${says}`);
         const around = eligible.flatMap(({ method }) => [...other(index.callers(source.filePath, method.symbol), "calls " + name(method)), ...[...new Set((method.dataAccesses ?? []).map(access => access.key))].flatMap(key => [...other(index.dataUsers(key, "write"), "sets " + short(key)), ...other(index.dataUsers(key, "read"), "reads " + short(key))])]);
         const code = excerpt(source.code, (recent.length ? recent : eligible).map(anchor => anchor.method.methodName), MAX_FILE_CODE), methods = [...new Set(eligible.map(anchor => name(anchor.method)))], flat = (text: string) => text.replace(/\s+/g, "");
+        // What nobody has decided yet follows from the code. A small model keeps coming back to the parts that are decided.
+        const added = new Map(recent.flatMap(anchor => {
+            const last = options.before?.methods.find(method => method.symbol === anchor.method.symbol), decisions = output.memory.decisions.filter(d => d.source.symbol === anchor.method.symbol && index.relative(source.filePath) === index.relative(d.source.file) && d.status === "accepted");
+            const steps = last ? addedCode(semanticFacts(last), semanticFacts(anchor.method), decisions) : [];
+            return steps.length ? [[anchor, { steps, rules: decisions.map(d => d.requirement ?? d.reason).join("\n") }] as const] : [];
+        }));
+        // What the code tells apart is computed, so that the model starts from what the business does and not from one line.
+        const here = output.memory.decisions.filter(d => index.relative(source.filePath) === index.relative(d.source.file) && ["accepted", "dismissed"].includes(d.status)), of = (anchor: Anchor) => here.filter(d => d.source.symbol === anchor.method.symbol), ruleOf = (d: typeof here[number]) => d.requirement ?? d.reason;
+        const toldApart = new Map(eligible.map(anchor => [anchor, casesOf(semanticFacts(anchor.method))] as const).filter(([, cases]) => cases.length)), line = ({ code, when }: { code: string; when: string }) => code + (when ? " " + when : " always");
+        const takenOut = new Map(recent.flatMap(anchor => {
+            const last = options.before?.methods.find(method => method.symbol === anchor.method.symbol), told = last ? casesOf(semanticFacts(last)) : [], steps = last && !added.get(anchor)?.steps.some(step => !step.kind) ? addedCode(semanticFacts(anchor.method), semanticFacts(last), of(anchor)).filter(step => !step.kind && told.some(item => item.code === step.code)) : [];
+            return steps.length ? [[anchor, steps] as const] : [];
+        }));
+        let purpose = "", policies: string[] = [];
+        const background = () => ({ ...(purpose ? { purpose } : {}), ...(policies.length ? { policies } : {}) });
+        const told = ({ code, when, kind, previousWhen }: AddedCode) => code + (when ? " " + when : "") +
+            (kind === "context" ? " (previous context: " + (previousWhen || "unconditional") + ")" : kind === "count" ? " (additional occurrence)" : kind === "guard" ? " (new condition)" : "");
+        const news = [...added].flatMap(([anchor, { steps }]) => steps.slice(0, MAX_LOGIC).map(step => name(anchor.method) + ": " + told(step)));
         try {
-            const reply = await this.provider.generate(logicPrompt(code, { methods, recentWork: recent.map(anchor => name(anchor.method)), aroundIt: [...new Set(around)].slice(0, 12),
-                alreadyDecided: output.memory.decisions.filter(d => own.has(d.source.symbol) && ["accepted", "dismissed"].includes(d.status)).slice(-8).map(d => (d.requirement ?? d.reason).slice(0, 200)) }, MAX_LOGIC), logicSchema(methods, MAX_LOGIC)) as { decisions?: LogicDecision[] } | null;
+            const reply = await this.provider.generate(logicPrompt(code, { methods, ...(toldApart.size ? { toldApart: [...toldApart].slice(0, 4).map(([anchor, cases]) => ({ method: name(anchor.method), cases: cases.map(item => line(item) + (answers(item.code, of(anchor).map(ruleOf)) ? " (decided)" : "")) })) } : {}),
+                ...(takenOut.size ? { takenOut: [...takenOut].flatMap(([anchor, steps]) => steps.slice(0, MAX_LOGIC).map(step => name(anchor.method) + ": " + told(step))) } : {}), ...(news.length ? { newAndUndecided: news } : {}), recentWork: recent.map(anchor => name(anchor.method)), aroundIt: [...new Set(around)].slice(0, 12),
+                alreadyDecided: output.memory.decisions.filter(d => own.has(d.source.symbol) && index.relative(source.filePath) === index.relative(d.source.file) && ["accepted", "dismissed"].includes(d.status)).slice(-8).map(d => (d.requirement ?? d.reason).slice(0, 200)) }, MAX_LOGIC), logicSchema(methods, MAX_LOGIC)) as { purpose?: unknown; policies?: Record<string, unknown>[]; decisions?: LogicDecision[] } | null;
+            if (typeof reply?.purpose === "string") purpose = reply.purpose.trim().slice(0, 600);
+            // What the model says about a case counts only when the code has that case.
+            policies = (Array.isArray(reply?.policies) ? reply.policies : []).filter(item => typeof item?.case === "string" && typeof item.policy === "string" && (item.case.match(/[A-Za-z_]\w{3,}/g) ?? []).some(word => new RegExp(`\\b${word}\\b`).test(code))).map(item => `${item.case}: ${item.policy}`.slice(0, 200)).slice(0, 8);
             for (const item of Array.isArray(reply?.decisions) ? reply.decisions.slice(0, MAX_LOGIC) : []) {
-                if (![item?.method, item?.decision, item?.detail, item?.unclear, item?.look].every(value => typeof value === "string") || !Array.isArray(item.reasons)) continue;
+                if (![item?.method, item?.decision, item?.detail, item?.unclear, item?.look].every(value => typeof value === "string") || !Array.isArray(item.alternatives)) continue;
+                Object.assign(item, background());
+                // The comparison may be worth a question, the case of two equal values is not.
+                if (borderline(item.decision, item.detail, code)) continue;
+                if (borderline(item.unclear, item.detail, code)) item.unclear = "What this is there for, and for whom";
+                item.alternatives = item.alternatives.filter(text => !borderline(String(text), item.detail, code));
                 // What is not in the code was made up.
                 const real = flat(code).includes(flat(item.detail)) || (item.detail.match(/\w+(?:\.\w+)+|\b[A-Z][A-Z0-9_]{2,}\b/g) ?? []).some(word => code.includes(word)), anchor = eligible.find(anchor => name(anchor.method) === item.method);
                 if (real && anchor) found.set(anchor, [...found.get(anchor) ?? [], item]);
             }
         } catch (error) { console.warn("DevRecall: the file could not be read as a whole; its methods are looked at one by one.", String(error)); }
-        try { options.onStep?.({ method: eligible[0].method.symbol, question: "Which decisions does the logic of this file rest on?", outcome: [...found.values()].flat().map(item => `${item.method}: ${item.decision}`).join("\n    ") || "none found" }); } catch { /* logging only */ }
+        for (const [anchor, { steps, rules }] of added) {
+            const about = (item: LogicDecision) => steps.some(step => step.names.some(word => (item.detail + item.decision).includes(word)));
+            // The other parts were decided earlier when the rules name every constant that shows them.
+            const items = found.get(anchor) ?? [], answered = (item: LogicDecision) => { const words = item.detail.match(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g); return words !== null && words.every(word => rules.includes(word)); };
+            const own = items.filter(about), rest = items.filter(item => !about(item) && !answered(item));
+            for (const step of steps) {
+                if (own.some(item => item.detail.includes(step.code) && (!step.when || item.detail.includes(step.when)))) continue;
+                own.push({ method: name(anchor.method), decision: `${name(anchor.method)}: ${told(step)}`, detail: step.code,
+                    unclear: step.kind === "count" ? "Whether repeated effects are intended or must happen once" :
+                        step.kind === "context" || step.kind === "guard" ? "Which cases must permit or prevent this behavior" :
+                        "Why this is done" + (step.when ? ", and why only in this case" : ""), alternatives: [], look: "Who depends on it", ...background() });
+            }
+            // Right after a decision was changed only the new part is open.
+            found.set(anchor, [...own, ...options.waited?.has(anchor.method.symbol) ? [] : rest].slice(0, MAX_LOGIC));
+        }
+        for (const anchor of eligible) {
+            const cases = toldApart.get(anchor) ?? [], rules = of(anchor).map(ruleOf), method = name(anchor.method), gone = (takenOut.get(anchor) ?? []).slice(0, 2), list = cases.map(line).join("; "), short = (code: string) => code.replace(/^.*?\(.*?([A-Z][A-Z0-9_]{2,})\)$/s, "$1"), full = (code: string) => /([\w$]+\.[A-Z][A-Z0-9_]*)\)$/.exec(code)?.[1] ?? short(code), join = (parts: string[]) => parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts.at(-1) : parts[0] ?? "", calls = cases.filter(item => /^[\w$.]+\(/.test(item.code)), by = calls[0]?.code.replace(/\(.*$/s, "");
+            // A small model comes back to what is decided, and to single lines. What the code is there for goes first.
+            const items = (found.get(anchor) ?? []).filter(item => item.level === "purpose" || !answers(item.detail, rules)).sort((a, b) => Number(b.level === "purpose") - Number(a.level === "purpose"));
+            /** One case next to the others, as a question that anybody can answer who knows what the code is there for. */
+            const plainly = (step: { code: string; when: string }, others: { code: string }[], there: boolean): LogicDecision["plain"] => ({ question: `${method} calls ${step.code.replace(/\(.*$/s, "")}${others.length ? ` for ${join(others.map(item => short(item.code)))}` : ""}${there ? `${others.length ? ", and" : ""} for ${short(step.code)}` : ""}. What has to come of it ${step.when.replace(/^if /, "when ")}?`.slice(0, 400), explanation: there ? `${short(step.code)} is a case of its own, and no decision speaks of it.` : `There is no ${short(step.code)} for this case, and no decision speaks of it.`, answers: [
+                { label: `Nothing of its own, no ${short(step.code)}`, rule: `${method} must not call ${step.code}`, fits: !there, ifBroken: "The case counts although it was decided that it does not." },
+                { label: `It counts as well, with ${short(step.code)}`, rule: `${method} must call ${step.code}${step.when ? " only " + step.when : ""}`, fits: there, ifBroken: "The case stays without a result although it was decided that it counts." }].sort((x, y) => Number(y.fits) - Number(x.fits)) });
+            const own: LogicDecision[] = gone.filter(step => !items.some(item => step.names.some(word => (item.detail + item.decision).includes(word)))).map(step => ({ level: "purpose", kind: "what counts", method, detail: step.code,
+                decision: `${method} does nothing of its own ${step.when.replace(/^if /, "when ") || "here"}: ${step.code} is not called.${list ? ` It does tell these cases apart: ${list}` : ""}`,
+                unclear: "What this case means to the people involved, next to the other cases, and what has to come of it", alternatives: ["Nothing of its own comes of this case", `It counts like the other cases, with ${step.code}`], look: "Who relies on this case",
+                plain: plainly(step, calls, false), ...background() }));
+            // The same for a case that is there and that nobody decided yet: the model may come back to a decided one.
+            for (const item of items) { const step = cases.find(one => one.code === item.detail && !answers(one.code, rules)); if (step && !item.plain && added.get(anchor)?.steps.some(one => !one.kind && one.code === step.code)) { item.level = "purpose"; item.plain = plainly(step, cases.filter(one => one !== step && /^[\w$.]+\(/.test(one.code)), true); } }
+            const asked = of(anchor).some(d => d.considerationId?.includes("logic-purpose-"));
+            if (cases.length && !own.length && !asked && !added.has(anchor) && !items.some(item => item.level === "purpose") && (recent.includes(anchor) || !recent.length)) own.push({ level: "purpose", kind: "what counts", method, detail: cases.map(item => item.code).join("; "),
+                decision: `${method} tells these cases apart: ${list}`, unclear: "What each case is there for, and what has to happen when somebody causes two of them at once", alternatives: ["Each case counts on its own, also together with others", "Only the most important case counts"], look: "What is done with the result",
+                // Branches that rule each other out never meet.
+                ...(calls.length > 1 && calls.length === cases.length && !cases.some(item => /\belse\b|\bcase\b|^switch/.test(item.when)) ? { plain: { question: `${method} calls ${by} for ${join(calls.map(item => short(item.code)))}, each in a case of its own. What has to happen when more than one of these cases applies?`.slice(0, 400), explanation: "The code looks at each case by itself. No decision says how they belong together.", answers: [
+                    { label: "Each case counts on its own", rule: `${method} must call ${by} for every case that applies, so ${join(calls.map(item => full(item.code)))} can come together`.slice(0, 380), fits: true, ifBroken: "One case hides another one that happened as well." },
+                    { label: "Only one of them counts", rule: `${method} must call ${by} for only one of ${join(calls.map(item => full(item.code)))}, even when several cases apply`.slice(0, 380), fits: false, ifBroken: "The same work counts more than once." }] } } : {}), ...background() });
+            if (own.length || items.length) found.set(anchor, [...own, ...items].slice(0, MAX_LOGIC)); else found.delete(anchor);
+        }
+        try { options.onStep?.({ method: eligible[0].method.symbol, question: "What is this file for, and which decisions does its logic rest on?", outcome: [purpose, ...policies].filter(Boolean).map(text => text + "\n    ").join("") + [...found.values()].flat().map(item => `${item.method}: ${item.decision}`).join("\n    ") || "none found" }); } catch { /* logging only */ }
         return found;
     }
 

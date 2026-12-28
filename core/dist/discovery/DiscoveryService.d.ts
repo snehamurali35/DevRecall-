@@ -1,7 +1,9 @@
 import type { AIProvider } from "../ai/AIProvider.js";
 import type { GeneratedQuestion } from "../ai/QuestionGenerator.js";
 import type { AnalyzerOutput, MethodFacts } from "../models/Analysis.js";
+import type { InvestigationStep } from "../models/Decision.js";
 import type { SupportedCheck } from "../memory/MonitoringCondition.js";
+import type { AddedCode } from "../semantic/DeltaFacts.js";
 import type { InvestigatedSource } from "./Provenance.js";
 import type { MethodCase } from "./MethodCases.js";
 import { type LogicDecision } from "./SpecificQuestions.js";
@@ -163,10 +165,20 @@ export interface ProbedMethod {
     restored?: boolean;
     /** Names of what changed and no decision speaks of, when something changed that is decided as well or nothing is decided. */
     fresh?: string[];
+    /** The first new step no decision speaks of. `mixed`: the rest of the change is decided. */
+    added?: AddedCode;
+    additions?: AddedCode[];
+    mixed?: boolean;
+    /** Steps that are gone, and no decision speaks of them. */
+    removed?: AddedCode[];
     /** The change waited for a choice about a warning. What the warning was not about has not been asked yet. */
     waited?: boolean;
     /** More runs, to test the rules of the answers on. */
     trials?: MethodCase[];
+    /** The functions written to look into it, and what came out. */
+    looked?: InvestigationStep[];
+    /** The method before the change. */
+    earlierCode?: string;
     /** Something this and another method did together before the change and no longer do. */
     broken?: {
         then: string;

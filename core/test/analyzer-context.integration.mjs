@@ -629,6 +629,7 @@ test("real run: refund-both-updated states what the job does now, and a contradi
         const prompts = [];
         const provider = {generate:async (prompt,schema) => {
             if (schema.properties.enough) return {enough:true,missing:"",questions:[]};
+            if (schema.properties.statements) return {statements:[]};
             prompts.push(prompt);
             const {facts,decisionId} = JSON.parse(prompt.split("INPUT:\n")[1]).reviews[0];
             const pick = letter => Object.keys(facts).find(id => id.replace(/^J1\./,"").startsWith(letter));
@@ -702,4 +703,20 @@ test("a change against a decision works alike for many kinds of rules", {timeout
     }
     // An annotation the analyzer cannot resolve is part of the behavior.
     assert.equal(changeSubject(["Unresolved annotation: Transactional"],[]).unchanged,false);
+});
+
+test("real run: a rule about a local list and a report that may be missing is tested, not thrown away", {timeout:120000}, async () => {
+    const {checkRule}=await import("../dist/semantic/AnalysisSandbox.js"), {analysisData}=await import("../dist/semantic/AnalysisData.js");
+    const block=(guard,name)=>`        if (${guard}) {\n            awards.add(ActionType.${name});\n        }\n`, up="report.getFood() > earlier.getFood()", filled=block(up,"FRIDGE_FILLED"), dirty=block('!earlier.getCondition().equals("dirty") && report.getCondition().equals("dirty")',"REPORTED_DIRTY");
+    const body=`package demo;\n\npublic class Rules {\n    public List<ActionType> awards(Report report, Report earlier) {\n        List<ActionType> awards = new ArrayList<>();\n        if (earlier == null) {\n            awards.add(ActionType.FRIDGE_REPORT);\n            return awards;\n        }\n${filled}${dirty}        awards.add(ActionType.FRIDGE_REPORT);\n        return awards;\n    }\n}\n`;
+    const report={"Report.java":"package demo;\n\npublic class Report {\n    private int food;\n    private String condition;\n\n    public int getFood() {\n        return food;\n    }\n\n    public String getCondition() {\n        return condition;\n    }\n}\n"};
+    const item=(id,edits)=>({id,set:"questions",expect:"harmless",kind:"question",evidence:"changed method",at:["Rules","awards"],requirement:"Rules#awards must reward ActionType.FRIDGE_FILLED only if "+up,files:{...report,"Rules.java":body},edits:[["Rules",...edits]]});
+    const entries=await prepare([item("dirty-block-deleted",[dirty,""]),item("food-reward-deleted",[filled,""]),item("food-rule-widened",[up,"report.getFood() > 0"])]);
+    const more=`values["report.getFood()"] > values["earlier.getFood()"]`, reward=`result.calls.includes("awards.add(ActionType.FRIDGE_FILLED)")`;
+    const outcome=async(entry,rule)=>{ const {jobs,index}=planCase(entry); return (await checkRule(rule,await analysisData(jobs[0],index))); };
+    for (const rule of [`${more} ? ${reward} : true`,`${more} ? true : !${reward}`]) assert.equal((await outcome(entries[0],rule)).kind,"holds",rule);
+    assert.equal((await outcome(entries[1],`${more} ? ${reward} : true`)).kind,"broken");
+    assert.equal((await outcome(entries[2],`${more} ? true : !${reward}`)).kind,"broken");
+    // Another call on the same list is another call.
+    assert.equal((await outcome(entries[0],`${more} ? result.calls.includes("awards.add(ActionType.OTHER)") : true`)).kind,"unusable");
 });

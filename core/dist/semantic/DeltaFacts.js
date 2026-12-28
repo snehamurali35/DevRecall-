@@ -209,7 +209,7 @@ const wordsOf = (text) => new Set((text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").r
 const tokens = (code) => new Set([...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]).filter(text => /\w{2,}/.test(text))
     .concat((code.replace(/"(?:[^"\\]|\\.)*"/g, "").match(/[A-Za-z_$][\w$]*(?=\()|\b[A-Z][\w$]*/g) ?? [])));
 const inside = (fact) => fact.replace(/ \[inside .*$/, "");
-const GETTER = /(?:^|\.)(?:get|is|has)[A-Z]\w*$/;
+export const GETTER = /(?:^|\.)(?:get|is|has)[A-Z]\w*$/;
 /** Calls whose order among each other is different now. */
 export function swapped(before, after) {
     const shared = before.filter(call => after.includes(call) && !GETTER.test(call));
@@ -304,7 +304,7 @@ export function changeSubject(before, after) {
         whole: names.size > 0 && read, unchanged: names.size === 0 && read && !relocated.length && counted.every(same) };
 }
 /** The rule without its reason and without the example that shows it. */
-const ruleOf = (decision) => (decision.requirement ?? decision.reason).replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/; with .+? it (?:calls|returns|throws|does|makes) .*$/s, "").replace(/^[\w$.]+#\w+(?= must\b)/, "");
+export const ruleOf = (decision) => (decision.requirement ?? decision.reason).replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/; with .+? it (?:calls|returns|throws|does|makes) .*$/s, "").replace(/^[\w$.]+#\w+(?= must\b)/, "");
 /** 10: the decision names what changed. 5: it is about the same property. 0: nothing shows that it is concerned. */
 export function concern(decision, names) {
     const rule = ruleOf(decision), said = new Set(rule.match(IDENTIFIER) ?? []);
@@ -346,7 +346,7 @@ export function newParts(before, after, decisions) {
     const version = (fact, other, own, others) => kind(fact) === kind(other) && ([own, others].every(list => list.filter(item => kind(item) === kind(fact)).length === 1) || alike(inside(fact).replace(/^Business: [^:]+: /, ""), inside(other).replace(/^Business: [^:]+: /, "")));
     const parts = [...gone.map(fact => [...new Set([...said(fact), ...come.filter(other => version(fact, other, gone, come)).flatMap(said)])]), ...come.filter(other => !gone.some(fact => version(fact, other, gone, come))).map(said)], together = new Set(parts.flat());
     // What a decision says about unchanged statements covers no change.
-    const relevant = decisions.filter(decision => !statementKept(decision, subject, before, after));
+    const relevant = decisions.filter(decision => checkRule(decision, before, after) !== "kept");
     for (const part of [...parts, ...[...names].filter(name => !together.has(name)).map(name => [name])]) {
         const known = relevant.some(decision => { const rule = ruleOf(decision); return concern({ requirement: rule, reason: rule, dataKeys: decision.dataKeys }, new Set(part)) > 0 || !silentAbout({ requirement: rule, reason: "" }, part); });
         for (const name of part)
@@ -356,29 +356,212 @@ export function newParts(before, after, decisions) {
         open.delete(name);
     return { open, decided };
 }
+/** Compare occurrence counts and contexts, not a set of call names. Only brand-new subjects
+ * can produce automatic new-step drafts; other changes are investigation candidates. */
+export function addedCode(before, after, decisions) {
+    if (![before, after].every(facts => facts.includes(BUSINESS_COMPLETE)))
+        return [];
+    const steps = (facts) => facts.flatMap(fact => {
+        const m = /^Business: (Invocation|Assignment|Throw|Return|Guard|Loop condition|Switch selector): (.+?)(?: \[inside (.+)\])?$/.exec(fact);
+        return m && m[2] !== "void" ? [{ kind: m[1], code: m[2], when: m[3] ?? "" }] : [];
+    });
+    const old = steps(before), now = steps(after), unmatched = [...old], additions = [];
+    const same = (a, b) => a.kind === b.kind && a.code === b.code;
+    for (const step of now) {
+        const at = unmatched.findIndex(other => same(step, other) && other.when === step.when);
+        if (at >= 0)
+            unmatched.splice(at, 1);
+        else
+            additions.push(step);
+    }
+    const found = [];
+    for (const step of additions) {
+        const { code, when } = step;
+        if (/^(?:System\.(?:out|err)|log(?:ger)?)\./i.test(code) || step.kind === "Invocation" && GETTER.test(code.replace(/\(.*$/s, "")))
+            continue;
+        const at = unmatched.findIndex(other => same(step, other));
+        const previous = at < 0 ? undefined : unmatched.splice(at, 1)[0];
+        const kind = previous ? "context" : old.some(other => same(step, other)) ? "count" :
+            /^(?:Guard|Loop condition|Switch selector)$/.test(step.kind) ? "guard" : undefined;
+        // A replaced value belongs to the existing logic, not a newly introduced effect.
+        if (!kind && unmatched.some(other => other.kind === step.kind && alike(other.code, code)))
+            continue;
+        const names = [...new Set(code.match(/\b[A-Z]\w*\.[A-Z][A-Z0-9_]+\b|\b[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+(?=\()|\b[A-Z]\w*(?:Exception|Error)\b/g) ?? [])]
+            .filter(name => kind || !before.some(fact => fact.startsWith("Business: ") && fact.includes(name)))
+            .map(name => /^[A-Z]\w*\.[A-Z]/.test(name) ? lastName(name) : name);
+        if (!names.length && step.kind === "Assignment") {
+            const target = /^([\w$.]+)\s*[-+*/]?=/.exec(code)?.[1];
+            if (target)
+                names.push(target);
+        }
+        if (!names.length && kind)
+            names.push(...[...new Set(code.match(/[A-Za-z_$][\w$]*/g) ?? [])].filter(word => !/^(?:true|false|null|this)$/.test(word)).slice(0, 4));
+        if (!names.length || decisions.some(decision => names.some(name => exact(name).test(ruleOf(decision)) || /^[A-Z][A-Z0-9_]+$/.test(name) && new RegExp("(?<![\\w$])" + name + "(?![\\w$])").test(ruleOf(decision)))))
+            continue;
+        found.push({ code, when, names, ...(kind ? { kind } : {}), ...(previous ? { previousWhen: previous.when } : {}) });
+    }
+    return found;
+}
+/** What a rule names in code: conditions, calls, constants, exceptions and texts. What is passed to a call is not what the rule is about. */
+export function namedCode(rule) {
+    const code = new Set();
+    let words = rule.replace(/(?<=\(|[=!]= ?)'([^']*)'/g, '"$1"').replace(/(\)|\b[a-z][\w$]*) is (not )?null\b/g, (_, value, not) => `${value} ${not ? "!" : "="}= null`);
+    for (const pattern of [/[\w$]+(?:\.[\w$]+)*(?:\([^()]*\))?(?:\.equals\([^()]*\)|\s*(?:[=!]=|[<>]=?)\s*(?:"[^"]*"|[\w$.]+(?:\(\))?))/g, /[\w$]+(?:\.[\w$]+)*\([^()]*\)?/g, /"[^"]+"/g,
+        /\b[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+/g, /\b[A-Z]\w*\.[A-Z][A-Z0-9_]+\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\b[A-Z]\w*(?:Exception|Error)\b/g])
+        words = words.replace(pattern, found => { const text = found.replace(/\.$/, ""); code.add(/^[\w$.]+\(/.test(text) && !/\.equals\(|[=<>]/.test(text) ? text.replace(/\(.*$/s, "(") : text); return " "; });
+    return { code: [...code], words };
+}
+/** The statements of a method in their order. A catch block says what it catches. */
+function statementsOf(facts) {
+    let caught = "";
+    return facts.filter(fact => fact.startsWith("Business: ")).map(fact => { caught = /^Business: Catch: ([\w$.| ]+)/.exec(fact)?.[1]?.trim() ?? caught; return fact.slice(10).replace(/(\[inside (?:.* > )?)catch\b/, (_, start) => `${start}catch ${caught}`); });
+}
+/** What a developer or a model can choose from when a rule names no code. */
+export const ruleLines = (facts) => [...new Set(statementsOf(facts))];
+const plain = (line) => line.replace(/ \[inside .*$/, "");
+export const exact = (text) => new RegExp((/^[\w$]/.test(text) ? "(?<![\\w$.])" : "") + text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + (/[\w$]$/.test(text) ? "(?![\\w$])" : ""));
+const isCondition = (rule) => /\b(?:only|if|unless|when|before|after|until)\b/i.test(rule);
+/** The statements a rule is about, and those that decide what their conditions and values are. */
+function partOf(lines, code, rule, picked) {
+    const said = lines.map(line => code.filter(text => picked ? plain(line) === text : exact(text).test(line)));
+    // Of several places that say the same, those count that also say something else of the rule.
+    const own = lines.filter((_, i) => said[i].some(text => said[i].length > 1 || !said.some(other => other.length > 1 && other.includes(text))));
+    const made = new Set(lines.flatMap(line => /^Local initialization: ([\w$]+) = new /.exec(line)?.[1] ?? [])), names = (text) => (text.replace(/"[^"]*"/g, "").match(/(?<![\w$.])[a-z_$][\w$]*(?![\w$(])/g) ?? []);
+    // What goes into another call only tells how a value came about, not what it is.
+    const used = new Set(), queue = [], passed = new Set(), use = (text, given = "") => { for (const name of names(text))
+        if (!used.has(name)) {
+            used.add(name);
+            queue.push(name);
+        } for (const name of names(given))
+        passed.add(name); };
+    for (const line of own) {
+        const call = /^Invocation: ([^(]*)\((.*)\)$/s.exec(plain(line));
+        for (const guard of line.slice(plain(line).length).matchAll(/(?:if|else) (.+?)(?= > (?:if|else|loop|catch|finally)\b|\]$)/g))
+            use(guard[1]);
+        // A rule about when something is called says nothing about the values passed to it.
+        if (!call)
+            use(plain(line).replace(/^[^:]+: (?:[\w$]+ [-+*/]?= )?/, ""));
+        else if (!isCondition(rule))
+            use(call[2]);
+    }
+    const last = lines.lastIndexOf(own[own.length - 1]), values = [];
+    for (let name = queue.shift(); name; name = queue.shift())
+        for (const [i, line] of lines.entries())
+            if ((i < last || /\bloop\b/.test(line)) && !own.includes(line) && !values.includes(line) && (exact(name).test(/^(?:Local initialization|Assignment): ([\w$.]+)/.exec(line)?.[1] ?? "") ||
+                made.has(name) && line.startsWith(`Invocation: ${name}.`) && !/^Invocation: [\w$]+\.(?:get|is|has|size|contains)\w*\(/.test(line))) {
+                values.push(line);
+                const value = plain(line).replace(/^[^=(]*[=(]/, "");
+                use(value.replace(/(?<=[\w$])\(.*\)/s, "()"), value);
+            }
+    const far = lines.filter(line => !own.includes(line) && !values.includes(line) && [...passed].some(name => !used.has(name) && exact(name).test(/^(?:Local initialization|Assignment): ([\w$.]+)/.exec(line)?.[1] ?? "")));
+    return { own, far, values: lines.filter(line => values.includes(line)), last, objects: new Set(own.flatMap(line => names(plain(line))).filter(name => made.has(name))),
+        exits: lines.slice(0, last).filter(line => /^(?:Return|Throw): /.test(line) && !own.includes(line)) };
+}
+/** A statement the model picked has to speak of what the rule speaks of, and no changed one may do so more. Otherwise a wrong pick would hide a conflict. */
+function fits(rule, picked, before, after) {
+    const [old, now] = [statementsOf(before), statementsOf(after)], times = (lines, line) => lines.filter(other => other === line).length, words = wordsOf(rule);
+    const shared = (lines) => Math.max(0, ...lines.map(line => [...wordsOf(plain(line))].filter(word => words.has(word)).length));
+    return shared(picked) > 0 && shared(picked) >= shared([...old, ...now].filter(line => times(old, line) !== times(now, line)));
+}
+/** An early exit that is only taken in cases in which there was one before. */
+const narrower = (exit, old) => {
+    const cases = (line) => (/if (.*)\]$/.exec(line)?.[1] ?? "").split(" || ");
+    return old.some(other => plain(other) === plain(exit) && cases(exit).every(text => text && cases(other).includes(text)));
+};
 /**
- * True when the decision names a constant, such as ActionType.FRIDGE_REPORT, and every statement with it is the same, in the same place.
- * The same call with another constant next to it is another statement.
+ * Checks in the code whether a change can concern a rule at all. "kept": the statements the rule is about, their conditions, the values in them
+ * and the ways to get there are as before. "changed": one of them is not. "open": the code does not show what the rule is about.
+ * "unread": the facts do not hold the whole method.
+ * `picked` are the statements of a rule in business words.
  */
-export function statementKept(decision, subject, before, after) {
-    const rule = ruleOf(decision), constants = [...new Set(rule.match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|(?<=\b[A-Z][\w$]*\.)[A-Z][A-Z0-9_]+\b/g) ?? [])];
-    if (!constants.length || ORDER.test(rule.replace(/[\w$]+(?:\.[\w$]+)+/g, "")) || ![before, after].every(facts => facts.includes(BUSINESS_COMPLETE)))
-        return false;
-    const [old, now] = [before, after].map(facts => facts.filter(fact => fact.startsWith("Business: "))), equal = (keep) => old.filter(keep).join("\n") === now.filter(keep).join("\n");
-    const has = (fact) => constants.some(name => new RegExp("\\b" + name + "\\b").test(fact)), callee = (fact) => /^Business: Invocation: ([\w$.]+)\(/.exec(fact)?.[1];
-    const own = new Set(old.filter(has).flatMap(fact => callee(fact) ?? []));
-    // Returns, exceptions, loops and assignments decide whether it is reached and what it acts on.
-    if (!constants.every(name => old.some(fact => new RegExp("\\b" + name + "\\b").test(fact))) || old.some(fact => has(fact) && /\bloop\b/.test(fact)) || !own.size || !equal(has) || !equal(fact => !/^Business: (?:Guard|Invocation): /.test(fact)))
-        return false;
-    const other = [...old.filter(fact => !now.includes(fact)), ...now.filter(fact => !old.includes(fact))].filter(fact => fact.startsWith("Business: Invocation: "));
-    if (other.some(fact => { const call = callee(fact); return !(call && own.has(call)) && !/\.(?:equals|(?:get|is|has)[A-Z]\w*)\([^()]*\)(?: \[|$)/.test(fact); }))
-        return false;
-    const rest = (facts) => facts.slice(facts.map(has).lastIndexOf(true)).join("\n");
-    // What stands in the statement or its condition is the same there. Elsewhere it belongs to another statement.
-    const kept = old.filter(has).join("\n"), names = new Set([...subject.names].filter(name => !kept.includes(name)));
-    if (/\b(?:start|begin|beginning)\b/i.test(rule) || /\b(?:end|last|finally)\b/i.test(rule) && rest(old) !== rest(now))
-        return false;
-    return !concern(decision, names) && silentAbout(decision, names);
+export function checkRule(decision, before, after, picked) {
+    const rule = ruleOf(decision), named = namedCode(rule), code = picked?.map(plain) ?? named.code;
+    if (![before, after].every(facts => facts.includes(BUSINESS_COMPLETE)))
+        return "unread";
+    if (!code.length)
+        return "open";
+    const [old, now] = [statementsOf(before), statementsOf(after)], subject = changeSubject(before, after);
+    const [was, is] = [partOf(old, code, rule, Boolean(picked)), partOf(now, code, rule, Boolean(picked))];
+    if (!code.every(text => old.some(line => picked ? plain(line) === text : exact(text).test(line))) || /\b(?:start|begin|beginning)\b/i.test(rule))
+        return "open";
+    const differ = (a, b) => a.join("\n") !== b.join("\n");
+    if (onlyOrder(rule)) {
+        const order = (lines) => lines.filter(line => /^Invocation: /.test(line) && code.some(text => picked ? plain(line) === text : exact(text).test(plain(line).slice(12).replace(/\(.*$/s, "("))));
+        if (differ(order(old), order(now)) || differ(was.values, is.values) || differ(was.exits, is.exits))
+            return "changed";
+        // A call can stay in textual order but be skipped through a new guard, loop or catch.
+        const control = (lines) => lines.filter(line => /^(?:Guard|Loop condition|Switch selector|Catch|Throw|Return): /.test(line));
+        if (differ(control(old), control(now)))
+            return "open";
+    }
+    else {
+        if (differ(was.own, is.own) || differ(was.values, is.values))
+            return "changed";
+        // A condition on something the rule names, which its own statements only pass on: "not without customer.getEmail()".
+        const guards = (lines, than) => lines.filter(line => /^(?:Guard|Loop condition|Switch selector): /.test(line) && !than.includes(line)), decides = [...was.own, ...is.own].map(line => /^(?:Invocation|Assignment|Local initialization): /.test(line) ? line.slice(plain(line).length) : line).join("\n");
+        if ([...guards(old, now), ...guards(now, old)].some(line => code.some(text => !picked && text.includes("(") && exact(text).test(line) && !exact(text).test(decides))))
+            return "changed";
+        if (/\b(?:end|last|finally)\b/i.test(rule) && differ(old.slice(was.last), now.slice(is.last)))
+            return "changed";
+        if (is.exits.some(exit => !was.exits.includes(exit) && !narrower(exit, was.exits)))
+            return "changed";
+        // awards.clear() after awards.add(...), or awards handed to something new.
+        const callee = (line) => line.replace(/\(.*$/s, ""), own = new Set(was.own.map(callee)), receivers = [...own].flatMap(call => /^Invocation: ([\w$.]+)\.[\w$]+$/.exec(call)?.[1] ?? []);
+        const undoes = (line) => receivers.some(name => callee(line).startsWith(`Invocation: ${name}.`) && /\.(?:clear|remove|retain|reset|poll|pop)\w*$/.test(callee(line))) ||
+            [...was.objects].some(name => new RegExp(`^Invocation: ${name}\\.(?!(?:get|is|has|size|contains)\\w*\\()|[(,] ?${name}[,)]`).test(line));
+        if (now.some(line => !old.includes(line) && line.startsWith("Invocation: ") && !own.has(callee(line)) && undoes(line)))
+            return "changed";
+    }
+    const constants = (facts) => facts.filter(fact => /^Constant used: /.test(fact) && [...was.own, ...was.values].some(line => exact(/^Constant used: (?:.*\.)?([\w$]+) =/.exec(fact)[1]).test(line)));
+    if (differ(constants(before), constants(after)))
+        return "changed";
+    if (!onlyOrder(rule) && differ(was.far, is.far) || picked && !fits(rule, picked, before, after))
+        return "open";
+    // What the rule says besides may be about the rest of the change.
+    const rest = { requirement: picked ? rule : named.words, reason: "" }, own = was.own.join("\n");
+    return silentAbout(rest, picked ? [...changedWords(before, after)] : [...subject.names].filter(name => !own.includes(name))) ? "kept" : "open";
+}
+/** What the rule demands no longer happens for some inputs, or what it forbids now does. Found by running both versions, not by a model. */
+export function seenToBreak(decision, before, after, runs) {
+    const rule = ruleOf(decision), { code } = namedCode(rule), forbids = /\b(?:only|not|never|unless|without|no)\b/i.test(rule);
+    if (onlyOrder(rule))
+        return undefined;
+    // Next to a constant the call says little: awards.add(...) stands there for every award.
+    const done = statementsOf(before).filter(line => line.startsWith("Invocation: ")).map(plain), constants = code.filter(text => /^(?:\w+\.)?[A-Z][A-Z0-9_]+$/.test(text) && done.some(line => exact(text).test(line)));
+    const says = constants.length ? (call) => constants.some(text => exact(text).test(call)) : (call) => code.some(text => text.endsWith("(") && !GETTER.test(text.slice(0, -1)) && call.replace(/\(.*$/s, "").split(".").pop() === lastName(text.slice(0, -1)));
+    // Gone from the whole method, and not moved into another one of the class.
+    const [old, now] = [statementsOf(before), statementsOf(after)].map(lines => lines.filter(line => line.startsWith("Invocation: ")).map(plain)), calls = (lines, text) => lines.some(line => exact(text).test(line));
+    const missing = forbids || now.some(line => /^Invocation: \w+\(/.test(line) && !old.includes(line)) ? undefined : (constants.length ? constants : code.filter(text => text.endsWith("(") && !GETTER.test(text.slice(0, -1)))).find(text => calls(old, text) && !calls(now, text));
+    if (missing)
+        return `The recorded version ${constants.length ? "uses" : "calls"} ${missing.replace(/\($/, "")}, the current one no longer does.`;
+    const found = (forbids ? runs.started : runs.stopped)?.find(({ call }) => says(call));
+    return found && `With ${found.inputs}, the ${forbids ? "current" : "recorded"} version calls ${found.call}, the ${forbids ? "recorded" : "current"} one does not.`;
+}
+/**
+ * The same for a rule about another method than the one that changed. Its own code is as before, so it can only be concerned
+ * when that calls the changed method and gets something else back, or when less is done there.
+ */
+export function checkRuleOfCaller(decision, own, method, before, after, picked) {
+    const rule = ruleOf(decision), named = namedCode(rule), code = picked?.map(plain) ?? named.code, lines = statementsOf(own);
+    if (!own.includes(BUSINESS_COMPLETE))
+        return "unread";
+    if (!code.length || !/^[\w$.]+#\w+ must\b/.test(decision.requirement ?? decision.reason) || !code.every(text => lines.some(line => picked ? plain(line) === text : exact(text).test(line))))
+        return "open";
+    if (picked && !fits(rule, picked, before ?? [], after))
+        return "open";
+    const part = partOf(lines, code, rule, Boolean(picked)), call = new RegExp(`(?<![\\w$])${method.replace(/\$/g, "\\$")}\\(`);
+    // "Only if history.write(id, awards) returns true" says nothing about which awards are written, as long as nothing else in the rule does.
+    const bare = lines.map(line => line.replace(/(?<=(?:\bif|Guard:) .*[\w$]\.[\w$]+)\((?:[^()]|\([^()]*\))*\)/g, "()")), pieces = code.map(text => text.replace(/\(.*$/s, "("));
+    const direct = !picked && isCondition(rule) && code.every(text => text.endsWith("(")) ? partOf(bare, pieces, rule, false) : part;
+    if (![...direct.own, ...direct.values].some(line => call.test(line)))
+        return "kept";
+    if (!before || ![before, after].every(facts => facts.includes(BUSINESS_COMPLETE)))
+        return "unread";
+    const subject = changeSubject(before, after), done = (facts) => counts([...facts].filter(fact => !/(?:^|\.)(?:get|set|is|has|add)[A-Z]?\w* = /.test(fact))), [old, now] = [done(before), done(after)];
+    if ([...old].some(([name, count]) => (now.get(name) ?? 0) < count) || !silentAbout({ requirement: picked ? rule : named.words, reason: "" }, subject.names))
+        return "open";
+    const results = (facts) => { const all = statementsOf(facts), ends = all.filter(line => /^(?:Return|Throw|Catch): (?!void)/.test(line)).map(plain); const { own, values } = partOf(all, ends, "", true); return [...own, "", ...values].join("\n"); };
+    return onlyOrder(rule) || results(before) === results(after) ? "kept" : "changed";
 }
 /** True when everything the decision speaks of is as before, so that a change which is about something else cannot break it. */
 export function untouched(decision, subject, before) {

@@ -15,6 +15,7 @@ export declare function compareFacts(recorded: string[], current: string[], inte
     logic: import("./LogicModel.js").LogicDelta | undefined;
     hasVisibleChange: boolean;
 };
+export declare const GETTER: RegExp;
 /** Calls whose order among each other is different now. */
 export declare function swapped(before: string[], after: string[]): Set<string>;
 interface Subject {
@@ -39,6 +40,8 @@ interface Subject {
  */
 export declare function changeSubject(before: readonly string[], after: readonly string[]): Subject;
 type Intent = Pick<Decision, "requirement" | "reason" | "dataKeys">;
+/** The rule without its reason and without the example that shows it. */
+export declare const ruleOf: (decision: Intent) => string;
 /** 10: the decision names what changed. 5: it is about the same property. 0: nothing shows that it is concerned. */
 export declare function concern(decision: Intent, names: ReadonlySet<string>): number;
 /** The changed names this rule can be about: another order says nothing to a rule about a condition, another argument nothing to a rule about the order. */
@@ -55,11 +58,49 @@ export declare function newParts(before: readonly string[], after: readonly stri
     open: Set<string>;
     decided: Set<string>;
 };
+/** A new lexical step or changed reach context. A candidate, not a proved behavior change. */
+export interface AddedCode {
+    code: string;
+    when: string;
+    names: string[];
+    kind?: "count" | "context" | "guard";
+    previousWhen?: string;
+}
+/** Compare occurrence counts and contexts, not a set of call names. Only brand-new subjects
+ * can produce automatic new-step drafts; other changes are investigation candidates. */
+export declare function addedCode(before: readonly string[], after: readonly string[], decisions: Intent[]): AddedCode[];
+/** What a rule names in code: conditions, calls, constants, exceptions and texts. What is passed to a call is not what the rule is about. */
+export declare function namedCode(rule: string): {
+    code: string[];
+    words: string;
+};
+/** What a developer or a model can choose from when a rule names no code. */
+export declare const ruleLines: (facts: readonly string[]) => string[];
+export declare const exact: (text: string) => RegExp;
+export type ClaimCheck = "kept" | "changed" | "open" | "unread";
 /**
- * True when the decision names a constant, such as ActionType.FRIDGE_REPORT, and every statement with it is the same, in the same place.
- * The same call with another constant next to it is another statement.
+ * Checks in the code whether a change can concern a rule at all. "kept": the statements the rule is about, their conditions, the values in them
+ * and the ways to get there are as before. "changed": one of them is not. "open": the code does not show what the rule is about.
+ * "unread": the facts do not hold the whole method.
+ * `picked` are the statements of a rule in business words.
  */
-export declare function statementKept(decision: Intent, subject: ReturnType<typeof changeSubject>, before: readonly string[], after: readonly string[]): boolean;
+export declare function checkRule(decision: Intent, before: readonly string[], after: readonly string[], picked?: readonly string[]): ClaimCheck;
+/** What the rule demands no longer happens for some inputs, or what it forbids now does. Found by running both versions, not by a model. */
+export declare function seenToBreak(decision: Intent, before: readonly string[], after: readonly string[], runs: {
+    stopped?: {
+        call: string;
+        inputs: string;
+    }[];
+    started?: {
+        call: string;
+        inputs: string;
+    }[];
+}): string | undefined;
+/**
+ * The same for a rule about another method than the one that changed. Its own code is as before, so it can only be concerned
+ * when that calls the changed method and gets something else back, or when less is done there.
+ */
+export declare function checkRuleOfCaller(decision: Intent, own: readonly string[], method: string, before: readonly string[] | undefined, after: readonly string[], picked?: readonly string[]): ClaimCheck;
 /** True when everything the decision speaks of is as before, so that a change which is about something else cannot break it. */
 export declare function untouched(decision: Intent, subject: ReturnType<typeof changeSubject>, before: readonly string[]): boolean;
 /** A rule in business words that speaks of nothing that changed. When calls are reached in other cases now, words alone do not tell. */

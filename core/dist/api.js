@@ -3,6 +3,7 @@ export { KnowledgeLoader } from "./knowledge/KnowledgeLoader.js";
 export { QuestionGenerator } from "./ai/QuestionGenerator.js";
 export { AIProviderFactory } from "./ai/AIProviderFactory.js";
 export { DecisionBuilder, notInCodeYet } from "./memory/DecisionBuilder.js";
+export { linkDependencies } from "./semantic/DecisionScope.js";
 export { DecisionStore } from "./memory/DecisionStore.js";
 export { addRecordedValues } from "./memory/ValueBackfill.js";
 export { DecisionValidator } from "./memory/DecisionValidator.js";

@@ -219,7 +219,7 @@ const stems = (text: string) => new Set((text.replace(/([a-z])([A-Z])/g, "$1 $2"
 const share = (a: Set<string>, b: Set<string>) => [...a].filter(word => b.has(word)).length / Math.max(1, new Set([...a, ...b]).size);
 /** "a before b" and "b after a": what comes first, and what follows. */
 const order = (text: string) => { const m = /^(.*?)\b(before|after)\b([^.?!;,]*(?:\.\w[^.?!;,]*)*)/i.exec(text); return m && (/before/i.test(m[2]) ? [stems(m[1]), stems(m[3])] : [stems(m[3]), stems(m[1])]); };
-const bareRule = (text: string) => text.replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/^\S+#\w+\s+/, "").replace(/`/g, "").replace(/\bwhen\b/gi, "if");
+const bareRule = (text: string) => text.replace(/\s*Reason: .*$/s, "").replace(/,? so that\b.*$/s, "").replace(/,? (?:in order )?to (?:ensure|make sure|guarantee|prevent|avoid)\b.*$/s, "").replace(/^\S+#\w+\s+/, "").replace(/`/g, "").replace(/\bwhen\b/gi, "if");
 
 /** "Immediately after" would forbid a harmless line in between. What counts is the order. */
 export const orderOnly = (text: string) => text.replace(/\b(?:immediately|directly|right|straight|instantly)\s+(after|before)\b/gi, "$1");
@@ -232,6 +232,31 @@ export function decidedAlready(rule: string, decided: string[]): string | undefi
         if (turns(words) !== turns(theirs) || !a !== !b) return false;
         return a && b ? a.every((side, i) => share(side, b[i]) >= 0.5) && share(words, theirs) >= 0.7 : share(words, theirs) >= 0.8;
     });
+}
+
+/** Whether the rules speak of this code already: of every constant in it, or of its condition. */
+export function answers(detail: string, rules: string[]): boolean {
+    const flat = (text: string) => text.replace(/\s+/g, "").replace(/'/g, '"'), words = [...new Set(detail.match(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g) ?? [])], condition = /^\s*(?:else )?if \((.+?)\)\s*(?:\{|$)/s.exec(detail)?.[1];
+    return words.length ? words.every(word => rules.some(rule => new RegExp(`\\b${word}\\b`).test(rule))) : condition !== undefined && condition.length > 8 && rules.some(rule => flat(rule).includes(flat(condition)));
+}
+
+/** Two answers that ask the code for the same, perhaps for another reason. Another limit, operator or name makes it another behavior. */
+export function sameBehavior(a: string, b: string): boolean {
+    const exact = (text: string) => (bareRule(text).match(/[<>]=?|[=!]=|\b[A-Z][A-Z0-9_]{2,}\b|\b\w+(?:\.\w+)+|\bbefore\b|\bafter\b/g) ?? []).sort().join();
+    return bareRule(a) === bareRule(b) || exact(a) === exact(b) && decidedAlready(a, [b]) !== undefined;
+}
+
+const COMPARED = /([\w$.]+(?:\([^()]*\))?)\s*(<=|>=|<|>)\s*([\w$.]+(?:\([^()]*\))?)/g;
+const MIRROR: Record<string, string> = { "<": ">", ">": "<", "<=": ">=", ">=": "<=" }, OTHER_SIDE: Record<string, string> = { "<": ">=", ">=": "<", ">": "<=", "<=": ">" };
+/** "Only if time > lastScan" for code that returns when "time < lastScan": at the same time both differ. The code has the last word on what it does. */
+export function otherLimit(rule: string, code: string): string | undefined {
+    const spoken = rule.replace(/ is (?:equal to or greater than|greater than or equal to|at least) /g, " >= ").replace(/ is (?:equal to or less than|less than or equal to|at most) /g, " <= ").replace(/ is (?:greater|more|higher|later) than /g, " > ").replace(/ is (?:less|lower|earlier|smaller) than /g, " < ");
+    const written = [...code.matchAll(COMPARED)].flatMap(([text, a, op, b]) => [{ text, a, op: op!, b }, { text, a: b, op: MIRROR[op!]!, b: a }]);
+    for (const [, a, op, b] of spoken.matchAll(COMPARED)) {
+        const same = written.filter(item => item.a === a && item.b === b);
+        if (same.length && !same.some(item => item.op === op || OTHER_SIDE[item.op] === op)) return same[0]!.text;
+    }
+    return undefined;
 }
 
 /** The earlier rule with "for every appointment" behind it is still the earlier rule. Where it loses a condition or applies regardless of one, it is a new one. */

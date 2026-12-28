@@ -5,6 +5,7 @@ export { AIProviderFactory } from "./ai/AIProviderFactory.js";
 export type { GeneratedQuestion } from "./ai/QuestionGenerator.js";
 export type { Question } from "./ai/ResponseValidator.js";
 export { DecisionBuilder, notInCodeYet } from "./memory/DecisionBuilder.js";
+export { linkDependencies } from "./semantic/DecisionScope.js";
 export { DecisionStore } from "./memory/DecisionStore.js";
 export { addRecordedValues } from "./memory/ValueBackfill.js";
 export type { Decision, DecisionMemory } from "./models/Decision.js";

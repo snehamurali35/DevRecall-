@@ -413,8 +413,8 @@ test("real run: a dropped 24-hour check is about the 24-hour decision, not about
         return Object.fromEntries([...outsideTheChange(jobs)].map(([job, about]) => [job.decision.id, about.decision.id]));
     };
     assert.deepEqual(skipped(facts({ hours: false })), { guard: "hours", order: "hours", mark: "hours" });
-    // Without a decision the change is about, every decision is reviewed.
-    assert.deepEqual(skipped(facts({ hours: false }), ["guard", "order", "mark"]), {});
+    // Without a decision the change is about, only what stands in the code as before is left out.
+    assert.deepEqual(skipped(facts({ hours: false }), ["guard", "order", "mark"]), { guard: "guard" });
     // Two changes at once: only the order, which neither of them touches, is left out.
     assert.deepEqual(skipped(facts({ hours: false, guard: false })), { order: "guard" });
     // Another order of the same calls as well: the rule about the order is reviewed too.
@@ -433,14 +433,14 @@ test("a changed decision: the model proposes intents that fit the code, and the 
     const intent = (label, rule, reason) => ({ label, rule, reason, ifBroken: "Customers lose money." }), always = "CancellationDesk#cancel must call payments.refund for every appointment", whole = always + ", when appointment.isCancelled() is false";
     const prompts = [], replies = [
         [intent("Late ones pay.", "CancellationDesk#cancel must refund if appointment.getHoursUntilStart() is large", "The slot stays empty."), intent("Other method.", "Desk must refund", "x y"), intent("Quick refunds", always, "Every customer gets the money immediately"), intent("Invented.", "CancellationDesk#cancel must call payments.refundAll for every appointment", "Customers are happy")],
-        [intent("Because customers should not lose money.", always + ".", "Customers never pay for nothing."), intent("Only until the new policy is ready", always, "Staff need no exceptions during the change")]
+        [intent("Because customers should not lose money.", always + ".", "Customers never pay for nothing."), intent("No exceptions for the staff", always, "Staff need no exceptions during the change")]
     ];
     const intents = await proposeIntents({ generate: async prompt => { prompts.push(prompt); return { intents: replies[prompts.length - 1] }; } }, job, result, [code], []);
     assert.equal(prompts.length, 2);
     for (const why of ["getHoursUntilStart, which the code no longer checks", 'start with "CancellationDesk#cancel must"', "refundAll is not in the code", '"Quick" is not in the code']) assert.ok(prompts[1].includes(why), why);
     assert.deepEqual(intents.map(item => [item.rule, item.reason]), [[whole, "Customers never pay for nothing."], [whole, "Staff need no exceptions during the change."]]);
 
-    assert.deepEqual(intents.map(item => item.label), ["Customers should not lose money", "Only until the new policy is ready"]);
+    assert.deepEqual(intents.map(item => item.label), ["Customers should not lose money", "No exceptions for the staff"]);
     const method = { symbol, methodName: "cancel", hasBody: true, lineNumber: 1, annotations: [], unresolvedAnnotations: [], calls: ["payments.refund"], dataAccesses: [] };
     const next = changedDecision(job, result, intents[0], { detections: [], sourceFacts: { filePath: "/p/CancellationDesk.java", methods: [method] } }, "/p");
     assert.deepEqual([next.status, next.requirement, next.dataKeys, next.source.file, next.condition], ["accepted", whole + ". Reason: Customers never pay for nothing.", undefined, "CancellationDesk.java", null]);
@@ -490,7 +490,7 @@ test("real run: rules saved after step 3 of the demo, with links to more than th
                 ...(i ? [`Call context: ${call} · ${around}`] : []), `Reach condition: ${call} · ${i ? open + (hours && call === "payments.refund" ? " && !`appointment.getHoursUntilStart() < FREE_HOURS`" : "") : "true"}`]),
             "Business fact coverage: complete bounded lexical extraction", "Call context coverage: complete bounded lexical shape", "Boolean logic coverage: complete"];
     };
-    const cancelled = ["demo.Appointment#cancelled"], desk = "demo.CancellationDesk#cancel(Appointment)", job = (id, requirement, dataKeys, linked, versions) => ({ decision: { id, requirement, reason: requirement, dataKeys, source: { file: linked ? "ReminderJob.java" : "CancellationDesk.java", symbol: linked ? "demo.ReminderJob#remind(List)" : desk } }, versions,
+    const cancelled = ["demo.Appointment#cancelled"], desk = "demo.CancellationDesk#cancel(Appointment)", job = (id, requirement, dataKeys, linked, versions) => ({ decision: { id, requirement, reason: requirement, dataKeys, source: { file: linked ? "ReminderJob.java" : "CancellationDesk.java", symbol: linked ? "demo.ReminderJob#remind(List)" : desk } }, evidence: [], versions,
         ...(linked ? { relatedContext: { changedFile: "CancellationDesk.java", changedSymbol: desk, anchorFile: "ReminderJob.java", relationship: "Candidate shared data property demo.Appointment#cancelled (runtime identity unverified)" } } : {}) });
     const jobs = after => { const versions = { before: { facts: facts(true) }, after: { facts: after } }; return [
         job("mark", "CancellationDesk#cancel must call appointment.setCancelled(true) before appointments.save(appointment), so that the status is stored.", cancelled, false, versions),
@@ -540,14 +540,14 @@ test("two rules on the same object are two changes, and a caller's rule that nam
 });
 
 test("real run: rules about other awards than the one that changed", async () => {
-    const { changeSubject, statementKept } = await import("../dist/semantic/DeltaFacts.js"), { outsideTheChange } = await import("../dist/semantic/SemanticEvidence.js"), { expressionChange } = await import("../dist/discovery/MethodProbe.js"), { madeFromOther } = await import("../dist/discovery/AnswerCheck.js"), { changeHeadline } = await import("../dist/discovery/SpecificQuestions.js");
+    const { checkRule } = await import("../dist/semantic/DeltaFacts.js"), { outsideTheChange } = await import("../dist/semantic/SemanticEvidence.js"), { expressionChange } = await import("../dist/discovery/MethodProbe.js"), { madeFromOther } = await import("../dist/discovery/AnswerCheck.js"), { changeHeadline } = await import("../dist/discovery/SpecificQuestions.js");
     const block = (guard, name) => [`Business: Guard: ${guard}`, `Business: Invocation: awards.add(ActionType.${name}) [inside if ${guard}]`], out = 'earlier.getCondition().equals("out of order") && report.getCondition().equals("good")', dirty = '!earlier.getCondition().equals("dirty") && report.getCondition().equals("dirty")';
     const facts = (food, more = [], end = ["Business: Invocation: awards.add(ActionType.FRIDGE_REPORT)"], repaired = out) => { const lines = [...block(food, "FRIDGE_FILLED"), ...block(repaired, "FRIDGE_REPAIRED"), ...more, ...end, "Business: Return: awards"], count = name => lines.filter(line => line.includes("Invocation") && line.includes(name) || line.includes("Guard") && line.includes(name)).length;
         return [...lines, ...["report.getFood", "earlier.getFood", "report.getCondition", "earlier.getCondition", "awards.add"].filter(count).map(call => `Call occurrences: ${call} = ${count(call)}`), "Business fact coverage: complete bounded lexical extraction"]; };
     const before = facts("report.getFood() > 0"), after = facts("report.getFood() > earlier.getFood()", block(dirty, "FRIDGE_REPORTED_DIRTY"));
     const rules = { report: "Rules#awards must always add ActionType.FRIDGE_REPORT at the end. Reason: Every report gets a base reward, ensuring acknowledgment.", repaired: "Rules#awards must reward ActionType.FRIDGE_REPAIRED only if earlier.getCondition().equals('out of order') and report.getCondition().equals('good'). Reason: Maintenance efforts are acknowledged and incentivized.",
         filled: "Rules#awards must call awards.add(ActionType.FRIDGE_FILLED) only if report.getFood() > 0. Reason: Full fridges help people.", id: "Consumer#process must generate the award ID using the user ID, fridge ID, and epoch timestamp to ensure uniqueness. Reason: Tracking and auditing awards require a unique identifier." };
-    const kept = (rule, now) => statementKept({ requirement: rules[rule], reason: rules[rule] }, changeSubject(before, now), before, now);
+    const kept = (rule, now) => checkRule({ requirement: rules[rule], reason: rules[rule] }, before, now) === "kept";
     assert.deepEqual(["report", "repaired", "filled"].map(rule => kept(rule, after)), [true, true, false]);
     const report = "Business: Invocation: awards.add(ActionType.FRIDGE_REPORT)";
     for (const now of [facts("report.getFood() > 0", [], []), facts("report.getFood() > 0", [], [report + " [inside if report.isNew()]"]), facts("report.getFood() > 0", [], [report, ...block(dirty, "FRIDGE_FILLED")]),
@@ -573,4 +573,113 @@ test("one save with a decided and a new change: only the new part is open", asyn
     assert.deepEqual(parts(facts(true, "payments.refund"), facts(false, "payments.refund", "audit.record"), decisions), [["record"], ["getHoursUntilStart", "FREE_HOURS"]]);
     assert.deepEqual(parts(facts(true, "payments.refund"), facts(false, "payments.refund"), decisions)[0], []);
     assert.deepEqual(parts(facts(true, "payments.refund"), facts(true, "payments.refund", "audit.record"), decisions), [["record"], []]);
+});
+
+test("a claim is checked in the code: warned about when the rule's own part changed, not shown when it is as before", async () => {
+    const { checkRule, checkRuleOfCaller } = await import("../dist/semantic/DeltaFacts.js"), done = "Business fact coverage: complete bounded lexical extraction";
+    const lines = ["Guard: report.getUser() == null", 'Return: "no user" [inside if report.getUser() == null]', "Local initialization: id = report.getFridge() + report.getTime()", "Local initialization: total = 0", "Assignment: total += action.getPoints() [inside loop]",
+        "Guard: !writer.write(id, report)", 'Return: "duplicate" [inside if !writer.write(id, report)]', "Invocation: writer.write(id, report)", "Invocation: writer.update(total)", 'Return: "awarded"'];
+    const facts = list => [...list.map(line => "Business: " + line), ...["writer.write", "writer.update", "metrics.count"].flatMap(call => { const n = list.filter(line => line.startsWith(`Invocation: ${call}(`)).length; return n ? [`Call occurrences: ${call} = ${n}`] : []; }), done];
+    const swap = (from, to) => facts(lines.flatMap(line => line === from ? to : [line])), without = text => facts(lines.filter(line => !line.includes(text)));
+    const rules = { once: "Consumer#process must call writer.update(total) only if writer.write(id, report) returns true", sum: "Consumer#process must call writer.update(total) with the sum of action.getPoints()", order: "Consumer#process must call writer.write(id, report) before writer.update(total)", words: "Consumer#process must skip reports without a user. Reason: Points need an owner." };
+    const check = (rule, now, picked) => checkRule({ requirement: rules[rule], reason: rules[rule] }, facts(lines), now, picked), all = now => ["once", "sum", "order"].map(rule => check(rule, now));
+    assert.deepEqual(all(swap('Return: "awarded"', ["Invocation: metrics.count(total)", 'Return: "awarded"'])), ["kept", "kept", "kept"]);
+    assert.deepEqual(all(without("if !writer.write").filter(fact => !fact.includes("Guard: !writer"))), ["changed", "kept", "changed"]);
+    assert.deepEqual(all(swap("Assignment: total += action.getPoints() [inside loop]", ["Assignment: total = action.getPoints() [inside loop]"])), ["kept", "changed", "kept"]);
+    assert.deepEqual(all(facts([...lines.slice(0, 5), lines[8], ...lines.slice(5, 8), lines[9]])), ["changed", "kept", "changed"]);
+    // An earlier way out that was not there before.
+    assert.equal(check("sum", swap("Local initialization: total = 0", ["Guard: report.isOld()", 'Return: "old" [inside if report.isOld()]', "Local initialization: total = 0"])), "changed");
+    // A rule in business words names no code. The picked statement decides, unless a changed one says more of the rule.
+    assert.equal(check("words", without("nothing")), "open");
+    assert.equal(check("words", without("duplicate"), [lines[0]]), "kept");
+    assert.equal(check("words", without("getUser() == null"), [lines[0]]), "changed");
+    for (const wrong of [lines[3], lines[2]]) assert.equal(check("words", without("getUser() == null"), [wrong]), "open");
+    // Facts that do not hold the whole method prove nothing.
+    assert.equal(check("once", facts(lines).slice(0, -1)), "unread");
+    // Another method changed: only what it gives back or no longer does can concern the rule.
+    const writer = ["Guard: table.has(id)", "Return: false [inside if table.has(id)]", "Invocation: table.put(id)", "Return: true"], write = list => [...list.map(line => "Business: " + line), ...(list.some(line => line.includes("table.put")) ? ["Call occurrences: table.put = 1"] : []), done];
+    const caller = (rule, now) => checkRuleOfCaller({ requirement: rules[rule], reason: rules[rule] }, facts(lines), "write", write(writer), write(now));
+    assert.deepEqual(["once", "sum", "order"].map(rule => caller(rule, [...writer.slice(0, 3), "Invocation: log.info(id)", writer[3]])), ["kept", "kept", "kept"]);
+    assert.deepEqual(["once", "sum", "order"].map(rule => caller(rule, [...writer.slice(0, 3), "Return: false"])), ["changed", "kept", "kept"]);
+    assert.deepEqual(["once", "sum", "order"].map(rule => caller(rule, writer.filter(line => !line.includes("put")))), ["open", "kept", "open"]);
+});
+
+test("one answer of a wrong form does not lose the question, and a purpose does not make a decision new", async () => {
+    const { logicQuestion } = await import("../dist/discovery/QuestionWording.js"), { decidedAlready } = await import("../dist/discovery/AnswerCheck.js"), method = "Rules#awards";
+    const answer = (label, rule, fits = true, more = {}) => ({ label, rule, fits, reason: "People who bring food are thanked.", ifBroken: "Nobody brings food.", ...more });
+    const ask = (...answers) => { const row = { question: "Rules#awards adds FRIDGE_FILLED when report.getFood() > 0. Why?", explanation: "The code checks report.getFood() > 0.", answers, evidenceIds: ["F1"] }; return { question: logicQuestion({ method, detail: "report.getFood() > 0" }, "M1", row, { symbol: "demo.Rules#awards()", methodName: "awards", className: "Rules", parameterNames: ["report"], calls: ["report.getFood"] }, ["if (report.getFood() > 0) awards.add(FRIDGE_FILLED);"]), row }; };
+    const one = answer("Food counts", "Rules#awards must add FRIDGE_FILLED only if report.getFood() > 0"), two = answer("Everybody", "awards must add FRIDGE_FILLED for every report, whatever report.getFood() is", false), three = answer("No reason", "must add FRIDGE_FILLED if report.getFood() > 0", true, { ifBroken: "" });
+    const { question, row } = ask(one, two, three);
+    assert.deepEqual(question.options?.map(option => option.label), ["Food counts", "Everybody"], JSON.stringify(question));
+    assert.match(question.options[1].requirement, /^Rules#awards must add FRIDGE_FILLED for every report/);
+    assert.equal(row.answers.length, 2);
+    assert.match(ask(two, three).question, /needs a rule that starts with/);
+    const saved = "Rules#awards must always add ActionType.FRIDGE_REPORT at the end. Reason: Every report gets a base reward.";
+    assert.equal(decidedAlready("Rules#awards must always add ActionType.FRIDGE_REPORT at the end to ensure every report is acknowledged and processed", [saved]), saved);
+});
+
+test("real run: a new intent for the cleaned rule is not about the dirty one, and does not give up what the code checks", async () => {
+    const { proposeIntents } = await import("../dist/discovery/ChangedIntent.js"), symbol = "demo.Rules#awards(Report,Report)", clean = 'earlier.getCondition().equals("dirty") && report.getCondition().equals("good")', dirty = '!earlier.getCondition().equals("dirty") && report.getCondition().equals("dirty")';
+    const add = (name, guard) => [`Business: Guard: ${guard}`, `Business: Invocation: awards.add(ActionType.${name}) [inside if ${guard}]`], done = "Business fact coverage: complete bounded lexical extraction";
+    const run = async (requirement, before, after, rules) => {
+        const job = { decision: { id: "DEC-1", category: "x", requirement, reason: requirement, source: { file: "Rules.java", symbol } }, versions: { before: { facts: [...before, done] }, after: { facts: [...after, done] } } }, prompts = [];
+        const intents = rules.map((rule, i) => ({ label: ["Quieter kitchens", "Staff see it earlier", "Fewer dirty fridges"][i], rule: "Rules#awards must reward " + rule, reason: "Staff notice dirty fridges sooner.", ifBroken: "Dirty fridges stay unnoticed." }));
+        const found = await proposeIntents({ generate: async prompt => { prompts.push(prompt); return { intents }; } }, job, { explanation: "x" }, ["class Rules { FRIDGE_CLEANED FRIDGE_REPORTED_DIRTY FRIDGE_REPORTED report earlier getCondition ActionType }"], []);
+        return { rules: found.map(intent => intent.rule.replace("Rules#awards must reward ", "")), prompt: prompts[1] ?? "" };
+    };
+    const cleaned = "Rules#awards must reward ActionType.FRIDGE_CLEANED only if earlier.getCondition().equals('dirty') and report.getCondition().equals('good'). Reason: Recognizes efforts.";
+    const wrong = await run(cleaned, add("FRIDGE_CLEANED", clean), [...add("FRIDGE_CLEANED", clean), ...add("FRIDGE_REPORTED_DIRTY", dirty)], ["ActionType.FRIDGE_REPORTED_DIRTY if report.getCondition().equals('dirty'), regardless of previous condition"]);
+    assert.deepEqual(wrong.rules, []);
+    assert.match(wrong.prompt, /it is about FRIDGE_REPORTED_DIRTY, but the decision that changes is about FRIDGE_CLEANED/);
+    // A check that is still there cannot be given up, one that is gone can.
+    const good = 'report.getCondition().equals("good")', rule = "ActionType.FRIDGE_CLEANED if the fridge is good, regardless of ";
+    const both = await run(cleaned, add("FRIDGE_CLEANED", clean), add("FRIDGE_CLEANED", clean.replace('"good"', '"fine"')), [rule + "the earlier condition"]);
+    assert.match(both.prompt, /it does not care about earlier\.getCondition\(\)\.equals\("dirty"\), which the code still checks/);
+    assert.deepEqual((await run(cleaned, add("FRIDGE_CLEANED", clean), add("FRIDGE_CLEANED", good), [rule + "the earlier condition"])).rules, [rule + "the earlier condition"]);
+    // The constant itself was replaced: then the new rule is about the new one.
+    assert.equal((await run(cleaned, add("FRIDGE_CLEANED", clean), add("FRIDGE_REPORTED", clean), ["ActionType.FRIDGE_REPORTED if a dirty fridge is good again"])).rules.length, 1);
+});
+
+test("real run: the food rule is broken by what a run shows, whatever the model says, and its new intents are neither temporary nor twice the same", async () => {
+    const { seenToBreak } = await import("../dist/semantic/DeltaFacts.js"), { proposeIntents } = await import("../dist/discovery/ChangedIntent.js");
+    const add = (name, guard) => [`Business: Guard: ${guard}`, `Business: Invocation: awards.add(ActionType.${name}) [inside if ${guard}]`], report = "Business: Invocation: awards.add(ActionType.FRIDGE_REPORT)", done = "Business fact coverage: complete bounded lexical extraction";
+    const before = [...add("FRIDGE_FILLED", "report.getFood() > 0"), report, done], after = [...add("FRIDGE_FILLED", "report.getFood() > earlier.getFood()"), report, done];
+    const lost = [{ call: "new ArrayList().add(ActionType.FRIDGE_FILLED)", inputs: "report.getFood() = 50, earlier.getFood() = 80" }], say = (rule, stopped = lost, started = [], now = after) => seenToBreak({ requirement: "Rules#awards must " + rule, reason: "" }, before, now, { stopped, started });
+    const food = "reward a report with ActionType.FRIDGE_FILLED if the food percentage is greater than zero";
+    assert.equal(say(food), "With report.getFood() = 50, earlier.getFood() = 80, the recorded version calls new ArrayList().add(ActionType.FRIDGE_FILLED), the current one does not.");
+    assert.equal(say("always add ActionType.FRIDGE_REPORT at the end"), undefined);
+    // Fewer cases do not break "only if", more of them do.
+    assert.equal(say("reward ActionType.FRIDGE_FILLED only if report.getFood() > 0"), undefined);
+    assert.match(say("reward ActionType.FRIDGE_FILLED only if report.getFood() > 0", [], lost), /the current version calls .*FRIDGE_FILLED\), the recorded one does not/);
+    assert.match(say(food, [], [], [report, done]), /uses ActionType.FRIDGE_FILLED, the current one no longer does/);
+    // Moved into another method of the class: nothing is known to be gone.
+    assert.equal(say(food, [], [], ["Business: Invocation: addFood(awards, report)", report, done]), undefined);
+
+    const earlier = "Rules#awards must " + food + ". Reason: Staff who keep the fridge stocked are recognized.", rule = "Rules#awards must reward ActionType.FRIDGE_FILLED only if report.getFood() > earlier.getFood()";
+    const job = { decision: { id: "DEC-1", category: "x", requirement: earlier, reason: earlier, source: { file: "Rules.java", symbol: "demo.Rules#awards(Report,Report)" } }, versions: { before: { facts: before }, after: { facts: after } } }, prompts = [];
+    const intent = (label, text, reason) => ({ label, rule: text, reason, ifBroken: "Points are given for nothing." }), offered = [
+        [intent("Encourage incremental improvements", rule, "Staff are encouraged to improve the fridge's food percentage over time."), intent("Adjustment for data inconsistency", rule + " until data consistency is resolved", "The team can address data issues without disrupting the reward system."), intent("Focus on relative improvements", rule, "Recognition is based on relative improvements rather than absolute levels.")],
+        [intent("No points for taking food", rule, "Nobody earns points for a fridge that others filled.")]];
+    const found = await proposeIntents({ generate: async prompt => { prompts.push(prompt); return { intents: offered[prompts.length - 1] ?? [] }; } }, job, { explanation: "x" }, ["class Rules { ActionType FRIDGE_FILLED report.getFood() earlier.getFood() }"], []);
+    assert.deepEqual(found.map(item => item.label), ["Encourage incremental improvements", "No points for taking food"]);
+    assert.match(prompts[1], /"until data consistency is resolved" is not in the code/);
+    assert.match(prompts[1], /it says the same as "Encourage incremental improvements"/);
+});
+
+test("real run: what a change adds and nobody decided is found in the code, and other awards say nothing about a rule on the history", async () => {
+    const { addedCode, checkRuleOfCaller } = await import("../dist/semantic/DeltaFacts.js"), { withReasons } = await import("../dist/discovery/QuestionWording.js");
+    const add = (name, guard) => [`Business: Guard: ${guard}`, `Business: Invocation: awards.add(ActionType.${name}) [inside if ${guard}]`], done = "Business fact coverage: complete bounded lexical extraction", dirty = `now.getCondition().equals("dirty")`;
+    const before = [...add("FRIDGE_FILLED", "now.getFood() > 0"), done], after = [...add("FRIDGE_FILLED", "now.getFood() > old.getFood()"), ...add("REPORTED_DIRTY", dirty), "Business: Invocation: System.out.println(now)", done], rule = text => ({ requirement: "Rules#awards must " + text, reason: "" });
+    // FRIDGE_FILLED only moved under another condition, REPORTED_DIRTY is really new, and a log line holds no decision.
+    assert.deepEqual(addedCode(before, after, [rule(`reward ActionType.FRIDGE_CLEANED only if old.getCondition().equals("dirty")`)]).filter(step => !step.kind), [{ code: "awards.add(ActionType.REPORTED_DIRTY)", when: "if " + dirty, names: ["REPORTED_DIRTY"] }]);
+    assert.deepEqual(addedCode(before, after, [rule("reward ActionType.REPORTED_DIRTY only if the fridge is dirty")]).filter(step => !step.kind), []);
+
+    const own = ["Business: Local initialization: awards = rules.awards(now, old)", "Business: Guard: !writer.write(userId, awards)", "Business: Return: \"skipped\" [inside if !writer.write(userId, awards)]", "Business: Invocation: writer.update(userId, awards)", done];
+    const results = value => ["Business: Return: " + value, done], state = text => checkRuleOfCaller({ requirement: "Consumer#process must " + text, reason: "" }, own, "awards", results("a"), results("b"));
+    assert.equal(state("call writer.update(userId, awards) only if writer.write(userId, awards) returns true"), "kept");
+    assert.notEqual(state("call writer.update with rules.awards(now, old)"), "kept");
+
+    const draft = { questions: [{ options: [{ version: "current", requirement: "Rules#awards must call x.y" }, { version: "earlier", requirement: "Rules#awards must not call x.y", keepsEarlier: true }] }] };
+    assert.deepEqual(withReasons(draft, { current: { reason: "Staff tell others early that a fridge needs cleaning" }, earlier: { reason: "No" } }, { cases: [], changes: [], earlier: [], constants: [] }).questions[0].options.map(option => option.requirement),
+        ["Rules#awards must call x.y. Reason: Staff tell others early that a fridge needs cleaning.", "Rules#awards must not call x.y"]);
 });

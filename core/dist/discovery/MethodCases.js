@@ -22,10 +22,11 @@ const EXPLORE = String.raw `(() => {
     };
     const far = 2 * Math.max(100, ...limits);
     const constants = __literals([data.after]).constants;
-    const others = v => typeof v === "number" ? [v + 1, v + far, 0] : typeof v === "boolean" ? [!v] : v === null ? [] : __constantName(v) ? [...constants.filter(c => c !== v && c.replace(/[^.]*$/, "") === v.replace(/[^.]*$/, "")).slice(0, 4), v.replace(/[^.]*$/, "ANOTHER_VALUE")] : __isText(v) ? ['"another text"'] : [];
+    // "previousReport = null" leads elsewhere than a report that is there, so it has to be named next to the other inputs.
+    const others = (v, name) => v === name ? [null] : typeof v === "number" ? [v + 1, v + far, 0] : typeof v === "boolean" ? [!v] : v === null ? [name] : __constantName(v) ? [...constants.filter(c => c !== v && c.replace(/[^.]*$/, "") === v.replace(/[^.]*$/, "")).slice(0, 4), v.replace(/[^.]*$/, "ANOTHER_VALUE")] : __isText(v) ? ['"another text"'] : [];
     const relevant = r => {
         const base = play(r), before = base && earlier(r);
-        return base ? [...r.values.keys()].filter(__simpleName).filter(name => others(r.values.get(name)).some(v => withInputs(r, {[name]: v}, o => text(o) !== text(base) || earlier(r) !== before))) : [];
+        return base ? [...r.values.keys()].filter(__simpleName).filter(name => others(r.values.get(name), name).some(v => withInputs(r, {[name]: v}, o => text(o) !== text(base) || earlier(r) !== before))) : [];
     };
     // An input that matters in some run is shown in every run: "any input" would be wrong when two conditions hide each other.
     const matters = new Set();

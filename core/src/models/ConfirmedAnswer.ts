@@ -13,6 +13,8 @@ export interface ConfirmedAnswer {
     requirement?: string;
     /** The agreed outcome of the case the question was about. */
     expected?: string;
+    /** Which version of the code did what the answer says. */
+    version?: "earlier" | "current";
     /** The earlier decision still holds, so nothing new is recorded. */
     keepsEarlier?: string;
     /** The earlier decision this answer replaces. */

@@ -166,6 +166,8 @@ export interface VersionComparison {
     tried?: boolean;
     /** The only difference: calls the current version makes in addition. Everything recorded still happens, in the same order. */
     added?: string[];
+    /** Calls only the recorded, or only the current version makes, each with inputs for which that is so. */
+    stopped?: { call: string; inputs: string }[]; started?: { call: string; inputs: string }[];
     /** Limits the requirement names, on whose side both versions behaved the same although they differ elsewhere. */
     unaffected?: { name: string; op: string; n: number; inside: number; example: { inputs: string; result: string } | null }[];
 }

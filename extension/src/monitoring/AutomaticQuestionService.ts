@@ -38,7 +38,7 @@ export class AutomaticQuestionService {
     }
 
     /** Per file: the version discovery last asked about, and the methods it finished, by fingerprint. */
-    private readonly discovered = new Map<string, { before?: SourceFacts; asked: Map<string, string>; waited: Set<string> }>();
+    private readonly discovered = new Map<string, { before?: SourceFacts; asked: Map<string, string>; waited: Set<string>; retried: Set<string> }>();
 
     constructor(
         private readonly knowledgePath: string,
@@ -92,7 +92,7 @@ export class AutomaticQuestionService {
 
         // Reviewing remembered intent puts the saved version into the index, so keep the earlier one first.
         const discovery = this.discovered.get(sourceFile) ??
-            { before: this.semanticVerification.cachedIndex(projectRoot)?.source(sourceFile), asked: new Map<string, string>(), waited: new Set<string>() };
+            { before: this.semanticVerification.cachedIndex(projectRoot)?.source(sourceFile), asked: new Map<string, string>(), waited: new Set<string>(), retried: new Set<string>() };
         this.discovered.set(sourceFile, discovery);
 
         // Run remembered intent review first even when there are zero new detections.
@@ -157,6 +157,8 @@ export class AutomaticQuestionService {
 
         const index = agentic ? await this.semanticVerification.projectIndex(projectRoot) : undefined;
 
+        // Asked again at the next save, once, when only the form of the answers was wrong.
+        let again = false;
         const generator =
             new ReviewService(provider, loader,
                 enabled ? AIProviderFactory.createLocalDiscovery() : undefined,
@@ -172,7 +174,11 @@ export class AutomaticQuestionService {
                         only: new Set([...fingerprints].filter(([symbol, print]) => discovery.asked.get(symbol) !== print && !undecided.has(symbol)).map(([symbol]) => symbol)),
                         waited: discovery.waited,
                         superseded: () => this.queued.has(sourceFile),
-                        onAsked: symbol => { discovery.asked.set(symbol, fingerprints.get(symbol)!); discovery.waited.delete(symbol); }
+                        onAsked: symbol => { discovery.asked.set(symbol, fingerprints.get(symbol)!); discovery.waited.delete(symbol); },
+                        onRefused: symbol => {
+                            const print = fingerprints.get(symbol)!;
+                            if (discovery.retried.has(print)) { discovery.asked.set(symbol, print); } else { discovery.retried.add(print); again = true; }
+                        }
                     }
                 } : undefined);
 
@@ -192,7 +198,7 @@ export class AutomaticQuestionService {
             return;
         }
 
-        this.lastEvidence.set(sourceFile, signature);
+        if (again) { this.lastEvidence.delete(sourceFile); } else { this.lastEvidence.set(sourceFile, signature); }
         if (result.analysis.sourceFacts) {
             // While a warning is open nothing is asked about that method, and one save asks about a few methods at most.
             // The version from before stays for those, so that what is new there is asked about later.

@@ -8,6 +8,7 @@ import { AutomaticQuestionService } from "./monitoring/AutomaticQuestionService"
 import { SemanticVerificationService } from "./monitoring/SemanticVerificationService";
 import { addValuesToDecisions } from "./ui/AddValues";
 import { reviewProposedAnalyses } from "./ui/AnalysisReview";
+import { chooseDecision } from "./ui/EvidencePanel";
 
 export function activate(context: vscode.ExtensionContext) {
 
@@ -85,6 +86,15 @@ const monitor = new WorkspaceMonitor(
             return;
         }
         await reviewProposedAnalyses(folder.uri.fsPath);
+    }));
+    context.subscriptions.push(vscode.commands.registerCommand("devrecall.showDecisions", async () => {
+        const active = vscode.window.activeTextEditor?.document.uri, folder = (active && vscode.workspace.getWorkspaceFolder(active)) ?? vscode.workspace.workspaceFolders?.[0];
+        if (!folder) { return void vscode.window.showInformationMessage("DevRecall: Open a folder to see its decisions."); }
+        try {
+            await chooseDecision(folder.uri.fsPath, active?.fsPath);
+        } catch (error) {
+            vscode.window.showErrorMessage("DevRecall: The decisions could not be read. " + String(error));
+        }
     }));
     context.subscriptions.push(vscode.commands.registerCommand("devrecall.addValuesToDecisions", async () => {
         const active = vscode.window.activeTextEditor?.document.uri;
@@ -171,6 +181,7 @@ const monitor = new WorkspaceMonitor(
                     investigatedSources,
                     dependenciesFromInvestigation,
                     mergeDependencies,
+                    linkDependencies,
                     AIProviderFactory, 
                     DecisionBuilder,
                     notInCodeYet,
@@ -414,6 +425,7 @@ const monitor = new WorkspaceMonitor(
                         const provenance = decision.status === "accepted" ? dependenciesFromInvestigation(question) : [];
                         if (dependencies !== undefined || provenance.length) {
                             decision.dependencies = mergeDependencies(dependencies ?? [],provenance);
+                            linkDependencies(decision);
                         }
                         if (linkedFiles.length && linkedIndex &&
                             !await semanticVerification.verifyCurrent(projectRoot,linkedIndex,linkedFiles)) {
@@ -449,7 +461,7 @@ const monitor = new WorkspaceMonitor(
                             "DevRecall: Intent recorded, but the condition could not be verified. " +
                             "It will be checked again when the required context is available."
                         );
-                    } else if (evaluation.status === "UNMONITORED" && notInCodeYet(selected.currentCodeImpact)) {
+                    } else if (evaluation.status === "UNMONITORED" && notInCodeYet(decision)) {
                         vscode.window.showWarningMessage("DevRecall: Saved as your intent, but the current code doesn't seem to do this yet: " + (decision.requirement ?? decision.reason));
                     } else if (evaluation.status === "UNMONITORED") {
                         vscode.window.showInformationMessage(

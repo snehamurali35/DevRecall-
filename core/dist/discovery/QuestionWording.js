@@ -1,5 +1,6 @@
-import { affected, decidedAlready, falseClaim, misleadingLabel, orderOnly, otherOrder, withoutFalseReason, madeFromOther } from "./AnswerCheck.js";
-import { unspecific, VAGUE } from "./SpecificQuestions.js";
+import { scopeOf } from "../semantic/DecisionScope.js";
+import { affected, decidedAlready, falseClaim, misleadingLabel, orderOnly, otherOrder, withoutFalseReason, madeFromOther, otherLimit, sameBehavior } from "./AnswerCheck.js";
+import { borderline, unspecific, VAGUE } from "./SpecificQuestions.js";
 /**
  * After a change DevRecall knows what changed, what both versions do and which rule each answer stands for. The model puts that into
  * a question a developer likes to read, two answers and the reason behind each. It cannot change the facts or swap the answers,
@@ -58,16 +59,37 @@ const sentence = (reason) => {
 };
 /** The question the model wrote about a decision behind the logic, as discovery accepts it, or what is wrong with it. */
 export function logicQuestion(item, anchor, row, method, facts) {
-    const question = text(row?.question, 400), explanation = text(row?.explanation, 500), answers = Array.isArray(row?.answers) ? row.answers : [];
+    const question = text(row?.question, 400), explanation = text(row?.explanation, 500), situation = text(row?.situation, 200)?.replace(/[.;\s]+$/, ""), answers = Array.isArray(row?.answers) ? row.answers : [];
     if (!question || !explanation || !question.endsWith("?"))
         return "question or explanation is missing or too long, or the question does not end with what you ask";
     if (/\b(?:un)?intentional(?:ly)?\b|\bon purpose\b|\bby mistake\b/i.test(question))
-        return "it asks whether something is intentional. Ask for the reason or the rule";
-    const options = answers.map(answer => {
+        return "it asks whether something is intentional. Ask what has to happen";
+    // Only the developer knows what is wanted. Whether the code does that is for DevRecall to find out.
+    if (/\b(?:correct|a bug|sufficient)\b|\b(?:is|was|are) (?:this|it|that|these) (?:\w+ )?(?:right|wrong|ok(?:ay)?|fine|intended|expected|desired|wanted|needed|necessary)\b/i.test(question))
+        return "it asks whether the code is right. Ask what has to happen in the situation";
+    if (borderline([question, situation, ...answers.map(answer => `${answer.label} ${answer.outcome}`)].join(". "), item.detail, facts[0]))
+        return "it is about two values that happen to be equal, or about a threshold the code does not have. No developer thinks of that as a case. Ask what the code is there for: what somebody does, and what has to come of it";
+    // DevRecall chose this one because it is open. A small model likes to come back to another part.
+    const subject = item.plain ? [...new Set(item.detail.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) ?? [])] : [], said = [question, ...answers.map(answer => answer.rule)].join(" ");
+    if (subject.filter(word => new RegExp(`\\b${word}\\b`).test(said)).length < Math.min(2, subject.length))
+        return `it is about something else than the decision above. The question and the rules have to speak of ${subject.join(", ")}`;
+    const name = item.method.split("#").pop();
+    // "getFridgeReportAwards must" and "must" say which method is meant as well.
+    for (const answer of answers)
+        if (typeof answer.rule === "string" && !answer.rule.includes(item.method + " must"))
+            answer.rule = answer.rule.trim().replace(new RegExp(`^(?:(?:the )?(?:method )?(?:[\\w$]+[.#])*${name.replace(/\$/g, "\\$")}(?:\\([^)]*\\))? )?must\\b`, "i"), item.method + " must");
+    const read = answers.map(answer => {
         const rule = text(answer.rule, 280) && orderOnly(text(answer.rule, 280)).replace(/[.;\s]+$/, ""), reason = sentence(text(answer.reason, 200));
-        return { label: orderOnly(plainLabel(text(answer.label, 140)) ?? ""), consequence: text(answer.ifBroken, 300) ?? "", requirement: rule && reason ? `${rule}. Reason: ${reason}`.slice(0, 400) : "", currentCodeImpact: answer.fits === true ? "The current code does this, as the model reads it. Not computed." : "The current code does something else, as the model reads it. Not computed." };
+        const outcome = text(answer.outcome, 200);
+        return { label: orderOnly(plainLabel(text(answer.label, 140)) ?? ""), ...(outcome ? { outcome } : {}), consequence: text(answer.ifBroken, 300) ?? "", requirement: rule && reason ? `${rule}. Reason: ${reason}`.slice(0, 400) : "", currentCodeImpact: answer.fits === true ? "The current code does this, as the model reads it. Not computed." : "The current code does something else, as the model reads it. Not computed." };
     });
-    const bad = options.find(option => !option.label || !option.consequence || !option.requirement?.includes(item.method + " must"));
+    const wrong = (option) => !option.label || !option.consequence || !option.requirement?.includes(item.method + " must");
+    // Two good answers make a question. One that is not usable does not take them away.
+    const good = answers.filter((_, i) => !wrong(read[i])), enough = good.length > 1 && good.some(answer => answer.fits === true), bad = enough ? undefined : read.find(wrong), options = enough ? read.filter(option => !wrong(option)) : read;
+    if (enough) {
+        answers.splice(0, answers.length, ...good);
+        row.answers = answers;
+    }
     if (bad)
         return `the answer "${bad.label}" needs a rule that starts with "${item.method} must", a reason that says who or what gains from it, and ifBroken`;
     if (options.length < 2 || new Set(options.map(option => option.label.toLowerCase())).size < options.length)
@@ -77,16 +99,47 @@ export function logicQuestion(item, anchor, row, method, facts) {
     const untrue = answers.filter(answer => answer.fits === true).map(answer => madeFromOther(String(answer.rule), facts[0] ?? "")).find(Boolean);
     if (untrue)
         return `an answer says something that is not true for the code: ${untrue}`;
-    return unspecific(question, options, facts, facts, method) ?? { anchor, case: "none", evidenceIds: row.evidenceIds, category: "design-intent", impact: "high", confidence: "high", worded: true, question, explanation, options,
-        concernKey: "logic-" + (item.detail.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 50).replace(/-+$/, "") || "decision") };
+    return unspecific(question, options, facts, facts, method) ?? { anchor, case: "none", evidenceIds: row.evidenceIds, category: item.kind?.trim() || "design-intent", impact: "high", confidence: "high", worded: true, question, explanation: situation && explanation.length + situation.length < 470 ? `${explanation} Take this case: ${situation}.` : explanation, options,
+        concernKey: (item.level === "purpose" ? "logic-purpose-" : "logic-") + (item.detail.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, item.level === "purpose" ? 42 : 50).replace(/-+$/, "") || "decision") };
 }
-/** What makes a question about the logic weaker without making it wrong. The model gets one chance to improve it; after that the question is used as it is. */
-export function incomplete(item, row, code, decided = []) {
+/**
+ * The answers that ask for different behaviors: one that the code follows, and those that would need other code. When the model has only one behavior
+ * for its reasons, the opposite is added, so that there is something to decide. Nothing when that cannot be said either.
+ */
+export function distinct(options, fits, item, method) {
+    const current = options.findIndex((_, i) => fits[i] === true), kept = [];
+    for (const [i, option] of options.entries())
+        if ((fits[i] !== true || i === current) && !kept.some(other => sameBehavior(option.requirement, other.requirement)))
+            kept.push(option);
+    if (current < 0)
+        return [];
+    if (kept.length > 1)
+        return kept;
+    const { resolved, subjects: [step, ...more] } = scopeOf(method, kept[0].requirement, item.detail), call = step && /^[\w$.]+\(/.test(step.action) ? step.action.replace(/\(.*$/s, "") : undefined;
+    if (!resolved || more.length || !call || /\b(?:not|never)\b/i.test(kept[0].requirement.replace(/ (?:only )?(?:if|unless|when) .*$/s, "")))
+        return [];
+    const given = step.when.filter(part => /[a-z]/i.test(part) && !/^(?:loop|catch|finally|no |not )/.test(part)).at(-1);
+    return [...kept, { label: given ? "In every case" : "Not here at all", requirement: given ? `${item.method} must call ${call} regardless of ${given}` : `${item.method} must not call ${call}`, consequence: "The code follows a rule that nobody decided.", currentCodeImpact: "The current code does something else, as DevRecall reads it.", proposedCondition: null }];
+}
+/** What makes a question about the logic weaker without making it wrong. The model gets one chance to improve it; after that the answers concerned are left out. */
+export function incomplete(item, row, code, decided = [], sorted = false) {
     const problems = [], identifiers = (text) => text.match(/[A-Za-z_]\w{3,}/g) ?? [], words = (text) => text.toLowerCase().match(/[a-z]{4,}|\d+/g)?.map(word => word.slice(0, 5)) ?? [];
     const conditions = [...code.matchAll(/\bif \(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g)].map(match => identifiers(match[1]).slice(-6)), steps = [...item.detail.matchAll(/\b(set\w+)\((?:true|false|null|-?\d+|[A-Z][A-Z0-9_.]+)\)/g)];
     if (/\b(?:prevent|avoid|ensur|guarantee)\w*\b/i.test(String(row.question)))
         problems.push("the question states a purpose. Say only what the code does, the purpose is for the developer to choose");
+    // In one situation the code does one thing, so only one answer can describe it.
+    const all = row.answers, [first, second] = all.filter(answer => answer.fits === true), twins = second ? [first, second] : all.flatMap((a, i) => all.slice(i + 1).filter(b => sameBehavior(String(a.rule), String(b.rule))).map(b => [a, b]))[0];
+    if (twins)
+        problems.push(`"${twins[0].label}" and "${twins[1].label}" ask for the same behavior${second ? ", because the code does both already" : ""}. Keep one of them, and offer a behavior that gives another result in the situation. Another reason is no other answer`);
+    else if (!sorted && /\bwhy\b/i.test(String(row.question)))
+        problems.push("it asks why, but the answers are behaviors. Ask what has to happen in the situation; the reason belongs to each answer");
     for (const answer of row.answers) {
+        const limit = answer.fits === true ? otherLimit(String(answer.rule), code) : undefined;
+        if (limit)
+            problems.push(`"${answer.label}" does not fit the code, which has "${limit}". Write the comparison as it is in the code`);
+        const made = String(answer.rule).match(/(?<![\w.])\d+(?:\.\d+)?\b/g)?.find(number => !/^[01]$/.test(number) && !code.includes(number)) ?? (/\bthreshold\b/i.test(String(answer.rule)) && !/threshold/i.test(code) ? "a threshold" : undefined);
+        if (made)
+            problems.push(`"${answer.label}" brings in ${made}, which is nowhere in the code. Offer a behavior, not a number you made up`);
         const repeats = decidedAlready(String(answer.rule), decided);
         if (repeats)
             problems.push(`"${answer.label}" is decided already: "${repeats.replace(/\s*Reason: .*$/s, "").slice(0, 160)}". Offer another answer, or ask about a part that is not decided`);
@@ -106,6 +159,14 @@ export function incomplete(item, row, code, decided = []) {
     return problems.slice(0, 3).join("; ") || undefined;
 }
 /** The draft in the words of the model, or why those words cannot be used. */
+/** The reasons the model gave, for answers whose question or label was refused. */
+export function withReasons(draft, row, probed) {
+    const options = draft.questions[0].options.map(option => {
+        const reason = option.keepsEarlier ? undefined : sentence(text(row?.[option.version]?.reason, 200)), whole = `${option.requirement}. Reason: ${reason}`;
+        return reason && whole.length <= 400 ? { ...option, requirement: withoutFalseReason({ ...option, requirement: whole }, probed).requirement } : option;
+    });
+    return { ...draft, questions: [{ ...draft.questions[0], options }] };
+}
 export function worded(draft, id, row, probed, method, facts, decided = []) {
     const [base] = draft.questions, question = text(row?.question, 400), explanation = text(row?.explanation, 400), problem = (why) => ({ problem: `${id}: ${why}` });
     if (!row || !question || !explanation)

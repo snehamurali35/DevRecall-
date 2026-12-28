@@ -22,6 +22,14 @@ function similar(a, b) {
     const shared = [...x].filter(word => y.has(word)).length;
     return shared > 0 && shared / (x.size + y.size - shared) >= 0.5;
 }
+/** A model sometimes answers "," where it should say what it needs. */
+const says = (text) => terms(text).size > 0;
+const compact = (code) => code.replace(/\s+/g, "");
+/** A function that has names of this project written into its code looks into one rule. Nothing else can use it. */
+export function oneOff(code, { methods }) {
+    const names = new Set(methods.flatMap(method => [method.name, method.owner, method.symbol, ...[...method.reads ?? [], ...method.writes ?? []].flatMap(key => [key, key.split("#").pop()])]));
+    return [...code.matchAll(/(["'`])([\w$.#]+)\1/g)].some(([, , text]) => names.has(text) || /^[\w$.]*[A-Z]\w*\.[A-Z][A-Z0-9_]+$/.test(text));
+}
 const usable = (need) => need.proposal?.status === "approved" && need.proposal.approvedHash === codeHash(need.proposal);
 export class AnalysisToolbox {
     static writes = new Map();
@@ -55,14 +63,22 @@ export class AnalysisToolbox {
     async approved() {
         return (await this.load()).needs.filter(usable).map(need => need.proposal);
     }
+    /** What the developer can review: functions that others can use too, each with words that say what it is for. */
+    async reviewable() {
+        return (await this.load()).needs.filter(need => need.proposal && (need.proposal.status === "approved" || !oneOff(need.proposal.code, need.proposal.example.data)))
+            .map(need => says(need.need) ? need : { ...need, need: need.questions.find(says) ?? "No description was given" });
+    }
     /** Recurring needs whose proposal is waiting for the developer. */
     async readyForReview(threshold = REVIEW_THRESHOLD) {
-        return (await this.load()).needs.filter(need => need.count >= threshold && need.proposal && !usable(need) &&
+        return (await this.reviewable()).filter(need => need.count >= threshold && !usable(need) &&
             need.proposal.status !== "rejected");
     }
-    async record(report) {
+    async record(given) {
+        const report = says(given.need) ? given : { ...given, need: given.question };
+        const code = report.working && compact(report.working.draft.code);
         return this.change(file => {
-            let need = file.needs.find(item => similar(item.need, report.need));
+            let need = file.needs.find(item => similar(item.need, report.need)) ??
+                file.needs.find(item => item.proposal && compact(item.proposal.code) === code);
             if (!need) {
                 need = { id: "NEED-" + randomUUID(), need: report.need.slice(0, 240), questions: [], decisionIds: [], count: 0, snapshots: [], lastOutcome: "" };
                 file.needs.push(need);
@@ -75,7 +91,8 @@ export class AnalysisToolbox {
             need.questions = [...new Set([...need.questions, report.question])].slice(-5);
             need.decisionIds = [...new Set([...need.decisionIds, report.decisionId])].slice(-10);
             need.lastOutcome = report.outcome.slice(0, 300);
-            if (report.working && !need.proposal) {
+            const replaced = need.proposal?.status === "proposed" && oneOff(need.proposal.code, need.proposal.example.data);
+            if (report.working && (!need.proposal || replaced) && !oneOff(report.working.draft.code, report.working.data)) {
                 const { draft, data, result } = report.working;
                 const example = shrinkExample(data, result);
                 if (JSON.stringify(example).length <= MAX_EXAMPLE) {
@@ -83,7 +100,7 @@ export class AnalysisToolbox {
                     let name = draft.name;
                     for (let i = 2; taken.has(name); i++)
                         name = draft.name.slice(0, 36) + "-" + i;
-                    need.proposal = { ...draft, name, status: "proposed", example: { data: example, expected: result } };
+                    need.proposal = { ...draft, description: says(draft.description) ? draft.description : need.need, name, status: "proposed", example: { data: example, expected: result } };
                 }
             }
             if (file.needs.length > MAX_NEEDS) {

@@ -670,3 +670,25 @@ async function refusedRule() {
     const [{ result }] = await Array.fromAsync(new SemanticReviewService(provider, {}).reviewWithRecovery([priceJob(taxFirst)]));
     return { suspected: result.followUp, prompts };
 }
+
+test("only an analysis that other changes can use is offered, with words that say what it is for", () => withToolbox(async toolbox => {
+    const fixed = 'function analyze(data, params) { const job = data.methods.find(m => m.name === "pending"); return { answer: "The job", findings: job ? [job.owner + "#" + job.name] : [] }; }';
+    const record = async (code, name, need, question, snapshotKey) => toolbox.record({ need, question, decisionId: "D", snapshotKey, outcome: "ok", working: {
+        draft: { name, description: need, params: { field: "Status" }, code }, data, result: (await runAnalysis(code, data, { field: "Status" })).result } });
+    // It has the name of one method of the project in its code.
+    for (const change of ["one", "two"]) assert.equal((await record(fixed, "pending-check", "Whether the refund job is still right", "q", change)).proposal, undefined);
+    assert.deepEqual([await toolbox.readyForReview(), await toolbox.reviewable()], [[], []]);
+    // The model said "," where it should say what is missing.
+    const question = "Which queries filter by the field this method writes?", need = await record(FIELD_USE, "field-use", ",", question, "one");
+    assert.deepEqual([need.need, need.proposal.description], [question, question]);
+    // The same function under another name and need is one entry.
+    assert.equal((await record(FIELD_USE.replace(/\s+/g, "  "), "filter-check", "Is a stored value read somewhere else", "q", "two")).id, need.id);
+    assert.deepEqual((await toolbox.readyForReview()).map(item => item.proposal.name), ["field-use"]);
+
+    // What an earlier version saved is sorted out when it is shown.
+    const stored = JSON.parse(await readFile(toolbox.filePath, "utf-8")), saved = stored.needs.find(item => item.id === need.id);
+    saved.need = ",";
+    stored.needs.push({ ...structuredClone(saved), id: "NEED-old", proposal: { ...saved.proposal, name: "old", code: fixed } });
+    await writeFile(toolbox.filePath, JSON.stringify(stored));
+    assert.deepEqual((await toolbox.reviewable()).map(item => [item.proposal.name, item.need]), [["field-use", question]]);
+}));

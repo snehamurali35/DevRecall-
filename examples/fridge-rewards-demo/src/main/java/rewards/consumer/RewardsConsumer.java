@@ -11,7 +11,7 @@ public class RewardsConsumer {
     private final ReportParser parser;
     private final Rules rules;
     private final RewardsWriter writer;
-    private final Metrics metrics; 
+    private final Metrics metrics;
 
     public RewardsConsumer(ReportParser parser, Rules rules, RewardsWriter writer, Metrics metrics) {
         this.parser = parser;
@@ -38,7 +38,7 @@ public class RewardsConsumer {
             return "skipped: user id is null";
         }
         if (newReport.sameAs(previousReport)) {
-            return "skipped: new and old report are the same"; 
+            return "skipped: new and old report are the same";
         }
         String userId = newReport.getUserId();
         String awardId = "AWARD#STATUS_UPDATE#FRIDGE#" + newReport.getFridgeId() + "#TS#" + newReport.getEpochTimestamp();

@@ -3962,6 +3962,8 @@ const __runner = (methods, given, choose) => {
                 case "VariableDeclarator": {
                     const at = c.findIndex(x => x.type === "SimpleName");
                     scope.set(c[at].text, c[at + 1] ? evaluate(c[at + 1]) : undefined);
+                    const made = scope.get(c[at].text);
+                    if (made && made.made) __locals.set(c[at].text, new Set([...__locals.get(c[at].text) || [], show(made)]));
                     return undefined;
                 }
                 case "MethodCallExpr": return settle(call(node));
@@ -4103,7 +4105,14 @@ const __sameCall = (made, wanted) => {
     const a = __arguments(made), b = __arguments(wanted);
     return a.length === b.length && a.every((value, i) => value === b[i] || /^(?:".*"|-?\d+(?:\.\d+)?|true|false|null)$/s.test(value) && /^[a-z]\w*(?:\.\w+(?:\(\))?)*$/.test(b[i]) && !/^(?:true|false|null)$/.test(b[i]));
 };
-const __isCall = (made, wanted) => made === wanted || typeof wanted === "string" && __sameCall(made, wanted) || typeof wanted === "string" && /^[\w$]+(?:\.[\w$]+)+(?:\(\))?$/.test(wanted) && made.startsWith(wanted.replace(/\(\)$/, "") + "(");
+/** "awards.add(x)" as written in the method is recorded as "new ArrayList().add(x)", because awards holds a new list. */
+const __locals = new Map();
+const __isCall = (made, wanted) => {
+    if (__isExactly(made, wanted)) return true;
+    const [, name, rest] = typeof wanted === "string" && /^([a-z_$][\w$]*)\.(.+)$/s.exec(wanted) || [];
+    return [...__locals.get(name) || []].some(text => made.startsWith(text + ".") && __isExactly("local." + made.slice(text.length + 1), "local." + rest));
+};
+const __isExactly = (made, wanted) => made === wanted || typeof wanted === "string" && __sameCall(made, wanted) || typeof wanted === "string" && /^[\w$]+(?:\.[\w$]+)+(?:\(\))?$/.test(wanted) && made.startsWith(wanted.replace(/\(\)$/, "") + "(");
 const __callList = made => {
     const list = [...made], define = (name, value) => Object.defineProperty(list, name, {value});
     define("includes", wanted => made.some(c => __isCall(c, wanted)));
@@ -4142,7 +4151,7 @@ const __compareVersions = (before, after, rounds, limits = []) => {
     const sameLiterals = literalCount(before.tree) === literalCount(after.tree);
     let seed = 7;
     const random = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
-    const tally = {same: 0, changed: 0, expression: 0, undecided: 0, imprecise: false, hidden: false, inputs: {}, reason: null, example: null, unaffected: [], tried: false, added: []};
+    const tally = {same: 0, changed: 0, expression: 0, undecided: 0, imprecise: false, hidden: false, inputs: {}, reason: null, example: null, unaffected: [], tried: false, added: [], stopped: [], started: []};
     const added = new Set();
     let onlyAdded = true;
     for (let round = 0; round < rounds; round++) {
@@ -4181,6 +4190,9 @@ const __compareVersions = (before, after, rounds, limits = []) => {
             if (a.result !== b.result || next < a.calls.length || !extra.length) onlyAdded = false; else extra.forEach(c => added.add(c));
         }
         const numbers = [...values].filter(([, v]) => typeof v === "number");
+        // What one version does with these inputs and the other does not. Negative amounts seldom happen.
+        if (kind === "changed" && !numbers.some(([, v]) => v < 0)) for (const [list, own, than] of [[tally.stopped, a, b], [tally.started, b, a]])
+            for (const call of own.calls) if (!than.calls.includes(call) && list.length < 12 && !list.some(item => item.call === call)) list.push({call, inputs: __describeValues(values)});
         // "Orders of 50 or more": do the versions differ there, or only for the other orders?
         limits.forEach((limit, i) => numbers.forEach(([name, v]) => {
             const id = i + " " + name, side = sides.get(id) || {name, ...limit, inside: 0, insideChanged: 0, outsideChanged: 0, seenWhenChanged: 0, example: null};
@@ -4307,6 +4319,8 @@ const __simulator = (data, other, extra = []) => {
     return {round, names: () => [...wanted.keys(), ...aliases.keys()].filter(__simpleName), imprecise: () => imprecise, seenCalls};
 };
 
+/** Thrown when a rule reads a value of something that is null in this example. */
+const __ABSENT = {absent: true};
 /** What a rule sees: numbers, true/false, null, texts without quotes, and names such as "Status.NEW". */
 const __plainValue = (v, show) => v === undefined || v === null || typeof v === "boolean" ? v : typeof v === "number" ? __round(v)
     : typeof v === "string" ? __isText(v) ? v.slice(1, -1) : v : __textOf(v) !== undefined ? __textOf(v) : show(v);
@@ -4353,7 +4367,13 @@ const __checkRule = (data, other, rule, extra, rounds, applies, demand) => {
             if (!found) throw new Error(label + '["' + name + '"] does not exist. Names that do: ' + known());
             return found.value;
         }});
-        const values = look("values", name => { const v = r.initial(name); return v ? {value: __plainValue(v.value)} : constant(name); });
+        // A rule about previousReport.getFood() says nothing about the case without a previous report.
+        const values = look("values", name => {
+            const parts = name.split(".");
+            for (let i = 1; i < parts.length; i++) { const from = parts.slice(0, i).join("."); if (r.values.has(from) && r.values.get(from) === null) throw __ABSENT; }
+            const v = r.initial(name);
+            return v ? {value: __plainValue(v.value)} : constant(name);
+        });
         const view = (label, o) => {
             if (!o) return new Proxy({}, {get: () => { throw new Error('other needs "then": the method to run after the changed one'); }});
             const shown = {returned: __plainValue(o.returned, o.show), threw: o.threw, calls: __callList(o.calls), state: look(label + ".state", name => {
@@ -4384,7 +4404,7 @@ const __checkRule = (data, other, rule, extra, rounds, applies, demand) => {
     const describe = (r, before, now) => ({inputs: __describeValues(r.values), before: __describeRun(before.result), after: __describeRun(now.result),
         ...(other ? {otherBefore: __describeRun(before.other), otherAfter: __describeRun(now.other)} : {})});
     try {
-        for (let i = 0; i < rounds; i++) {
+        for (let i = 0; i < rounds; i++) try {
             const r = simulator.round(i === 0), before = r.play(data.before), now = r.play(data.after);
             const reason = [before.result, now.result, before.other, now.other].map(o => o && o.undecided).find(Boolean);
             if (reason) { tally.undecided++; tally.reason = tally.reason || reason; continue; }
@@ -4404,6 +4424,9 @@ const __checkRule = (data, other, rule, extra, rounds, applies, demand) => {
             }
             if (holds && differs) tally.held = tally.held || describe(r, before, now);
             if (holds && !tally.notices && i < 20) tally.notices = notices(r, now);
+        } catch (error) {
+            if (error !== __ABSENT) throw error;
+            tally.reason = tally.reason || "the rule reads a value of something that is null";
         }
     } catch (error) { if (!(error instanceof Error)) throw error; tally.error = error.message; }
     tally.notices = tally.notices || tally.broken + tally.repaired > 0;

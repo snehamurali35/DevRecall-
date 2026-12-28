@@ -52,6 +52,8 @@ export type RawAnswer =
         requirement?: string;
         /** What the method should do in the case the question is about, if the developer picks this answer. */
         expected?: string;
+        /** What happens in the situation the question is about, if this answer applies. In the words of the model. */
+        outcome?: string;
         /** Whose behavior this answer keeps, for a question about a change. */
         version?: "earlier" | "current";
         /** The rule without and the example that follows it, so that a reason fits in between. Only used while asking. */

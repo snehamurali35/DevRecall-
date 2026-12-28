@@ -1,5 +1,6 @@
 import type { RawAnswer } from "../ai/RawResponseSchema.js";
 import type { MethodFacts } from "../models/Analysis.js";
+import { type AddedCode } from "../semantic/DeltaFacts.js";
 import type { MethodCase } from "./MethodCases.js";
 import type { ProbedMethod } from "./DiscoveryService.js";
 /**
@@ -26,27 +27,55 @@ export interface Draft {
         [field: string]: unknown;
     }[];
     changed: string;
-    decision?: string;
+    decision?: string; /** The code it is about, when that is one statement. */
+    about?: string;
 }
 type Change = NonNullable<ProbedMethod["change"]>;
 /** The change gave another result for a known input, and only the developer knows which one is meant. */
 export declare function changeQuestion(anchor: string, method: MethodFacts, change: Change, probed: ProbedMethod): Draft;
+/** The same for a step the change adds next to something else, or for one that is `gone`. The example shows this step, not the rest of the change. */
+export declare function addedQuestion(anchor: string, method: MethodFacts, added: AddedCode, probed: ProbedMethod, index?: number, gone?: boolean): Draft;
 /** The changed case the decision speaks about: for "orders of 50 or more" not one with a total of 12. */
 export declare function fittingCase(probed: ProbedMethod, decision: string): number | undefined;
 /** Asked whenever historical verification saw a conflict: was that decision broken by mistake, or is there a new intent? */
 export declare function earlierQuestion(anchor: string, method: MethodFacts, probed: ProbedMethod, index: number, related?: string[]): Draft;
 /** What picking an answer means for the current code. Computed, not the model's opinion. */
 export declare function caseImpact(example: MethodCase | undefined, expected: string | undefined, earlier?: boolean): string;
-/** A choice the logic of a file rests on: why something is done, or why in this way. Found by reading the file, not by comparing versions. */
+/** A choice the logic of a file rests on, and the other behaviors a developer could have meant. Found by reading the file, not by comparing versions. */
 export interface LogicDecision {
     method: string;
     decision: string;
     detail: string;
     unclear: string;
-    reasons: string[];
-    look: string; /** Code of other methods that belong to it. */
-    around?: string[];
+    alternatives: string[];
+    look: string; /** In the words of the model: "ownership", "retry safety", or a kind nobody listed. */
+    kind?: string; /** What the file is for. */
+    purpose?: string; /** What the business wants with each case, as the model reads it. */
+    policies?: string[]; /** No round gave a question of the right form. */
+    refused?: boolean; /** Code of other methods that belong to it. */
+    around?: string[]; /** Asked in these words when the model has no good question. */
+    plain?: {
+        question: string;
+        explanation: string;
+        answers: {
+            label: string;
+            rule: string;
+            fits: boolean;
+            ifBroken: string;
+        }[];
+    }; /** "purpose": what the code is there for as a whole, which cases it tells apart and how they relate. "case": one of them. */
+    level?: string;
 }
+/** What a method does of the same kind in different cases, such as a reward for each kind of report. That is what the business tells apart, computed from the code. */
+export declare function casesOf(facts: readonly string[]): {
+    code: string;
+    when: string;
+}[];
+/**
+ * Two values that happen to be equal are no case of their own when the code only compares them. A question about that makes the developer decide about a comparison,
+ * not about what the code is for. A limit with a name or a number in the code is another matter.
+ */
+export declare function borderline(text: string, detail: string, code?: string): boolean;
 /** The parts of a file that matter: its head and the methods named. A small model cannot read a very long file at once. */
 export declare function excerpt(code: string, names: string[], max: number): string;
 export declare const logicSchema: (methods: string[], max: number) => {
@@ -54,6 +83,23 @@ export declare const logicSchema: (methods: string[], max: number) => {
     additionalProperties: boolean;
     required: string[];
     properties: {
+        purpose: {
+            type: string;
+        };
+        policies: {
+            type: string;
+            maxItems: number;
+            items: {
+                type: string;
+                additionalProperties: boolean;
+                required: string[];
+                properties: {
+                    [k: string]: {
+                        type: string;
+                    };
+                };
+            };
+        };
         decisions: {
             type: string;
             minItems: number;
@@ -63,13 +109,13 @@ export declare const logicSchema: (methods: string[], max: number) => {
                 additionalProperties: boolean;
                 required: string[];
                 properties: {
-                    decision: {
-                        type: string;
+                    level: {
+                        enum: string[];
                     };
                     method: {
                         enum: string[];
                     };
-                    reasons: {
+                    alternatives: {
                         type: string;
                         minItems: number;
                         maxItems: number;

@@ -6,7 +6,7 @@ import type { Decision, SemanticBaseline } from "../models/Decision.js";
 import { controlContextFacts } from "./ControlContext.js";
 import { BUSINESS_COMPLETE, businessFacts, dataFacts } from "./BusinessFacts.js";
 import { VALUES_HIDDEN, VALUES_SHOWN, comparableWith, constantChanges, constantFact, shorten, showsValues } from "./ShownValues.js";
-import { changeSubject, changedWords, compareFacts, intentOperations, mentionsOperation, concern, concerning, silentOn, statementKept, untouched, silentAbout } from "./DeltaFacts.js";
+import { changeSubject, changedWords, compareFacts, intentOperations, mentionsOperation, concern, concerning, silentOn, checkRule, checkRuleOfCaller, type ClaimCheck, untouched, silentAbout } from "./DeltaFacts.js";
 import { logicFacts, storedShape, type LogicDelta } from "./LogicModel.js";
 
 export type SemanticEvidence = { id: string; kind: "current" | "added" | "removed" | "original-citation" | "context" | "delta" | "probe" | "analysis"; text: string };
@@ -112,7 +112,7 @@ export function methodVersions(baseline: SemanticBaseline | null | undefined, me
 export function semanticDecisionKey(decision: Decision): string {
     // Include the actual confirmed intent; a revised decision must invalidate cache.
     return hash([decision.id, decision.status, decision.condition, decision.requirement,
-        decision.reason, decision.source, decision.semanticBaseline ?? null, decision.evidence ?? [], decision.dependencies ?? [], decision.dataKeys ?? []]);
+        decision.reason, decision.source, decision.semanticBaseline ?? null, decision.evidence ?? [], decision.dependencies ?? [], decision.dataKeys ?? [], decision.discoveryContext ?? null]);
 }
 
 export function planSemanticReviews(output: AnalyzerOutput, root: string, sourceFile: string): SemanticReviewPlan {
@@ -186,6 +186,47 @@ export function linkedOnly(job: SemanticReviewJob): string | undefined {
 /** The changed method reads or writes the property differently now. */
 export const accessChanged = (job: SemanticReviewJob, key: string) => job.evidence.some(fact => fact.kind === "delta" && fact.text.includes(`Data access changed: ${key} `));
 
+/** Loop conditions of "do", what a loop goes through, "break", "continue" and "count++". The statements in the facts leave these out. */
+function unsaid(shape: readonly string[]): string[] {
+    const depth = (line: string) => line.length - line.trimStart().length, part = (at: number) => { let end = at + 1; while (end < shape.length && depth(shape[end]!) > depth(shape[at]!)) end++; return shape.slice(at, end).map(line => line.trim()).join(" "); };
+    return shape.flatMap((line, i) => {
+        const kind = line.trim();
+        if (/^(?:BreakStmt|ContinueStmt)/.test(kind)) return [kind];
+        if (/^UnaryExpr: (?:\+\+|--)/.test(kind)) return shape.slice(0, i).reverse().find(other => depth(other) < depth(line))?.trim() === "ForStmt" ? [] : [part(i)];
+        if (kind !== "DoStmt" && kind !== "ForEachStmt") return [];
+        const inner: string[] = [];
+        for (let k = i + 1; k < shape.length && depth(shape[k]!) > depth(line); k++) if (depth(shape[k]!) === depth(line) + 2 && !/^\s*(?:BlockStmt|VariableDeclarationExpr)/.test(shape[k]!)) inner.push(part(k));
+        return [kind + " " + inner.join(" ")];
+    });
+}
+
+/** False when one of those is gone, or a new one can stop or skip what was there. */
+function sameFlow(before: MethodVersion, after: MethodVersion): boolean {
+    if (!before.shape || !after.shape) return !before.shape && !after.shape;
+    const [old, now] = [unsaid(before.shape), unsaid(after.shape)];
+    for (const item of old) { const at = now.indexOf(item); if (at < 0) return false; now.splice(at, 1); }
+    return !now.some(item => /^(?:Break|Continue|Unary)/.test(item));
+}
+
+/** Whether the change can concern the decision at all, read from the code and not from what a model says. */
+export function checkClaim(job: SemanticReviewJob, picked?: readonly string[]): ClaimCheck {
+    const { before, after } = job.versions ?? {}, own = job.decision.semanticBaseline?.facts, { symbol } = reviewedMethod(job);
+    if (!after || job.constant) return "unread";
+    if (job.decision.source.symbol === symbol) {
+        const state = before ? checkRule(job.decision, before.facts, after.facts, picked) : "unread";
+        // Another annotation, modifier or parameter can change what an unchanged statement does.
+        const declared = (facts: string[]) => facts.filter(fact => /^(?:Annotation|Modifier|Return type|Parameter|Throws)/.test(fact)).join("\n");
+        return state === "kept" && (!sameFlow(before!, after) || declared(before!.facts) !== declared(after.facts)) ? "open" : state;
+    }
+    // What another class writes is what this one reads.
+    const linked = /^Candidate shared data property (\S+)/.exec(job.relatedContext?.relationship ?? "")?.[1], lines = (facts: readonly string[]) => facts.filter(fact => fact.startsWith("Business: ")), [old, now] = [lines(before?.facts ?? []), lines(after.facts)];
+    const different = [...old.filter(fact => !now.includes(fact)), ...now.filter(fact => !old.includes(fact))].join("\n");
+    const data = [...new Set([...job.decision.dataKeys ?? [], ...(linked ? [linked] : [])])].filter(key => accessChanged(job, key) || new RegExp(`\\bset${key.split("#").pop()}\\(`, "i").test(different));
+    if (data.length) return silentAbout(job.decision, data.map(key => key.split("#").pop()!)) ? "open" : "changed";
+    if (!own) return "unread";
+    return checkRuleOfCaller(job.decision, own, symbol.replace(/\(.*$/s, "").split("#").pop()!, before?.facts, after.facts, picked);
+}
+
 /**
  * Decisions the change does not concern, with the one it does concern. Only when that one is reviewed as well: a change is never passed over.
  * A decision whose own statement is as before stands with itself: there is nothing to review.
@@ -193,9 +234,11 @@ export const accessChanged = (job: SemanticReviewJob, key: string) => job.eviden
  */
 export function outsideTheChange(jobs: SemanticReviewJob[]): Map<SemanticReviewJob, SemanticReviewJob> {
     const found = new Map<SemanticReviewJob, SemanticReviewJob>(), place = (job: SemanticReviewJob) => { const { file, symbol } = reviewedMethod(job); return file + "|" + symbol; };
-    const read = jobs.flatMap(job => { const before = job.versions?.before?.facts; if (!before || job.constant) return [];
+    const read = jobs.flatMap(job => { const before = job.versions?.before?.facts; if (job.constant) return [];
+        // A new method cannot break a rule about another one that neither calls it nor shares data with it.
+        if (!before) { if (checkClaim(job) === "kept") found.set(job, job); return []; }
         const subject = changeSubject(before, job.versions!.after.facts);
-        return [{ job, before, subject, kept: job.decision.source.symbol === reviewedMethod(job).symbol && statementKept(job.decision, subject, before, job.versions!.after.facts) }]; });
+        return [{ job, before, subject, kept: checkClaim(job) === "kept" }]; });
     for (const { job, before, subject, kept } of read) {
         const linked = linkedOnly(job), named = intentOperations(job.decision.requirement ?? job.decision.reason);
         // A decision about a caller that names nothing in the changed method, neither what changed nor any call it makes.

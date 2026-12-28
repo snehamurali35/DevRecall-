@@ -2,7 +2,7 @@
  * This prompt may go to a cloud provider. Recorded code facts contain number and text values, which are
  * meant for decisions.json and the local model only; the question needs what was decided, not the code.
  */
-function withoutCodeFacts({ semanticBaseline: _baseline, dependencies: _dependencies, evidence, ...decision }) {
+function withoutCodeFacts({ semanticBaseline: _baseline, dependencies: _dependencies, contract: _contract, discoveryContext: _context, evidence, ...decision }) {
     return { ...decision, evidence: evidence?.filter(text => !text.startsWith("Evidence: ")) };
 }
 export class PromptBuilder {

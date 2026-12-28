@@ -38,7 +38,7 @@ export async function reviewProposedAnalyses(root: string): Promise<void> {
     const toolbox = new AnalysisToolbox(root);
     try {
         const { needs } = await toolbox.load();
-        const items = needs.filter(need => need.proposal).sort((a,b) => b.count - a.count).map(need => ({
+        const items = (await toolbox.reviewable()).sort((a,b) => b.count - a.count).map(need => ({
             label:need.proposal!.name,
             description:(need.proposal!.status === "approved" && need.proposal!.approvedHash !== codeHash(need.proposal!)
                 ? "edited since approval" : need.proposal!.status) + ", needed " + need.count + " time(s)",
@@ -46,7 +46,7 @@ export async function reviewProposedAnalyses(root: string): Promise<void> {
             need
         }));
         if (!items.length) {
-            const open = needs.length ? " " + needs.length + " missing capabilities are recorded without a working analysis." : "";
+            const open = needs.length ? " " + needs.length + " missing capabilities are recorded without an analysis that other changes could use." : "";
             vscode.window.showInformationMessage("DevRecall: No proposed analyses yet." + open);
             return;
         }

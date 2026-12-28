@@ -13,4 +13,4 @@ export interface NewIntent {
 /** Up to three intents that fit the changed code; none when the model has nothing usable. `code` holds the saved files involved. */
 export declare function proposeIntents(provider: AIProvider, job: SemanticReviewJob, result: SemanticReviewResult, code: string[], decided: string[]): Promise<NewIntent[]>;
 /** The selected intent as a decision of its own, recorded with the code as it is now. The store keeps the replaced one as history. */
-export declare function changedDecision(job: SemanticReviewJob, result: SemanticReviewResult, intent: NewIntent, analysis: AnalysisResult, root: string): Decision;
+export declare function changedDecision(job: SemanticReviewJob, result: SemanticReviewResult, intent: NewIntent, analysis: AnalysisResult, root: string, offered?: NewIntent[]): Decision;

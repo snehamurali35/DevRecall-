@@ -18,16 +18,21 @@ Looking only at what changed leads to questions like "X now calls A instead of B
 bigger than that, and new code has nothing to compare with. So before anything else:
 
 1. **Read it.** The model reads the whole saved file, comments included (`code` in the analyzer output, secrets hidden, never saved), and
-   which other methods call it or use the same data. It names up to three decisions the logic rests on: why something is done, or why in
-   this way. What is stored and when, who may change it, what happens to a case that comes twice or stops halfway, what is limited: the
-   prompt gives these as starting points, not as a list to work through. A decision whose code is not in the file is left out.
-2. **Look into it.** The generated functions of step 3 below get these decisions and what is worth knowing about them, and a second round
+   which other methods call it or use the same data. It first says what the file is for, then names up to three decisions the logic rests on.
+   Each comes with the behaviors a developer could have meant and the situation in which they give different results. The prompt gives
+   directions to look in (calculations, access, several at once, limits, data, failure and retries, states, promises to callers) and asks for
+   other kinds too; the model names the kind itself (`kind`, the category of the question). A decision whose code is not in the file is left out.
+2. **Look into it.** The generated functions of step 3 below get these decisions and look for the situation in which the behaviors part, and what
+   the code does there. Real servers, threads and databases cannot be run; the functions report which code guards against it. A second round
    that can follow what the first one found. This only adds to the question. It never settles or drops one.
-3. **Ask.** The model writes the question and two or three answers, each another reason or rule (`logicPrompt`, `intentPrompt` in
+3. **Ask.** The model writes the question and two or three answers, each another behavior with its reason and its outcome in that situation (`logicPrompt`, `intentPrompt` in
    `SpecificQuestions.ts`, checks in `logicQuestion`). What changed is one of the facts.
+   The question asks what has to happen. One that asks whether the code is correct or intended is refused.
+   Two answers for the same behavior, two that both describe the code, or a "why" question are sent back once. After that only different behaviors are
+   kept (`distinct` in `QuestionWording.ts`). When one is left, DevRecall adds its opposite if the rule names one call; otherwise the question is dropped.
    A question is sent back once (`incomplete` in `QuestionWording.ts`) when a rule about a condition covers only one side ("refund if ..." instead of "only if"),
    when it leaves out a value the copied code sets, when the consequence describes the normal outcome, or when the question already states a purpose.
-   These are signs, not proof, so after that the question is used as it is.
+   After that an answer that is still incomplete is left out. The question stays when at least two different behaviors are left.
    It is also sent back when an answer repeats an accepted decision of the same method in other words, or speaks of another order of steps than
    the question (`decidedAlready` and `otherOrder` in `AnswerCheck.ts`). A repeated answer is never shown: without it, the question needs two answers
    and one that fits the code, otherwise it counts as answered. Only close wording is recognized, so a decision put very differently can come up again.

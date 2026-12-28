@@ -14,7 +14,7 @@ public class Rules {
             awards.add(ActionType.FRIDGE_REPORT);
             return awards;
         }
-        if (newReport.getFoodPercentage() > 0) {
+        if (newReport.getFoodPercentage() > previousReport.getFoodPercentage()) {
             awards.add(ActionType.FRIDGE_FILLED);
         }
         if (previousReport.getCondition().equals("dirty") && newReport.getCondition().equals("good")) {
@@ -22,7 +22,11 @@ public class Rules {
         }
         if (previousReport.getCondition().equals("out of order") && newReport.getCondition().equals("good")) {
             awards.add(ActionType.FRIDGE_REPAIRED);
+        } 
+        if (!previousReport.getCondition().equals("dirty") && newReport.getCondition().equals("dirty")) {
+            awards.add(ActionType.FRIDGE_REPORTED_DIRTY);
         }
+       
         awards.add(ActionType.FRIDGE_REPORT);
         return awards;
     }

@@ -251,10 +251,7 @@ public class SupplierImport {
     public void take(Flight flight, int seats) {
         flight.setFreeSeats(flight.getFreeSeats() - seats);
         flights.save(flight);
-    }`) }, edits: [] }
-];
-
-export const LOGIC_CASES = [
+    }`) }, edits: [] },
     { ...base, id: "parcel-tracking-stored", undecided: true, at: ["TrackingWriter", "receive"], requirement: "The newest position of a parcel is shown.",
         files: { ...bean("Parcel", { status: "String", lastScan: "long", customerInformed: "boolean" }), ...java("ParcelPage", `    public String status(Parcel parcel) {
         return parcel.getStatus();
@@ -368,4 +365,158 @@ export const LOGIC_CASES = [
     public void export(Report report) {
         writer.write(report);
     }`), edits: [["ReportExport", `    @RateLimiter(name = "exports")\n`, ""]] }
+];
+
+/** Written for the step that looks for other behaviors the developer could have meant. One of each direction in its prompt, and one of a kind that is not named there. Not run with a model yet. */
+export const LOGIC_CASES = [
+    { ...base, id: "photo-removed-by-member", undecided: true, at: ["AlbumService", "remove"], requirement: "Whoever owns the album decides which photos stay.",
+        files: { ...bean("Album", { ownerId: "String", shared: "boolean" }), ...bean("Photo", { uploadedBy: "String", album: "Album" }), ...java("AlbumPage", `    public boolean showsDeleteButton(String userId, Photo photo) {
+        return photo.getAlbum().getOwnerId().equals(userId);
+    }`), "AlbumService.java": "package demo;\n\npublic class AlbumService {\n}\n" },
+        edits: [["AlbumService", "public class AlbumService {\n", `public class AlbumService {
+    private final PhotoRepository photos;
+
+    public void remove(String userId, Photo photo) {
+        Album album = photo.getAlbum();
+        boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();
+        if (!allowed) {
+            throw new SecurityException("not your photo");
+        }
+        photos.delete(photo);
+    }
+`]] },
+    { ...base, id: "locker-taken-twice", undecided: true, at: ["LockerDesk", "assign"], requirement: "A locker belongs to one guest at a time.",
+        files: { ...bean("Locker", { guest: "String" }), ...java("LockerPanel", `    private final LockerDesk desk;
+
+    public boolean press(String guest, String number) {
+        return desk.assign(guest, number);
+    }`), ...java("LockerDesk", `    private final LockerRepository lockers;
+
+    public synchronized boolean assign(String guest, String number) {
+        Locker locker = lockers.findByNumber(number);
+        if (locker.getGuest() != null) {
+            return false;
+        }
+        locker.setGuest(guest);
+        lockers.save(locker);
+        return true;
+    }
+
+    public void free(String number) {
+        Locker locker = lockers.findByNumber(number);
+        locker.setGuest(null);
+        lockers.save(locker);
+    }`) }, edits: [] },
+    { ...base, id: "sms-code-limit", undecided: true, at: ["CodeSender", "send"], requirement: "Text messages cost money, so nobody can request them without end.",
+        files: { ...java("LoginPage", `    private final CodeSender sender;
+
+    public String request(String phone) {
+        return sender.send(phone) ? "Code sent" : "Code sent";
+    }`), "CodeSender.java": "package demo;\n\npublic class CodeSender {\n}\n" },
+        edits: [["CodeSender", "public class CodeSender {\n", `public class CodeSender {
+    private static final int MAX_PER_HOUR = 5;
+    private final CodeLog codeLog;
+    private final SmsGateway gateway;
+
+    public boolean send(String phone) {
+        int sent = codeLog.countLastHour(phone);
+        if (sent >= MAX_PER_HOUR) {
+            return false;
+        }
+        gateway.text(phone, codeLog.newCode(phone));
+        codeLog.recordSent(phone);
+        return true;
+    }
+`]] },
+    { ...base, id: "payout-tried-again", undecided: true, at: ["PayoutJob", "pay"], requirement: "A seller is paid once for every sale.",
+        files: { ...bean("Payout", { status: "String", attempts: "int" }), ...java("PayoutScheduler", `    private final PayoutJob job;
+    private final PayoutRepository payouts;
+
+    public void everyHour() {
+        for (Payout payout : payouts.findByStatus("OPEN")) {
+            job.pay(payout);
+        }
+    }`), "PayoutJob.java": "package demo;\n\npublic class PayoutJob {\n}\n" },
+        edits: [["PayoutJob", "public class PayoutJob {\n", `public class PayoutJob {
+    private static final int MAX_ATTEMPTS = 3;
+    private final Bank bank;
+    private final PayoutRepository payouts;
+
+    public void pay(Payout payout) {
+        try {
+            bank.transfer(payout);
+            payout.setStatus("PAID");
+        } catch (BankException e) {
+            payout.setAttempts(payout.getAttempts() + 1);
+            if (payout.getAttempts() >= MAX_ATTEMPTS) {
+                payout.setStatus("FAILED");
+            }
+        }
+        payouts.save(payout);
+    }
+`]] },
+    { ...base, id: "contract-reopened", undecided: true, at: ["ContractFlow", "reopen"], requirement: "A signed contract is not changed any more.",
+        files: { ...bean("Contract", { state: "String", signedBy: "String" }), ...java("ContractFlow", `    private final ContractRepository contracts;
+
+    public void sign(Contract contract, String name) {
+        if (!"REVIEWED".equals(contract.getState())) {
+            throw new IllegalStateException("not reviewed");
+        }
+        contract.setSignedBy(name);
+        contract.setState("SIGNED");
+        contracts.save(contract);
+    }`) },
+        edits: [["ContractFlow", "        contract.setState(\"SIGNED\");\n        contracts.save(contract);\n    }", `        contract.setState("SIGNED");
+        contracts.save(contract);
+    }
+
+    public void reopen(Contract contract) {
+        if ("ARCHIVED".equals(contract.getState())) {
+            throw new IllegalStateException("archived");
+        }
+        contract.setState("DRAFT");
+        contracts.save(contract);
+    }`]] },
+    { ...base, id: "late-fee-capped", undecided: true, at: ["LibraryFees", "fee"], requirement: "A late fee is never higher than the price of the book.",
+        files: { ...bean("Loan", { daysLate: "int", bookPrice: "int" }), "LibraryFees.java": "package demo;\n\npublic class LibraryFees {\n}\n" },
+        edits: [["LibraryFees", "public class LibraryFees {\n", `public class LibraryFees {
+    private static final int FREE_DAYS = 3;
+    private static final int PER_DAY = 50;
+
+    public int fee(Loan loan) {
+        if (loan.getDaysLate() <= FREE_DAYS) {
+            return 0;
+        }
+        int fee = loan.getDaysLate() * PER_DAY;
+        return Math.min(fee, loan.getBookPrice());
+    }
+`]] },
+    { ...base, id: "unknown-city-empty", undecided: true, at: ["ForecastApi", "forecast"], requirement: "Apps can tell an unknown city from a day without data.",
+        files: { ...java("WeatherApp", `    private final ForecastApi api;
+
+    public String title(String city) {
+        List<Forecast> days = api.forecast(city, 7);
+        return days.isEmpty() ? "No rain expected" : days.get(0).getText();
+    }`), ...java("ForecastApi", `    private final CityRepository cities;
+    private final ForecastRepository forecasts;
+
+    public List<Forecast> forecast(String city, int days) {
+        City found = cities.findByName(city);
+        if (found == null) {
+            return List.of();
+        }
+        return forecasts.next(found, Math.min(days, 14));
+    }`) }, edits: [] },
+    { ...base, id: "diagnosis-in-the-log", undecided: true, at: ["LabResults", "deliver"], requirement: "What a patient has stays between patient and doctor.",
+        files: { ...bean("LabResult", { patientName: "String", finding: "String", critical: "boolean" }), ...java("LabResults", `    private final Logger log;
+    private final DoctorInbox inbox;
+
+    public void deliver(LabResult result) {
+        inbox.add(result);
+    }`) },
+        edits: [["LabResults", "        inbox.add(result);", `        inbox.add(result);
+        if (result.isCritical()) {
+            log.warn("Critical: " + result.getPatientName() + " " + result.getFinding());
+            inbox.markUrgent(result);
+        }`]] }
 ];

@@ -1,5 +1,6 @@
 import type { AnalyzerOutput, MethodFacts, AnalysisResult } from "../models/Analysis.js";
 import type { Decision, SemanticBaseline } from "../models/Decision.js";
+import { type ClaimCheck } from "./DeltaFacts.js";
 import { type LogicDelta } from "./LogicModel.js";
 export type SemanticEvidence = {
     id: string;
@@ -92,6 +93,8 @@ export declare function planSemanticReviews(output: AnalyzerOutput, root: string
 export declare function linkedOnly(job: SemanticReviewJob): string | undefined;
 /** The changed method reads or writes the property differently now. */
 export declare const accessChanged: (job: SemanticReviewJob, key: string) => boolean;
+/** Whether the change can concern the decision at all, read from the code and not from what a model says. */
+export declare function checkClaim(job: SemanticReviewJob, picked?: readonly string[]): ClaimCheck;
 /**
  * Decisions the change does not concern, with the one it does concern. Only when that one is reviewed as well: a change is never passed over.
  * A decision whose own statement is as before stands with itself: there is nothing to review.

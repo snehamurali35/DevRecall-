@@ -58,6 +58,8 @@ export declare const TOOLBOX_FILE = "devrecall-analyses.json";
 export declare const REVIEW_THRESHOLD = 2;
 export declare const codeHash: (draft: AnalysisDraft) => string;
 export declare function analysisName(text: string): string;
+/** A function that has names of this project written into its code looks into one rule. Nothing else can use it. */
+export declare function oneOff(code: string, { methods }: Pick<AnalysisData, "methods">): boolean;
 export declare class AnalysisToolbox {
     private static readonly writes;
     readonly filePath: string;
@@ -65,9 +67,11 @@ export declare class AnalysisToolbox {
     load(): Promise<ToolboxFile>;
     /** Functions later investigations may call by name. */
     approved(): Promise<AnalysisDraft[]>;
+    /** What the developer can review: functions that others can use too, each with words that say what it is for. */
+    reviewable(): Promise<AnalysisNeed[]>;
     /** Recurring needs whose proposal is waiting for the developer. */
     readyForReview(threshold?: number): Promise<AnalysisNeed[]>;
-    record(report: NeedReport): Promise<AnalysisNeed>;
+    record(given: NeedReport): Promise<AnalysisNeed>;
     /** What a proposal must pass before it can be approved. */
     test(proposal: AnalysisProposal): Promise<AnalysisTest[]>;
     /** Approval is refused unless every test passes on the exact code the developer was shown. */
