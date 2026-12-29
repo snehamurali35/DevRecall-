@@ -67,8 +67,15 @@ export declare const wordingSchema: (drafts: Draft[]) => {
 };
 export declare function wordingPrompt(drafts: Draft[], method: MethodFacts, probed: ProbedMethod, findings: string[], corrections: string[]): string;
 type Row = Record<string, unknown>;
+/** What the code does today at the place a topic is about, as a rule. Read from the statements and what they depend on, not from what the model says. */
+export declare function todayRule(name: string, detail: string, method: MethodFacts): string | undefined;
+/**
+ * The answers as they can be offered. What the code does today comes from DevRecall (`item.today`); the model may word it, but not turn it into something else.
+ * An alternative that needs a person, system or method the project does not have is left out: nobody can choose it.
+ */
+export declare function groundedAnswers(item: LogicDecision, row: Row | undefined, known: string): Row | undefined;
 /** The question the model wrote about a decision behind the logic, as discovery accepts it, or what is wrong with it. */
-export declare function logicQuestion(item: LogicDecision, anchor: string, row: Row | undefined, method: MethodFacts, facts: string[]): Row | string;
+export declare function logicQuestion(item: LogicDecision, anchor: string, row: Row | undefined, method: MethodFacts, facts: string[], decided?: string[]): Row | string;
 /**
  * The answers that ask for different behaviors: one that the code follows, and those that would need other code. When the model has only one behavior
  * for its reasons, the opposite is added, so that there is something to decide. Nothing when that cannot be said either.

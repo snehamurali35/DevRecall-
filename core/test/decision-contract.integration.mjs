@@ -9,7 +9,8 @@ import { AgenticDiscoveryService, AnalyzerClient, DecisionBuilder, DecisionStore
 
 const at = relative => fileURLToPath(new URL(relative, import.meta.url));
 const food = "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_FILLED) only if newReport.getFoodPercentage()";
-const PLAN = { level: "purpose", decision: "Any food earns FRIDGE_FILLED.", method: "Rules#getFridgeReportAwards", detail: "if (newReport.getFoodPercentage() > 0) {", unclear: "Whether the food has to go up.", alternatives: ["a", "b"], look: "Who calls it" };
+const PLAN = { level: "purpose", decision: "Any food earns FRIDGE_FILLED.", method: "Rules#getFridgeReportAwards", detail: "if (newReport.getFoodPercentage() > 0) {", moment: "Somebody takes food out and sends a report", causedBy: "a user",
+    alternatives: [{ behavior: "The report earns points for food", gain: "People who keep a fridge stocked get points." }, { behavior: "Only more food earns points", gain: "Only people who bring food get points." }], look: "RewardsConsumer#processReport" };
 const ASK = { question: "Rules#getFridgeReportAwards adds ActionType.FRIDGE_FILLED if newReport.getFoodPercentage() > 0. What change in food earns the reward?", explanation: "A report earns points also when somebody took food out.",
     answers: [{ label: "Any food in the fridge counts", rule: `${food} > 0`, fits: true, reason: "People who keep a fridge stocked get points", ifBroken: "Helpers get no points." },
         { label: "The food has to go up", rule: `${food} > previousReport.getFoodPercentage()`, fits: false, reason: "Only people who bring food get points", ifBroken: "Taking food out earns points." }] };
@@ -28,12 +29,13 @@ async function decide(label, prepare = async () => {}) {
     let questions;
     try {
         questions = await new AgenticDiscoveryService({ generate: async prompt => {
-            if (prompt.startsWith("Read this Java file")) return { decisions: [PLAN] };
+            if (prompt.startsWith("Read this Java file")) return { open: [PLAN] };
             if (prompt.startsWith("DevRecall will ask")) return { questions: functions.splice(0) };
             return prompt.startsWith("Ask the developer of a Java method") ? { evidenceIds: [prompt.match(/^(M\d+\.\w+): /m)[1]], ...structuredClone(ASK) } : { questions: [] };
         } }, { index, isFresh: async () => true, probe: { conflicting: new Set(), isCurrent: async () => true } }).generate(output, root, [], [], 3);
     } finally { console.log = log; }
-    const [question] = questions, option = question.question.options.find(item => item.label === label);
+    // Nothing is decided here, so how the cases belong together is asked first, then case by case.
+    const question = questions.find(item => item.question.options.some(option => option.label === label)), option = question.question.options.find(item => item.label === label);
     const decision = new DecisionBuilder().build(question, { label, reason: option.requirement, requirement: option.requirement, consequence: option.consequence, currentCodeImpact: option.currentCodeImpact, intentConfirmed: true, condition: null }, root, output.analysis);
     decision.dependencies = mergeDependencies([...index.captureData(decision), ...index.capture(file, decision.source.symbol)], dependenciesFromInvestigation(question));
     linkDependencies(decision);
@@ -45,8 +47,8 @@ test("a decision keeps the question, all answers, the exact code, the investigat
     assert.deepEqual(contract.intent, { label: "Any food in the fridge counts", rule: `${food} > 0`, rationale: "People who keep a fridge stocked get points." });
     const { discovery, scope, implementation } = contract;
     assert.equal(discovery.question, ASK.question);
-    assert.equal(discovery.explanation, ASK.explanation);
-    assert.equal(discovery.concern, "Any food earns FRIDGE_FILLED. Whether the food has to go up.");
+    assert.equal(discovery.explanation, ASK.explanation + " It shows in Rules#getFridgeReportAwards: awards.add(ActionType.FRIDGE_FILLED)");
+    assert.match(discovery.concern, /^Rules#getFridgeReportAwards has a case of its own for FRIDGE_FILLED: /);
     assert.deepEqual(discovery.alternatives.map(({ label, selected, modelSaysImplemented }) => [label, selected, modelSaysImplemented]), [["Any food in the fridge counts", true, true], ["The food has to go up", false, false]]);
     // The one reward of the five, with its own conditions and the line it stands in.
     const lines = (await readFile(file, "utf8")).split("\n");
@@ -57,7 +59,7 @@ test("a decision keeps the question, all answers, the exact code, the investigat
     assert.match(lines[scope.subjects[0].line - 1], /FRIDGE_FILLED/);
     assert.deepEqual([scope.inputs, scope.data], [["newReport.getFoodPercentage()"], ["rewards.model.StatusReport#foodPercentage"]]);
     assert.ok(scope.others.some(text => text.includes("FRIDGE_CLEANED")) && !scope.others.some(text => text.includes("FRIDGE_FILLED")));
-    assert.equal(implementation.detail, PLAN.detail);
+    assert.equal(implementation.detail, "awards.add(ActionType.FRIDGE_FILLED)");
     assert.match(implementation.method, /^public List<ActionType> getFridgeReportAwards\([\s\S]*return awards;\n\}$/);
     assert.match(lines[implementation.location.startLine - 1], /getFridgeReportAwards/);
     assert.equal(lines[implementation.location.endLine - 1], "    }");

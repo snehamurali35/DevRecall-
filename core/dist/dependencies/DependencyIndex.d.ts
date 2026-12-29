@@ -37,6 +37,8 @@ export declare class DependencyIndex {
     private add;
     /** The file as it was last indexed. */
     source(file: string): SourceFacts | undefined;
+    /** The file that declares a type, by its name. */
+    sourceOf(type: string): SourceFacts | undefined;
     update(source: SourceFacts): void;
     private rebuildMethods;
     method(file: string, symbol: string): MethodEntry | undefined;

@@ -2,10 +2,12 @@
 // From core/: npm run build && node --test test/discovery-questions.integration.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 import { CASES } from "../eval/cases.mjs";
-import { LOGIC_CASES, QUESTION_CASES, SEEN_CASES, SEEN_LOGIC_CASES } from "../eval/question-cases.mjs";
+import { LOGIC_CASES, QUESTION_CASES, REVIEW_CASES, SEEN_CASES, SEEN_LOGIC_CASES } from "../eval/question-cases.mjs";
 import { prepare } from "../eval/evaluate.mjs";
 import { discover, score } from "../eval/questions.mjs";
+import { DecisionBuilder } from "../dist/api.js";
 
 /** The words for one decision, as the model returns them. */
 const words = (question, earlier, current, id = "Q1") => ({ id, purpose: "p", question, explanation: "What can go wrong.", ...Object.fromEntries(Object.entries({ earlier, current }).map(([version, [label, reason]]) => [version, { label, reason, consequence: "The rule is broken." }])) });
@@ -111,6 +113,9 @@ test("the unseen sample changes are computed; what they ask is left to a real ru
     } finally { console.log = log; }
 });
 
+/** A choice as the model names it, from the few things a test cares about. */
+const choice = ({ unclear, alternatives, ...item }) => ({ kind: "rule", causedBy: "a customer", moment: unclear, alternatives: alternatives.map(behavior => ({ behavior, gain: "Somebody gains from it." })), ...item });
+
 /** A scripted run of the logic step: `plan` is what the model reads in the file, `asks` the questions in the order asked for. */
 async function logicRun(item, plan, asks, functions = [], decided = []) {
     const log = console.log, prompts = { read: [], probe: [], ask: [], other: [] }, steps = []; console.log = () => {};
@@ -119,7 +124,7 @@ async function logicRun(item, plan, asks, functions = [], decided = []) {
         const { questions } = await discover(entry, { generate: async prompt => {
             const phase = prompt.startsWith("Read this Java file") ? "read" : prompt.startsWith("DevRecall will ask") ? "probe" : prompt.startsWith("Ask the developer of a Java method") ? "ask" : "other";
             prompts[phase].push(prompt);
-            if (phase === "read") return { purpose: "Keeps the records of a small business.", decisions: plan };
+            if (phase === "read") return { purpose: "Keeps the records of a small business.", ...(Array.isArray(plan) ? { open: plan.map(choice) } : plan) };
             if (phase === "probe") return { questions: prompts.probe.length === 1 ? functions : [] };
             return phase === "ask" ? { evidenceIds: [prompt.match(/^(M\d+\.\w+): /m)[1]], ...structuredClone(asks[Math.min(prompts.ask.length, asks.length) - 1]) } : { questions: [] };
         } }, { onStep: step => steps.push(step), decided });
@@ -127,7 +132,7 @@ async function logicRun(item, plan, asks, functions = [], decided = []) {
     } finally { console.log = log; }
 }
 const portions = { decision: "Lines are stored in portions, so a failure leaves part of the import behind", method: "SupplierImport#run", detail: "if (batch.size() == BATCH) { products.saveAll(batch); batch.clear(); }",
-    unclear: "Why part of a file may stay stored", alternatives: ["Most prices are new", "The file is too large"], look: "Who starts the import, and whether it runs again" };
+    unclear: "Why part of a file may stay stored", alternatives: ["Most prices are new", "The file is too large"], look: "NightJob#night" };
 const whyPortions = { question: "SupplierImport#run stores every BATCH lines with products.saveAll, and NightJob#night starts it with the newest file. What has to happen with the stored portions when a later one fails?", explanation: "NightJob#night does not start the same file again.",
     answers: [{ label: "Yes, most prices should be new in the morning", rule: "SupplierImport#run must store each portion of BATCH lines with products.saveAll and keep it when a later one fails", fits: true, reason: "Customers see new prices for most products", ifBroken: "One bad line keeps all prices old." },
         { label: "A file is stored completely or not at all", rule: "SupplierImport#run must call products.saveAll once with all lines of a file", fits: false, reason: "Purchasing can trust that a file is complete.", ifBroken: "Nobody knows which prices are new." }] };
@@ -143,9 +148,11 @@ test("a large piece of new code is asked about by the decisions its logic rests 
     assert.ok(![...prompts.read, ...prompts.ask].some(prompt => prompt.includes("hunter2secret")));
     assert.equal(prompts.ask.length, 1);
     // Generated code looks into the decision, follows what it found, and the question can cite it.
-    assert.match(prompts.probe[0], /Lines are stored in portions[\s\S]*could have meant: Most prices are new; or: The file is too large[\s\S]*Worth knowing: Who starts the import/);
+    assert.match(prompts.probe[0], /Lines are stored in portions[\s\S]*could have meant: Most prices are new; or: The file is too large[\s\S]*Worth knowing: NightJob#night/);
     assert.match(prompts.ask[0], /What the file is for: Keeps the records of a small business\.[\s\S]*Behaviors to start from: Most prices are new; The file is too large/);
-    assert.match(prompts.probe[1], /Your functions found this[\s\S]*NightJob#night starts it/);
+    // One function that found something is enough.
+    assert.equal(prompts.probe.length, 1);
+    assert.equal((await logicRun(secret, [{ ...portions, look: "" }], [whyPortions], [starters])).prompts.probe.length, 0);
     assert.match(prompts.ask[0], /OTHER CODE:[\s\S]*supplierImport\.run\(inbox\.newest\(\)\)/);
     assert.equal(questions.length, 1);
     assert.equal(questions[0].question.question, whyPortions.question);
@@ -204,11 +211,14 @@ test("rules that qwen saved in the demo are completed: both sides of a condition
     const hours = point("if (appointment.getHoursUntilStart() >= FREE_HOURS) { payments.refund(appointment); }");
 
     const fixed = await logicRun(item, [hours], [short, full]);
-    assert.match(fixed.prompts.ask[1], /says nothing about the other case\. Write "only if"/);
     assert.match(fixed.prompts.ask[1], /describes what happens when the rule is followed/);
     assert.match(fixed.questions[0].question.options[0].requirement, /payments\.refund only if/);
-    // Not improved, or answered with something unusable: a rule that covers one side is not offered, and the other answer alone is no choice.
-    for (const second of [short, {}]) assert.equal((await logicRun(item, [hours], [short, second])).questions.length, 0);
+    // Not improved, or answered with something unusable: DevRecall asks in its own words, and its rule covers both sides.
+    for (const second of [short, {}]) {
+        const { questions: [own] } = await logicRun(item, [hours], [short, second]);
+        assert.equal(own.detection.evidence.writtenBy, "devrecall");
+        assert.match(own.question.options[0].requirement, /^CancellationDesk#cancel must call payments\.refund\(appointment\) only if .*appointment\.getHoursUntilStart\(\) >= FREE_HOURS/);
+    }
     // With a third, complete answer the question stays, without the incomplete one.
     const half = answer("Refund from two days", "issue a refund if appointment.getHoursUntilStart() is 48 or more", false, "The practice can fill the place.", "The practice loses money.");
     assert.deepEqual((await logicRun(item, [hours], [{ ...full, answers: [...full.answers, half] }])).questions[0].question.options.map(option => option.label), full.answers.map(answer => answer.label));
@@ -254,7 +264,8 @@ test("every answer is another behavior: the same one with another reason is sent
     assert.match(fixed.prompts.ask[1], /ask for the same behavior/);
     const { question } = fixed.questions[0];
     assert.deepEqual(question.options.map(option => [option.label, option.outcome]), [[first.label, first.outcome], [refuse.label, refuse.outcome]]);
-    assert.match(question.explanation, /Take this case: A scan of an unknown code\.$/);
+    assert.match(question.explanation, /It shows in ScanDesk#receive: unknownScans\.save\(scan\);$/);
+    assert.equal(fixed.questions[0].detection.evidence.moment, "A scan of an unknown code");
     assert.equal(question.category, "missing-data");
 
     // Still one behavior: DevRecall adds the opposite, so that the developer decides something.
@@ -282,21 +293,21 @@ test("a step that was deleted is asked about first, not the rules that were deci
     const ask = { question: "Rules#getFridgeReportAwards calls awards.add for more food. What has to happen for a report?", explanation: "The code adds an award.", answers: [answer("Only more food", more, true), answer("Any food", "newReport.getFoodPercentage() > 0", false)] };
 
     const { questions } = await logicRun(item, [point], [ask], [], [food]);
-    assert.equal(questions[0]?.question.question, `Rules#getFridgeReportAwards calls awards.add for FRIDGE_REPORT, FRIDGE_FILLED and FRIDGE_CLEANED. What has to come of it when ${dirty}?`);
+    assert.equal(questions[0]?.question.question, 'Rules#getFridgeReportAwards has no case for FRIDGE_REPORTED_DIRTY: nothing of its own happens when the condition of previousReport is not "dirty" and the condition of newReport is "dirty". What has to come of this case, next to FRIDGE_REPORT, FRIDGE_FILLED and FRIDGE_CLEANED?');
     assert.deepEqual(questions[0].question.options.map(option => option.requirement), [`Rules#getFridgeReportAwards must not call ${step}`, `Rules#getFridgeReportAwards must call ${step} only if ${dirty}`]);
     // Put back, on a version that another decision was made on: this case is still open, and one question is enough.
     const back = { ...item, files: { ...item.files, "Rules.java": item.files["Rules.java"].replace(block(dirty, "FRIDGE_REPORTED_DIRTY"), "") } };
     back.edits = [["Rules", block('previousReport.getCondition().equals("dirty") && newReport.getCondition().equals("good")', "FRIDGE_CLEANED"), block('previousReport.getCondition().equals("dirty") && newReport.getCondition().equals("good")', "FRIDGE_CLEANED") + block(dirty, "FRIDGE_REPORTED_DIRTY")]];
     const again = await logicRun(back, [point], [ask], [], [food]);
     assert.equal(again.questions.length, 1, JSON.stringify(again.questions.map(({ question }) => question.question)));
-    assert.match(again.questions[0].question.question, /and for FRIDGE_REPORTED_DIRTY\. What has to come of it when /);
+    assert.match(again.questions[0].question.question, /calls awards\.add\(ActionType\.FRIDGE_REPORTED_DIRTY\) when /);
     // The condition went with the step. Without any decision it is still one question.
     const first = await logicRun(item, [point], [ask]);
-    assert.equal(first.questions.filter(({ question }) => question.question.includes("What has to come of it when")).length, 1);
+    assert.equal(first.questions.filter(({ question }) => question.question.includes("has no case for FRIDGE_REPORTED_DIRTY")).length, 1);
     assert.ok(!first.questions.some(({ question }) => /no longer/.test(question.question)));
     // Once that is decided, it is not asked again.
     const settled = await logicRun(item, [point], [ask], [], [food, saved("DEC-2", `Rules#getFridgeReportAwards must not call ${step}`)]);
-    assert.ok(!settled.questions.some(({ question }) => question.question.includes("What has to come of it when") || question.question.includes("no longer")));
+    assert.ok(!settled.questions.some(({ question }) => question.question.includes("FRIDGE_REPORTED_DIRTY") || question.question.includes("no longer")));
 });
 
 test("the first question is about what the file is there for, never about two equal values", { timeout: 180000 }, async () => {
@@ -315,7 +326,10 @@ test("the first question is about what the file is there for, never about two eq
         const own = await logicRun(item, [limit], [equal]);
         assert.match(own.prompts.read[0], /"toldApart":\[\{"method":/);
         assert.match(own.prompts.ask[1], /two values that happen to be equal/);
-        assert.deepEqual(own.questions.map(({ question }) => question.question), [`${M} calls found.add for ${listed}, each in a case of its own. What has to happen when more than one of these cases applies?`]);
+        assert.deepEqual(own.questions.slice(0, 1).map(({ question }) => question.question), [`${M} calls found.add for ${listed}, each in a case of its own. What has to happen when more than one of these cases applies?`]);
+
+        // Every case that nobody decided gets its question too, and none is about equal values.
+        assert.ok(own.questions.length > 1 && own.questions.slice(1).every(({ question }) => /What has to come of this case, next to /.test(question.question)));
 
         // A good question of the model is taken as it is, ahead of single cases.
         const [first, second] = parts.map(([, does]) => does), both = { question: `${M} calls ${first} and ${second} independently. Which of them has to come of it when both cases apply?`, explanation: "Each has a condition of its own.", answers: [answer("Both, each counts", `call ${first} and ${second} independently of each other`, true), answer("Only the first", `not call ${second} when it calls ${first}`, false)] };
@@ -326,4 +340,66 @@ test("the first question is about what the file is there for, never about two eq
         const number = await logicRun(item, [{ ...limit, level: "purpose", decision: "Each case counts", detail: first, unclear: "Both at once" }], [{ ...both, answers: [...both.answers, answer("From ten percent on", `call ${first} only if it grows by 10 percent, otherwise not`, false)] }]);
         assert.ok(!JSON.stringify(number.questions).includes("ten percent"));
     }
+});
+
+test("the code explains itself first: every review case gets its topic from the code, with what stands around it", { timeout: 240000 }, async () => {
+    const byId = id => REVIEW_CASES.find(item => item.id === id), first = {}, prompts = {};
+    // The model explains nothing and has no question. DevRecall still knows what to ask.
+    for (const item of REVIEW_CASES) { const run = await logicRun(item, [], [{}]); first[item.id] = run.questions[0]?.question; prompts[item.id] = run.prompts; }
+    for (const { id } of REVIEW_CASES) assert.ok(first[id], id);
+    const [read] = prompts["rewards-dirty-undecided"].read;
+    // Where the rewards end up and what they are worth.
+    assert.match(read, /FRIDGE_CLEANED\(15[\s\S]*FRIDGE_REPORTED_DIRTY\(5/);
+    assert.match(read, /"usedBy":\["RewardsConsumer: [\s\S]*RewardsWriter: [\s\S]*getPoints\(\)/);
+    assert.match(read, /People look after shared fridges/);
+    assert.ok(!/decided|conflict/i.test(read.slice(read.indexOf("INPUT:"), read.indexOf("\nFILE:"))), "it only explains");
+    assert.match(first["rewards-dirty-undecided"].question, /FRIDGE_REPORTED_DIRTY\) when/);
+    // The method itself did not change here, only a field.
+    assert.match(first["download-limit-raised"].question, /worked with readers = new Semaphore\(5\) until now, and works with readers = new Semaphore\(500\) since this change/);
+    assert.match(first["points-corrected-by-admins"].question, /@PreAuthorize\("hasAuthority\('Okta_Admins'\)"\)/);
+    assert.match(first["messages-throttled"].question, /stops before gateway\.send when !slots\.tryAcquire\(\)/);
+    assert.ok(!Object.values(first).some(({ question }) => /than this setting allows for/.test(question)));
+
+    // The question from the demo that was not valid: it leaves the topic, so DevRecall asks its own.
+    const M = "Rules#getFridgeReportAwards", answer = (label, rule, fits) => ({ label, rule: `${M} must ${rule}`, fits, reason: "Rewards stay fair.", ifBroken: "Points are lost.", outcome: "No additional rewards are given" });
+    const same = await logicRun(byId("rewards-dirty-undecided"), [], [{ situation: "Nothing is new", question: `${M} rewards only FRIDGE_REPORT when the new report has the same food percentage and condition as the previous report. What has to happen then?`, explanation: "e",
+        answers: [answer("Additional rewards", "call awards.add(ActionType.FRIDGE_REPORT) only", true), answer("Nothing", "not call awards.add when nothing changed", false)] }]);
+    assert.ok(same.questions.length && same.questions.every(({ question }) => !/same food percentage/.test(question.question)));
+
+    // A lock: without it the count is wrong. That is told in the background, and nobody is asked about it.
+    const lock = { what: "one worker counts at a time", method: "ReportImport#importOne", code: "synchronized (this) {", protects: "the number of finished reports", without: "Two workers count one report." };
+    const locked = await logicRun(byId("workers-share-totals"), { mechanisms: [lock], open: [choice({ decision: "A report that cannot be saved is lost", method: "ReportImport#importOne", detail: "store.save(report);", unclear: "The store does not answer while a report is loaded", alternatives: ["The report is lost", "It is loaded again the next night"], look: "" })] }, [{}]);
+    assert.ok(locked.prompts.ask.every(prompt => /Protects the number of finished reports \(a guess\)/.test(prompt) && !/The decision: [^\n]*synchronized/.test(prompt)));
+});
+
+test("a choice the model names is asked about, also when a mechanism stands on the same line", { timeout: 240000 }, async () => {
+    const album = REVIEW_CASES.find(item => item.id === "photo-removed-by-member"), line = "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();", M = "AlbumService#remove";
+    const plan = { mechanisms: [{ what: "Authorization check", method: M, code: line, protects: "photos", without: "Everybody deletes photos." }],
+        open: [choice({ decision: "Photos in shared albums can be deleted by any member", method: M, detail: line, unclear: "A member deletes a photo that somebody else uploaded", causedBy: "a member of the album", alternatives: ["Any member can delete it", "Only the one who uploaded it can delete it"], look: "" })] };
+    const today = `${M} must call photos.delete(photo) only if photo.getUploadedBy().equals(userId) || photo.getAlbum().isShared()`;
+    // As in the real run: no answer describes the code, and one needs somebody the project does not know.
+    const answer = (label, rule, needs = "") => ({ label, rule: `${M} must ${rule}`, outcome: label, fits: false, needs, reason: "Uploaders keep their photos.", ifBroken: "Photos of other people are gone." });
+    const ask = { situation: "A member deletes a photo that somebody else uploaded", question: "In a shared album, a member deletes a photo that somebody else uploaded. Who should be able to delete it?", explanation: "The album is shared.",
+        answers: [answer("Only the uploader", "call photos.delete only if photo.getUploadedBy().equals(userId)"), answer("The security team decides", "leave the photo in place", "security team")] };
+    const { questions, prompts, steps } = await logicRun(album, plan, [ask]);
+    assert.equal(questions[0].question.question, ask.question);
+    assert.deepEqual(questions[0].question.options.map(option => option.requirement), [`${today}. Reason: Somebody gains from it.`, `${M} must call photos.delete only if photo.getUploadedBy().equals(userId). Reason: Uploaders keep their photos.`]);
+    assert.ok(prompts.ask[0].includes(`read from the code: ${today}`));
+    assert.match(prompts.ask[0], /Who or what brings it about: a member of the album/);
+    assert.equal(prompts.probe.length, 0, "no function without something to look for");
+    assert.ok(!steps.some(step => step.code));
+
+    // Refused twice: DevRecall still asks, about the same choice.
+    const refused = await logicRun(album, plan, [{ ...ask, question: "What has to happen when the setting is changed?" }]);
+    assert.equal(refused.questions[0].question.question, "A member deletes a photo that somebody else uploaded. Today: Any member can delete it. What should happen?");
+    assert.equal(refused.questions[0].question.options[0].requirement, `${today}. Reason: Somebody gains from it.`);
+
+    // "This can't happen" is remembered: the model hears of it, and the question does not come back.
+    const { moment } = questions[0].detection.evidence;
+    assert.equal(moment, ask.situation);
+    const impossible = new DecisionBuilder().build(questions[0], { label: "This can't happen", reason: `This can't happen: ${moment}.`, consequence: "", currentCodeImpact: "", intentConfirmed: false, dismissed: true, condition: null }, path.dirname(questions[0].detection.filePath));
+    assert.equal(impossible.status, "dismissed");
+    const later = await logicRun(album, plan, [ask], [], [{ ...impossible, source: { ...impossible.source, file: "AlbumService.java", fingerprint: "sha256:other" } }]);
+    assert.match(later.prompts.read[0], /"cannotHappen":\["A member deletes a photo that somebody else uploaded\."\]/);
+    assert.ok(!later.questions.some(({ question }) => question.question === ask.question));
 });

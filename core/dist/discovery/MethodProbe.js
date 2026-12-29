@@ -162,7 +162,7 @@ export class MethodProbe {
         this.index = index;
         this.options = options;
     }
-    async probe(anchor, output, root, file, linked, logic = []) {
+    async probe(anchor, output, root, file, linked, logic = [], known = logic.length > 0) {
         const { job, changed } = changeJob(anchor, output, root, file, this.options.before, this.options.conflicting);
         const facts = await analysisData(job, this.index, this.options.isCurrent);
         // Models write data.after.owner as they do for the entries of data.methods.
@@ -184,7 +184,7 @@ export class MethodProbe {
             outcome: cases.length ? cases.map(item => `${item.inputs}: ${item.result} (${item.note})`).join("\n    ") : "No example could be computed: " + undecided });
         if (changes.length)
             this.report({ method: anchor.method.symbol, question: "What changed since the last questions?", outcome: changes.join("\n    ") });
-        const findings = await this.investigate(anchor, job, data, cases.map(item => `with ${item.inputs}: ${item.result} (${item.note})`), changes, linked, logic);
+        const findings = known && !this.needed(this.related(data), linked, logic) ? [] : await this.investigate(anchor, job, data, cases.map(item => `with ${item.inputs}: ${item.result} (${item.note})`), changes, linked, logic);
         const { decided, ...earlier } = this.earlier(anchor, output, root, changed, job, broken, Boolean(change));
         // The part that is decided needs no question.
         const says = (text, names = []) => names.some(name => text.includes(name)), left = changes.filter((text, i) => change && i === 0 || !says(text, decided) || says(text, earlier.fresh));
@@ -241,7 +241,7 @@ export class MethodProbe {
         catch (error) {
             console.warn("DevRecall: Saved analyses are unavailable.", String(error));
         }
-        for (let round = 1; round <= MAX_ROUNDS && (!found.length || logic.length > 0); round++) {
+        for (let round = 1; round <= MAX_ROUNDS && !found.length; round++) {
             if (round > 1 && !failures.length && !found.length || this.options.superseded?.())
                 break;
             let raw;
@@ -294,6 +294,10 @@ export class MethodProbe {
         catch (error) {
             console.warn("DevRecall: Could not record a generated analysis.", String(error));
         }
+    }
+    /** Once the file is read, a question has its topic. A function is written only for what has to be known about other code. */
+    needed(related, linked, logic) {
+        return logic.some(({ look }) => related.some(other => other.method.split("#").some(name => look.includes(name))) || linked.some(text => (look.match(/\w+(?=#)|(?<=#)\w+/g) ?? []).some(name => text.includes(name))));
     }
     /** Methods that use the same data, or that the method calls. */
     related(data) {

@@ -1,6 +1,6 @@
-import { scopeOf } from "../semantic/DecisionScope.js";
-import { affected, decidedAlready, falseClaim, misleadingLabel, orderOnly, otherOrder, withoutFalseReason, madeFromOther, otherLimit, sameBehavior } from "./AnswerCheck.js";
-import { borderline, unspecific, VAGUE } from "./SpecificQuestions.js";
+import { scopeOf, stepsOf } from "../semantic/DecisionScope.js";
+import { affected, answers as speaksOf, decidedAlready, falseClaim, misleadingLabel, orderOnly, otherOrder, withoutFalseReason, madeFromOther, otherLimit, sameBehavior } from "./AnswerCheck.js";
+import { borderline, topicKey, unspecific, VAGUE } from "./SpecificQuestions.js";
 /**
  * After a change DevRecall knows what changed, what both versions do and which rule each answer stands for. The model puts that into
  * a question a developer likes to read, two answers and the reason behind each. It cannot change the facts or swap the answers,
@@ -57,8 +57,60 @@ const sentence = (reason) => {
     const rest = reason?.replace(/^(?:so that|because|reason:)\s+/i, "").replace(/[.;\s]+$/, "");
     return rest && !VAGUE.test(rest) && !/\bdifferently\b/i.test(rest) ? rest[0].toUpperCase() + rest.slice(1) + "." : undefined;
 };
+/** What the code does today at the place a topic is about, as a rule. Read from the statements and what they depend on, not from what the model says. */
+export function todayRule(name, detail, method) {
+    const { steps } = stepsOf(method), flat = (text) => text.replace(/\s+/g, "");
+    // "boolean allowed = ..." and several conditions in one detail are looked up one by one.
+    const places = [detail, ...[...detail.matchAll(/\bif \(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g)].map(match => match[1]), ...[...detail.matchAll(/\bboolean (\w+) = ([^;]+)/g)].flatMap(match => [match[2], match[1]])];
+    const effect = (action) => /^[\w$.]+\(/.test(action) && !/^(?:throw|return)\b|(?:^|\.)(?:get|is|has|equals|contains|size|release|unlock|close)[A-Z]?\w*\(/.test(action);
+    for (const place of places) {
+        const own = scopeOf(method, "", place).subjects, guarded = steps.filter(step => effect(step.action) && flat(place).length > 3 && step.when.some(part => flat(part).includes(flat(place)) || flat(place).includes(flat(part)) && flat(part).length > 8 || flat(part).includes(flat(place).replace(/^!/, ""))));
+        // Written out in the place itself: the first of them, and of two equal calls the one with the condition that stands there too.
+        const written = steps.filter(step => effect(step.action) && flat(place).includes(flat(step.action))).sort((a, b) => flat(place).indexOf(flat(a.action)) - flat(place).indexOf(flat(b.action)) || b.when.length - a.when.length)[0];
+        // A throw says when the work is not done. The rule is about the work after it.
+        const found = written ?? own.find(subject => effect(subject.action)) ?? guarded[0] ?? own[0];
+        if (!found)
+            continue;
+        const step = /^(?:throw|return)\b/.test(found.action) && steps.slice(steps.findIndex(item => item.action === found.action) + 1).find(item => effect(item.action) && item.when.length) || found;
+        const caught = step.when.find(part => /^catch /.test(part))?.replace(/^catch /, ""), given = step.when.filter(part => !/^(?:loop|catch|finally|for |while )/.test(part));
+        const does = /^(?:throw|return)\b/.test(step.action) ? step.action : /^assignment /.test(step.action) ? step.action.replace(/^assignment /, "set ") : "call " + step.action, always = steps.some(item => item.when.some(part => /^catch /.test(part))) ? "" : " in every case";
+        return `${name} must ${does}${given.length ? ` only if ${given.join(" && ")}` : caught || step.when.includes("finally") ? "" : always}${caught ? `, when there is a ${caught}` : step.when.includes("finally") ? ", also after a failure" : ""}`.replace(/\b([A-Z][A-Z0-9_]+)=(?:-?[\d.]+|"[^"]*")/g, "$1").slice(0, 380);
+    }
+    return undefined;
+}
+/** Words of a text that say what it needs, cut so that "queued" and "queue" are the same. */
+const roots = (text) => (text.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().match(/[a-z]{4,}/g) ?? []).map(word => word.slice(0, 4));
+/**
+ * The answers as they can be offered. What the code does today comes from DevRecall (`item.today`); the model may word it, but not turn it into something else.
+ * An alternative that needs a person, system or method the project does not have is left out: nobody can choose it.
+ */
+export function groundedAnswers(item, row, known) {
+    if (!row || !Array.isArray(row.answers))
+        return row;
+    const there = new Set(roots(known)), has = (name) => new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$&")}\\(`).test(known), rule = (answer) => String(answer.rule ?? "");
+    const foreign = (answer) => {
+        const needs = String(answer.needs ?? "").trim();
+        return needs && !/^(?:none|nothing|no|n\/a|-)\b/i.test(needs) && !roots(needs.replace(/\b(?:class|method|existing)\b/gi, "")).every(word => there.has(word)) ? needs : (rule(answer).match(/(?<![\w$.#])(?:[a-z][\w$]*\.)*[a-z][\w$]*(?=\()/g) ?? []).map(call => call.split(".").pop()).find(call => !/^(?:if|for|while|switch|catch|synchronized|return|new)$/.test(call) && !has(call)) ??
+            // "call a method that notifies them" names nothing that could be checked later.
+            /\bcall (?:a|an|another|some) (?:\w+ )?(?:method|service|function)\b/i.exec(rule(answer))?.[0] ?? (rule(answer).replace(/"[^"]*"/g, "").match(/\b[A-Z][a-z]+[A-Z]\w*\b/g) ?? []).find(name => !known.includes(name));
+    };
+    const all = row.answers.filter(answer => answer && typeof answer === "object"), left = all.map(foreign).filter((name) => Boolean(name)), kept = all.filter(answer => !foreign(answer));
+    const fitting = kept.filter(answer => answer.fits === true), own = fitting[0];
+    // Two answers for the same behavior are sent back, so that one of them becomes something to choose from.
+    if (!item.today || fitting.length > 1)
+        return { ...row, answers: kept, left };
+    const today = item.today, step = /\b(?:call|throw|return) (?:new )?([\w$.]+)/.exec(today)?.[1], order = /\b(?:before|after|first|then|once|fails?|failure)\b/i;
+    // The rule of the model stays when it says at least as much: the same step with both sides of its condition, or an order of steps.
+    const says = (text) => step !== undefined && text.includes(step) && (!today.includes("only if") || /\b(?:only|otherwise|unless|must not)\b/.test(text)) || order.test(text);
+    // "Notify the user of it" is no description of code that only throws.
+    const facts = new Set([...there, ...roots(`${today} ${item.decision} ${item.alternatives[0] ?? ""} must only call every each case when then with that this otherwise also before after keep still`)]), added = own ? [...new Set(roots(rule(own)))].filter(word => !facts.has(word)) : [];
+    // Its label only fits when it speaks of the same step.
+    const same = own && (says(rule(own)) || (step ?? (item.names ?? []).join("|")).split(/[.|]/).pop().length > 2 && rule(own).toLowerCase().includes((step ?? item.names?.[0] ?? "").split(".").pop().toLowerCase()) && !/\bmust work with\b/.test(today));
+    const said = own && same && added.length < 4 ? { ...own, rule: says(rule(own)) ? own.rule : today, own: own.rule } : { label: (item.alternatives[0] ?? "As it is today").slice(0, 120), rule: today, fits: true, outcome: "", reason: item.gains?.[0] ?? own?.reason ?? "The people who use it today rely on it", ifBroken: `Nobody notices that it no longer works like this: ${item.decision}`.slice(0, 290) };
+    return { ...row, left, answers: [said, ...kept.filter(answer => answer.fits !== true)].slice(0, 3) };
+}
 /** The question the model wrote about a decision behind the logic, as discovery accepts it, or what is wrong with it. */
-export function logicQuestion(item, anchor, row, method, facts) {
+export function logicQuestion(item, anchor, row, method, facts, decided = []) {
     const question = text(row?.question, 400), explanation = text(row?.explanation, 500), situation = text(row?.situation, 200)?.replace(/[.;\s]+$/, ""), answers = Array.isArray(row?.answers) ? row.answers : [];
     if (!question || !explanation || !question.endsWith("?"))
         return "question or explanation is missing or too long, or the question does not end with what you ask";
@@ -67,12 +119,30 @@ export function logicQuestion(item, anchor, row, method, facts) {
     // Only the developer knows what is wanted. Whether the code does that is for DevRecall to find out.
     if (/\b(?:correct|a bug|sufficient)\b|\b(?:is|was|are) (?:this|it|that|these) (?:\w+ )?(?:right|wrong|ok(?:ay)?|fine|intended|expected|desired|wanted|needed|necessary)\b/i.test(question))
         return "it asks whether the code is right. Ask what has to happen in the situation";
+    // "What has to happen when MAX_ATTEMPTS is increased?" is about work on the code, not about what somebody meets.
+    if (/\b(?:settings?|limits?|constants?|conditions?|implementation|logic|code|method|[A-Z][A-Z0-9]*_[A-Z0-9_]+)\b[^.?]{0,30}\b(?:is|are|was|be|gets?|needs?) (?:to be )?(?:changed|increased|decreased|raised|lowered|updated|adjusted|modified|extended)\b|\bmore to do than\b|\badditional (?:criteria|requirements)\b/i.test(question.split(/(?<=[.!])\s+/).at(-1)))
+        return "it asks about changing the code. Tell one moment on an ordinary day: who does what, what the code does then. Then ask what should happen";
     if (borderline([question, situation, ...answers.map(answer => `${answer.label} ${answer.outcome}`)].join(". "), item.detail, facts[0]))
         return "it is about two values that happen to be equal, or about a threshold the code does not have. No developer thinks of that as a case. Ask what the code is there for: what somebody does, and what has to come of it";
-    // DevRecall chose this one because it is open. A small model likes to come back to another part.
-    const subject = item.plain ? [...new Set(item.detail.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) ?? [])] : [], said = [question, ...answers.map(answer => answer.rule)].join(" ");
-    if (subject.filter(word => new RegExp(`\\b${word}\\b`).test(said)).length < Math.min(2, subject.length))
-        return `it is about something else than the decision above. The question and the rules have to speak of ${subject.join(", ")}`;
+    // DevRecall chose this topic because it is open. A small model likes to come back to another part.
+    const constants = (text) => [...new Set(text.match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|(?<=\.)[A-Z][A-Z0-9_]{2,}\b/g) ?? [])], subject = item.plain ? constants(item.detail) : [], rules = answers.map(answer => answer.own ?? (answer.rule === item.today ? "" : answer.rule)).join(" "), named = subject.filter(word => new RegExp(`\\b${word}\\b`).test(`${question} ${rules}`));
+    // One case may be told in words: "a report that the fridge is dirty" is FRIDGE_REPORTED_DIRTY.
+    const own = subject.length === 1 ? subject[0].toLowerCase().split("_").filter(word => !constants(facts[0] ?? "").some(other => other !== subject[0] && other.toLowerCase().split("_").includes(word))) : [];
+    if (named.length < Math.min(2, subject.length) || own.length && !own.some(word => new RegExp(`\\b${word.slice(0, 5)}`, "i").test(question.replace(/_/g, " "))))
+        return `it is about something else than the decision above. Ask what has to happen when ${item.situation ?? "these cases meet"}, and name ${subject.join(", ")} in the question and the rules`;
+    if (item.mechanism && item.names?.length && !item.names.some(word => new RegExp(`\\b${word.replace(/\$/g, "\\$&")}\\b`).test(`${question} ${rules}`)))
+        return `it is about something else than the decision above. Name ${item.names.join(" or ")} in the question and the rules`;
+    // The first answer says what the code does in this moment. Under a question about another one it would answer nothing.
+    const told = item.causedBy ? [...new Set(roots(`${item.unclear} ${item.decision} ${item.alternatives.join(" ")}`))].filter(word => !/^(?:what|happ|when|with|have|that|this|then|they|must|does|only|from|same|shou|call)$/.test(word)) : [], asks = new Set(roots(`${question} ${situation ?? ""}`.replace(/[\w$]+[.#][\w$.#]+/g, "")));
+    if (told.length > 5 && told.filter(word => asks.has(word)).length < 2)
+        return `it is about something else. Tell this moment: ${item.unclear}`;
+    // The value is what changed, so the question or an alternative has to be about it.
+    const values = item.plain && item.mechanism ? item.detail.match(/(?<![\w.])\d+(?:\.\d+)?\b/g) ?? [] : [];
+    if (values.length && !values.some(value => new RegExp(`(?<![\\w.])${value.replace(".", "\\.")}\\b`).test([question, situation, ...answers.filter(answer => answer.rule !== item.today).map(answer => answer.rule)].join(" "))))
+        return `it does not speak of the value that changed. Tell a moment that goes differently because of ${item.detail}`;
+    const spoken = constants(question);
+    if (!item.plain && spoken.length === 1 && speaksOf(spoken[0], decided))
+        return `what ${spoken[0]} is there for is decided already. Ask about a part that is not decided`;
     const name = item.method.split("#").pop();
     // "getFridgeReportAwards must" and "must" say which method is meant as well.
     for (const answer of answers)
@@ -92,6 +162,8 @@ export function logicQuestion(item, anchor, row, method, facts) {
     }
     if (bad)
         return `the answer "${bad.label}" needs a rule that starts with "${item.method} must", a reason that says who or what gains from it, and ifBroken`;
+    if (options.length < 2 && Array.isArray(row?.left) && row.left.length)
+        return `an answer relies on ${row.left[0]}, which the project does not have. Offer a behavior that needs nothing else`;
     if (options.length < 2 || new Set(options.map(option => option.label.toLowerCase())).size < options.length)
         return "write 2 or 3 different answers";
     if (!answers.some(answer => answer.fits === true))
@@ -99,8 +171,9 @@ export function logicQuestion(item, anchor, row, method, facts) {
     const untrue = answers.filter(answer => answer.fits === true).map(answer => madeFromOther(String(answer.rule), facts[0] ?? "")).find(Boolean);
     if (untrue)
         return `an answer says something that is not true for the code: ${untrue}`;
-    return unspecific(question, options, facts, facts, method) ?? { anchor, case: "none", evidenceIds: row.evidenceIds, category: item.kind?.trim() || "design-intent", impact: "high", confidence: "high", worded: true, question, explanation: situation && explanation.length + situation.length < 470 ? `${explanation} Take this case: ${situation}.` : explanation, options,
-        concernKey: (item.level === "purpose" ? "logic-purpose-" : "logic-") + (item.detail.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, item.level === "purpose" ? 42 : 50).replace(/-+$/, "") || "decision") };
+    // The question speaks of people. Where it shows in the code stands below it, and the rules name it.
+    return unspecific(`${question} (${item.method}: ${item.detail})`, options, facts, facts, method) ?? { anchor, case: "none", evidenceIds: row.evidenceIds, category: item.kind?.trim() || "design-intent", impact: "high", confidence: "high", worded: true, question, explanation: `${explanation} It shows in ${item.method}: ${item.detail.replace(/\s+/g, " ").slice(0, 160)}`, moment: situation ?? item.unclear, options,
+        concernKey: topicKey(item) };
 }
 /**
  * The answers that ask for different behaviors: one that the code follows, and those that would need other code. When the model has only one behavior
@@ -137,6 +210,10 @@ export function incomplete(item, row, code, decided = [], sorted = false) {
         const limit = answer.fits === true ? otherLimit(String(answer.rule), code) : undefined;
         if (limit)
             problems.push(`"${answer.label}" does not fit the code, which has "${limit}". Write the comparison as it is in the code`);
+        // "Additional rewards" for "No additional rewards are given" is picked by somebody who wants the opposite.
+        const label = String(answer.label ?? "").trim().replace(/[.!]$/, "").replace(/[^\w ]/g, "\\$&");
+        if (label.length > 5 && !/\b(?:no|not|never|none|nothing|without|only)\b/i.test(label) && new RegExp(`\\b(?:no|not|never|without)\\s+(?:\\w+\\s+)?${label}`, "i").test(`${answer.outcome} ${answer.rule}`))
+            problems.push(`the label "${answer.label}" says the opposite of its answer. Write what happens`);
         const made = String(answer.rule).match(/(?<![\w.])\d+(?:\.\d+)?\b/g)?.find(number => !/^[01]$/.test(number) && !code.includes(number)) ?? (/\bthreshold\b/i.test(String(answer.rule)) && !/threshold/i.test(code) ? "a threshold" : undefined);
         if (made)
             problems.push(`"${answer.label}" brings in ${made}, which is nowhere in the code. Offer a behavior, not a number you made up`);
@@ -145,7 +222,7 @@ export function incomplete(item, row, code, decided = [], sorted = false) {
             problems.push(`"${answer.label}" is decided already: "${repeats.replace(/\s*Reason: .*$/s, "").slice(0, 160)}". Offer another answer, or ask about a part that is not decided`);
         else if (answer.fits === true && otherOrder(String(row.question), String(answer.rule)))
             problems.push(`"${answer.label}" does not answer the question, it is about another order of steps`);
-        const rule = String(answer.rule), broken = String(answer.ifBroken), known = new Set(words(`${rule} ${answer.reason} ${answer.label}`)), used = words(broken);
+        const rule = String(answer.rule), broken = String(answer.ifBroken), known = new Set(words(`${rule} ${answer.own ?? ""} ${answer.reason} ${answer.label}`)), used = words(broken);
         // "refund if there are 24 hours or more" also holds for code that refunds everyone.
         const clause = /\b(?:if|when)\b(.*)/i.exec(rule.replace(/\b(?:check|know|decide|test)s? (?:if|whether|when)\b/gi, ""))?.[1];
         if (clause && !/\b(?:only|otherwise|unless|else|except|never|must not|not)\b/i.test(rule) && conditions.some(names => names.some(name => new RegExp(`\\b${name}\\b`).test(clause))))

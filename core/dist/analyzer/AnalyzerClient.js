@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { withSettings } from "../discovery/Understanding.js";
 const execute = promisify(execFile);
 // Maven compiles into one folder, so two runs at the same time can fail.
 let running = Promise.resolve();
@@ -23,7 +24,8 @@ export class AnalyzerClient {
         const root = path.resolve(projectRoot);
         const { stdout } = await execFileAsync("/opt/homebrew/bin/mvn", ["-q", "-Dstyle.color=never", "compile", "exec:java",
             "-Dexec.mainClass=com.devrecall.ProjectIndexMain", `-Dexec.args="${root}"`], { cwd: this.analyzerPath, maxBuffer: 32 * 1024 * 1024, timeout: 90000 });
-        return JSON.parse(stdout.replace(/\x1b\[[0-9;]*m/g, "").trim());
+        const index = JSON.parse(stdout.replace(/\x1b\[[0-9;]*m/g, "").trim());
+        return { ...index, sources: index.sources.map(withSettings) };
     }
     async analyze(filePath, projectRoot) {
         const absoluteFilePath = path.resolve(filePath);
@@ -47,6 +49,7 @@ export class AnalyzerClient {
         if (await fileFingerprint(absoluteFilePath) !== fingerprint) {
             throw new Error("Source changed during analysis; wait for the next saved snapshot.");
         }
-        return { ...JSON.parse(cleanOutput), analyzedContentFingerprint: fingerprint };
+        const output = JSON.parse(cleanOutput), facts = output.analysis.sourceFacts;
+        return { ...output, analysis: { ...output.analysis, ...(facts ? { sourceFacts: withSettings(facts) } : {}) }, analyzedContentFingerprint: fingerprint };
     }
 }

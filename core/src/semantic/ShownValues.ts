@@ -15,7 +15,7 @@ const VALUE_LINE = /^(\s*(?:Integer|Long|Double|String|Char|TextBlock)LiteralExp
 
 /** The method as an analyzer without values described it. */
 export function withoutValues(method: MethodFacts): MethodFacts {
-    const { behaviorWithValues: _behavior, constants: _constants, annotationValues: _annotations, ...rest } = method;
+    const { behaviorWithValues: _behavior, constants: _constants, annotationValues: _annotations, settings: _settings, ...rest } = method;
     return { ...rest,
         ...(rest.semanticShape ? { semanticShape: rest.semanticShape.map(line => line.replace(VALUE_LINE, "$1")) } : {}),
         ...(rest.dataAccesses ? { dataAccesses: rest.dataAccesses.map(({ contextWithValues: _context, ...access }) => access) } : {}) };

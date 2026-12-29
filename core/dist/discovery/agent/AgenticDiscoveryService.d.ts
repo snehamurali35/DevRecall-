@@ -27,6 +27,8 @@ export interface AgenticOptions {
      */
     probe?: ProbeOptions;
 }
+/** How the answer "This can't happen" is remembered, followed by the moment it is about. */
+export declare const CANNOT_HAPPEN = "This can't happen:";
 /**
  * Investigate-then-discover. A bounded loop of read-only lookups gathers
  * cross-method evidence and remembered decisions; the existing discovery call

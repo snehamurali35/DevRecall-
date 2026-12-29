@@ -66,6 +66,11 @@ export class DependencyIndex {
         const relative = this.relative(file);
         return relative ? this.sources.get(relative) : undefined;
     }
+    /** The file that declares a type, by its name. */
+    sourceOf(type) {
+        const found = [...this.sources].filter(([file]) => file.split("/").pop() === type + ".java");
+        return found.length === 1 ? found[0][1] : undefined;
+    }
     update(source) {
         this.add(source);
         this.rebuildMethods();

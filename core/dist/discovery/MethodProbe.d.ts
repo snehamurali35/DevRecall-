@@ -61,11 +61,13 @@ export declare class MethodProbe {
     private readonly index;
     private readonly options;
     constructor(provider: AIProvider, index: DependencyIndex, options: ProbeOptions);
-    probe(anchor: Anchor, output: AnalyzerOutput, root: string, file: string, linked: string[], logic?: LogicDecision[]): Promise<ProbeResult>;
+    probe(anchor: Anchor, output: AnalyzerOutput, root: string, file: string, linked: string[], logic?: LogicDecision[], known?: boolean): Promise<ProbeResult>;
     private earlier;
     private report;
     private investigate;
     private remember;
+    /** Once the file is read, a question has its topic. A function is written only for what has to be known about other code. */
+    private needed;
     /** Methods that use the same data, or that the method calls. */
     private related;
     private prompt;

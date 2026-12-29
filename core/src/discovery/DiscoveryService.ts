@@ -14,8 +14,8 @@ import { DISCOVERY_PATTERN, isQuestionReviewed, methodFingerprint, summarizeDisc
 import type { InvestigatedSource } from "./Provenance.js";
 import type { MethodCase } from "./MethodCases.js";
 import { affected, decidedAlready, mismatched, sameDecision, untrue, versionOf, withoutFalseReason } from "./AnswerCheck.js";
-import { distinct, incomplete, logicQuestion, withReasons, worded, wordingPrompt, wordingSchema } from "./QuestionWording.js";
-import { caseImpact, intentPrompt, intentSchema, type LogicDecision, addedQuestion, changeQuestion, earlierQuestion, fittingCase, specificPrompt, specificSchema, unspecific, type Draft } from "./SpecificQuestions.js";
+import { distinct, groundedAnswers, incomplete, logicQuestion, withReasons, worded, wordingPrompt, wordingSchema } from "./QuestionWording.js";
+import { caseImpact, topicKey, intentPrompt, intentSchema, type LogicDecision, addedQuestion, changeQuestion, earlierQuestion, fittingCase, specificPrompt, specificSchema, unspecific, type Draft } from "./SpecificQuestions.js";
 
 type Obj = Record<string, unknown>;
 type Fact = { id: string; text: string; origin?: {
@@ -480,11 +480,11 @@ ${JSON.stringify(input)}`;
 
     /** Why the method works the way it does. The answers are different intents, whether or not anything changed. */
     private async askAboutLogic({ id, method, facts }: Anchor, { code, decisions }: NonNullable<DiscoveryAugment["logic"]>, accept: (reply: unknown, builtIn: boolean) => GeneratedQuestion[], decided: string[]): Promise<GeneratedQuestion[]> {
-        const asked: GeneratedQuestion[] = [], shown = facts.filter(fact => fact.origin || /^(?:Changed|Generated analysis|Earlier decision|Constant|Call|Case): |^Generated analysis/.test(fact.text)).slice(-18);
+        const asked: GeneratedQuestion[] = [], anywhere = facts.map(fact => fact.text), shown = facts.filter(fact => fact.origin || /^(?:Changed|Generated analysis|Earlier decision|Constant|Call|Case): |^Generated analysis/.test(fact.text)).slice(-18);
         for (const item of decisions) {
             let problem: string | undefined, usable: Record<string, unknown> | undefined, fits: unknown[] = [], last: [Record<string, unknown>, Record<string, unknown>] | undefined;
             for (let round = 0; round < 2 && (round === 0 || problem); round++) {
-                const row = object(await this.provider.generate(intentPrompt(item, code, shown, problem, decided), intentSchema(shown.map(fact => fact.id)))), question = logicQuestion(item, id, row, method, [code, ...item.around ?? [], ...facts.map(fact => fact.text)]);
+                const row = groundedAnswers(item, object(await this.provider.generate(intentPrompt(item, code, shown, problem, decided), intentSchema(shown.map(fact => fact.id)))), [code, ...item.around ?? [], ...anywhere].join("\n")), question = logicQuestion(item, id, row, method, [code, ...item.around ?? [], ...anywhere], decided);
                 problem = typeof question === "string" ? question : incomplete(item, row!, code, decided);
                 if (typeof question !== "string") last = [question, row!];
                 if (typeof question !== "string" && !problem) [usable, fits] = [question, (row!.answers as Record<string, unknown>[]).map(answer => answer.fits)];
@@ -497,11 +497,12 @@ ${JSON.stringify(input)}`;
                 if (options.length) [usable, fits] = [{ ...question, options }, options.map(option => sound.find(answer => answer.option === option)?.fits)];
             }
             // What the code is there for is asked in any case, if need be in DevRecall's own words.
-            if (!usable && item.plain) {
-                fits = item.plain.answers.map(answer => answer.fits);
-                usable = { anchor: id, case: "none", evidenceIds: [shown.find(fact => fact.text.startsWith("Changed:"))?.id ?? shown[0]?.id ?? facts[0]!.id], category: "design-intent", impact: "high", confidence: "high", question: item.plain.question, explanation: item.plain.explanation,
-                    concernKey: "logic-purpose-" + item.detail.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 42).replace(/-+$/, ""),
-                    options: item.plain.answers.map(answer => ({ label: answer.label.slice(0, 120), requirement: answer.rule, consequence: answer.ifBroken, currentCodeImpact: answer.fits ? "The current code does this, as DevRecall reads it. Not computed." : "The current code does something else, as DevRecall reads it. Not computed.", proposedCondition: null })) };
+            const plain = item.plain ?? item.fallback;
+            if (!usable && plain) {
+                fits = plain.answers.map(answer => answer.fits);
+                usable = { anchor: id, case: "none", evidenceIds: [shown.find(fact => fact.text.startsWith("Changed:"))?.id ?? shown[0]?.id ?? facts[0]!.id], category: "design-intent", impact: "high", confidence: "high", question: plain.question, explanation: plain.explanation, moment: item.situation ?? item.unclear,
+                    concernKey: topicKey(item),
+                    options: plain.answers.map(answer => ({ label: answer.label.slice(0, 120), requirement: answer.rule, consequence: answer.ifBroken, currentCodeImpact: answer.fits ? "The current code does this, as DevRecall reads it. Not computed." : "The current code does something else, as DevRecall reads it. Not computed.", proposedCondition: null })) };
             }
             item.refused = !usable;
             // What is decided is not offered again. If nothing else describes the code as it is, the question is answered.
@@ -673,6 +674,7 @@ ${JSON.stringify(input)}`;
                         impact:q.impact, confidence:q.confidence,
                         ...(example ? { example: { inputs: example.inputs, result: example.result, ...(example.before !== undefined ? {before: example.before} : {}) } } : {}),
                         ...(earlier ? { earlier } : {}),
+                        ...(string(q.moment, 300) ? { moment: string(q.moment, 300) } : {}),
                         ...(probed ? { process: { concern: string(q.concern, 1000) ?? explanation, ...(string(q.about, 1000) ? { code: string(q.about, 1000) } : {}), ...(object(q.fits) ? { fits: q.fits } : {}),
                             ...(probed.earlierCode ? { earlier: probed.earlierCode } : {}), investigation: (probed.looked ?? []).slice(0, 6), behavior: probed.cases.slice(0, 8).map(({ inputs, result, before }) => ({ inputs, result, ...(before !== undefined ? { before } : {}) })) } } : {}),
                         ...(builtIn && q.worded !== true ? { writtenBy: "devrecall" } : {}),

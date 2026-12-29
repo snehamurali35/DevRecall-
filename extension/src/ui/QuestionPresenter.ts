@@ -28,6 +28,7 @@ type IntentItem = vscode.QuickPickItem & (
     { intentKind: "answer"; option: RawAnswer } |
     { intentKind: "custom" } |
     { intentKind: "unsure" } |
+    { intentKind: "impossible" } |
     { intentKind: "dismiss" }
 );
 
@@ -76,6 +77,11 @@ export class QuestionPresenter {
                 option
             }));
 
+        // Only the developer knows what never comes up. It is remembered, so that DevRecall does not ask about it again.
+        const moment = typeof result.detection.evidence?.moment === "string" ? result.detection.evidence.moment.replace(/[.\s]+$/, "") : "";
+        if (moment) {
+            items.push({ intentKind: "impossible", label: "This can't happen", detail: `Remembers that this never comes up: ${moment}. No rule is saved.` });
+        }
         items.push(
             { intentKind: "custom", label: "Specify another intent...", detail: "Remember a requirement in your own words." },
             { intentKind: "unsure", label: "Not sure", detail: "Leave this concern unresolved." }
@@ -97,6 +103,15 @@ export class QuestionPresenter {
             return undefined;
         }
 
+        if (selected.intentKind === "impossible") {
+            return {
+                label: "This can't happen",
+                reason: `This can't happen: ${moment}.`,
+                consequence: question.explanation,
+                currentCodeImpact: "The developer says that this never comes up.",
+                intentConfirmed: false, dismissed: true, condition: null
+            };
+        }
         if (selected.intentKind === "dismiss") {
             return {
                 label: "Not relevant",

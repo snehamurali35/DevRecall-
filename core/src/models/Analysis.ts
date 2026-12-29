@@ -50,6 +50,8 @@ export interface MethodFacts {
     constants?: { name: string; key: string; value: string | null }[];
     /** Settings such as Query("select ..."), on the method or a parameter. */
     annotationValues?: string[];
+    /** Fields the method works with that hold a value of their own, such as a pool size. Read from `code`; see settingsOf. */
+    settings?: string[];
 }
 
 export interface ValueConstant { key: string; value: string; lineNumber: number }

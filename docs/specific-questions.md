@@ -17,17 +17,30 @@ the example that shows what the detail does. They are not what makes a question 
 Looking only at what changed leads to questions like "X now calls A instead of B, is that right?". The intent behind a file is
 bigger than that, and new code has nothing to compare with. So before anything else:
 
-1. **Read it.** The model reads the whole saved file, comments included (`code` in the analyzer output, secrets hidden, never saved), and
-   which other methods call it or use the same data. It first says what the file is for, then names up to three decisions the logic rests on.
-   Each comes with the behaviors a developer could have meant and the situation in which they give different results. The prompt gives
-   directions to look in (calculations, access, several at once, limits, data, failure and retries, states, promises to callers) and asks for
-   other kinds too; the model names the kind itself (`kind`, the category of the question). A decision whose code is not in the file is left out.
-2. **Look into it.** The generated functions of step 3 below get these decisions and look for the situation in which the behaviors part, and what
-   the code does there. Real servers, threads and databases cannot be run; the functions report which code guards against it. A second round
-   that can follow what the first one found. This only adds to the question. It never settles or drops one.
-3. **Ask.** The model writes the question and two or three answers, each another behavior with its reason and its outcome in that situation (`logicPrompt`, `intentPrompt` in
+1. **Explain it.** The model reads the whole saved file (`code` in the analyzer output, secrets hidden, never saved) and only explains it: what it is for, who notices it,
+   what each case means, and how the code works (checks, locks, limits, annotations, failures, settings; there is no fixed list). It is not told what is decided or
+   what changed. With the file it gets the methods that use the result and where they pass it on, the types its constants belong to, and the first part of the
+   project's README (`surroundings`, `projectSummary`). The same code is explained once per session.
+   `understood` in `Understanding.ts` then compares the explanation with the code. Cases and mechanisms that are not in the code go, and so does a sentence with a number or
+   name that is nowhere, or with steps in another order. What is left says how it is known: read from the code, or a guess. A guess never becomes a fact in a question.
+   With it the model names the choices behind the code: the moment in which each one shows, who or what brings that moment about, and two or three behaviors with who
+   gains from each. A choice stays only when somebody causes the moment and somebody gains from at least two of the behaviors (`choice`). A count that comes out wrong is
+   a mistake, not a choice.
+   **Then DevRecall puts the topics in order**: a field or annotation with a new value; a case that is new, gone or undecided and how the cases belong together (`topicsOf`);
+   then the choices the model named. A check, a lock or a limit on the same line is only background and never takes the place of a choice. When nothing is
+   named, the first check, failure, annotation or value that no decision names is asked about (`mechanismTopic`), but never a lock.
+   Every topic has a question of DevRecall's own for when the model has no good one. A field counts as part of the methods that use it (`settings`), so a new pool size or
+   limit is a change.
+2. **Look into it, if needed.** The model says which method in other code has to be read to ask well. Only then the generated functions of step 3 below run, with a second round
+   only when the first one found nothing. What they find is added to the question. It never settles or drops one.
+3. **Ask.** The model writes the question and two or three answers, each another behavior with its reason and its outcome in that situation (`intentPrompt` in
    `SpecificQuestions.ts`, checks in `logicQuestion`). What changed is one of the facts.
-   The question asks what has to happen. One that asks whether the code is correct or intended is refused.
+   The question tells one moment in everyday words, who does what and what the code does then, and asks what should happen. Where it shows in the code stands in the
+   explanation, and the rules name the code. A question about work on the code ("when the limit is changed") or about another moment is sent back.
+   DevRecall writes the answer for today's code: the step, its condition and what is done after a failure are read from the statements (`todayRule`). The model may word it, and its rule stays
+   only when it says at least as much (`groundedAnswers`). An alternative that needs a person, system or method the project does not have is left out.
+   Besides the answers there is **This can't happen**. It is saved with the moment and the status `dismissed`, checks nothing, and is told to the model later, so that it does not come up again.
+   One that asks whether the code is correct or intended is refused.
    Two answers for the same behavior, two that both describe the code, or a "why" question are sent back once. After that only different behaviors are
    kept (`distinct` in `QuestionWording.ts`). When one is left, DevRecall adds its opposite if the rule names one call; otherwise the question is dropped.
    A question is sent back once (`incomplete` in `QuestionWording.ts`) when a rule about a condition covers only one side ("refund if ..." instead of "only if"),
@@ -133,7 +146,7 @@ earlier version to compare with; changes made while VS Code was closed are not s
 ## Limits
 
 - Of a file longer than about 9000 characters the model reads the head and the methods that changed.
-- Reading the file and asking about its logic takes about three to ten model calls per saved file.
+- Reading the file and asking about its logic takes about two to eight model calls per saved file.
 - Methods whose result depends on something the interpreter cannot follow (streams, lambdas, values the
   analyzer hides) have no cases. Questions about them rest on the ordinary facts.
 - When only a constant in another class or an annotation on an interface method changed, no question is asked:
@@ -147,3 +160,9 @@ earlier version to compare with; changes made while VS Code was closed are not s
 `npm run questions` in `core/` shows the questions for seven samples with the real model: large new code that writes records, what a field is used for, access, calls at the same time and limits. They were written after this
 step and must not be used to improve it (`eval/question-cases.mjs`). `--changes` runs six small changes that are new too, `--known` the ones that were used.
 `--compare` also runs the earlier way of asking. `--case <id>` picks a case, `--list` shows them.
+
+## Marking questions
+
+`npm run questions -- --review` runs twelve different kinds of code with the local model. Four of them are new and must not be used to improve the questions. After the run it shows the code of each file
+and asks two things about each question: whether it is worth deciding, and whether its answers are good. `-- --rate` marks the rest of the last run later. The marks are saved in
+`eval/results`. Computed checks cannot tell whether a question is worth asking; these marks can.

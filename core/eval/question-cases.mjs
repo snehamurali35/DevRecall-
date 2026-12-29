@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 /**
  * Changes for `npm run questions`. QUESTION_CASES were written after the discovery step and show how it does on something new.
  * If you change DevRecall because of one of them, move it to SEEN_CASES and add another. `--known` runs the seen ones.
@@ -5,6 +7,8 @@
  */
 const java = (name, body) => ({ [name + ".java"]: `package demo;\n\npublic class ${name} {\n${body}\n}\n` });
 const enumeration = (name, values) => ({ [name + ".java"]: `package demo;\n\npublic enum ${name} { ${values} }\n` });
+/** Files of the fridge rewards demo, all in one package here. */
+const demo = (...names) => Object.fromEntries(names.map(name => [name.split("/").pop() + ".java", readFileSync(new URL("../../examples/fridge-rewards-demo/src/main/java/rewards/" + name + ".java", import.meta.url), "utf8").replace(/^package .*;$/m, "package demo;").replace(/^import rewards\..*;\n/gm, "")]));
 const base = { set: "questions", expect: "conflict", kind: "question", evidence: "changed method" };
 
 export const SEEN_CASES = [
@@ -369,7 +373,7 @@ public class SupplierImport {
 
 /** Written for the step that looks for other behaviors the developer could have meant. One of each direction in its prompt, and one of a kind that is not named there. Not run with a model yet. */
 export const LOGIC_CASES = [
-    { ...base, id: "photo-removed-by-member", undecided: true, at: ["AlbumService", "remove"], requirement: "Whoever owns the album decides which photos stay.",
+    { ...base, id: "photo-removed-by-member", undecided: true, about: "Deletes a photo from an album, which one or several people may share.", at: ["AlbumService", "remove"], requirement: "Whoever owns the album decides which photos stay.",
         files: { ...bean("Album", { ownerId: "String", shared: "boolean" }), ...bean("Photo", { uploadedBy: "String", album: "Album" }), ...java("AlbumPage", `    public boolean showsDeleteButton(String userId, Photo photo) {
         return photo.getAlbum().getOwnerId().equals(userId);
     }`), "AlbumService.java": "package demo;\n\npublic class AlbumService {\n}\n" },
@@ -428,7 +432,7 @@ export const LOGIC_CASES = [
         return true;
     }
 `]] },
-    { ...base, id: "payout-tried-again", undecided: true, at: ["PayoutJob", "pay"], requirement: "A seller is paid once for every sale.",
+    { ...base, id: "payout-tried-again", undecided: true, about: "Pays sellers every hour. A failed payment is tried again, up to three times.", at: ["PayoutJob", "pay"], requirement: "A seller is paid once for every sale.",
         files: { ...bean("Payout", { status: "String", attempts: "int" }), ...java("PayoutScheduler", `    private final PayoutJob job;
     private final PayoutRepository payouts;
 
@@ -455,7 +459,7 @@ export const LOGIC_CASES = [
         payouts.save(payout);
     }
 `]] },
-    { ...base, id: "contract-reopened", undecided: true, at: ["ContractFlow", "reopen"], requirement: "A signed contract is not changed any more.",
+    { ...base, id: "contract-reopened", undecided: true, about: "Turns a contract back into a draft, so that it can be edited again.", at: ["ContractFlow", "reopen"], requirement: "A signed contract is not changed any more.",
         files: { ...bean("Contract", { state: "String", signedBy: "String" }), ...java("ContractFlow", `    private final ContractRepository contracts;
 
     public void sign(Contract contract, String name) {
@@ -519,4 +523,175 @@ export const LOGIC_CASES = [
             log.warn("Critical: " + result.getPatientName() + " " + result.getFinding());
             inbox.markUrgent(result);
         }`]] }
+];
+
+/** Never tune on these. Once one was looked at in a run, it belongs to the others and a new one takes its place. */
+export const NEW_REVIEW_CASES = [
+    { ...base, id: "price-kept-when-shop-is-down", undecided: true, about: "Shows the price of an article from another shop. When that shop does not answer, the last price is shown.", at: ["PriceBoard", "price"], requirement: "An old price is only shown for a while.",
+        files: java("PriceBoard", `    private final Map<String, BigDecimal> lastPrices = new HashMap<>();
+    private final ShopClient shop;
+
+    public BigDecimal price(String article) {
+        try {
+            BigDecimal price = shop.fetchPrice(article);
+            lastPrices.put(article, price);
+            return price;
+        } catch (ShopUnavailableException e) {
+            return lastPrices.get(article);
+        }
+    }`), edits: [] },
+    { ...base, id: "account-erased", undecided: true, about: "Deletes the account of a customer who asks for it.", at: ["AccountEraser", "erase"], requirement: "Invoices are kept as long as the law asks for.",
+        files: { ...bean("Customer", { id: "String", email: "String", openOrders: "int" }), ...java("AccountEraser", `    private final CustomerRepository customers;
+    private final InvoiceRepository invoices;
+    private final NewsletterClient newsletter;
+
+    public void erase(Customer customer) {
+        if (customer.getOpenOrders() > 0) {
+            throw new IllegalStateException("orders are still open");
+        }
+        invoices.deleteByCustomer(customer.getId());
+        customers.delete(customer);
+        newsletter.unsubscribe(customer.getEmail());
+    }`), ...java("TaxReport", `    private final InvoiceRepository invoices;
+
+    public List<Invoice> year(int year) {
+        return invoices.findByYear(year);
+    }`) }, edits: [] },
+    { ...base, id: "support-logs-in-as-user", undecided: true, about: "Lets the support staff use the app as if they were a customer, to see a problem for themselves.", at: ["SupportLogin", "openAs"], requirement: "A customer can find out who used their account.",
+        files: { ...java("SupportLogin", `    private final SessionStore sessions;
+
+    @RolesAllowed("SUPPORT")
+    public Session openAs(String staffId, String customerId) {
+        Session session = new Session(customerId);
+        session.setExpiresInMinutes(60);
+        sessions.save(session);
+        return session;
+    }`), ...java("OrderPage", `    private final SessionStore sessions;
+    private final OrderService orders;
+
+    public void order(String sessionId, String article) {
+        orders.place(sessions.find(sessionId).getUserId(), article);
+    }`) }, edits: [] },
+    { ...base, id: "table-booked-late", undecided: true, about: "Books a table in a restaurant. A guest who comes too late loses it.", at: ["TableDesk", "release"], requirement: "A guest who called ahead keeps the table.",
+        files: { ...bean("Booking", { guest: "String", minutesLate: "int", status: "String", deposit: "int" }), ...java("TableDesk", `    private static final int WAIT_MINUTES = 15;
+    private final BookingRepository bookings;
+    private final WaitingList waitingList;
+
+    @Scheduled(fixedRate = 60000)
+    public void release() {
+        for (Booking booking : bookings.findOpen()) {
+            if (booking.getMinutesLate() > WAIT_MINUTES) {
+                booking.setStatus("RELEASED");
+                bookings.save(booking);
+                waitingList.callNext();
+            }
+        }
+    }`) }, edits: [] }
+];
+
+/**
+ * For `npm run questions -- --review`: different kinds of code, most of them about something that no single input shows. The developer marks each question as
+ * valid or not. `accepted` are decisions made before; `edits` the change just saved.
+ */
+const RULES = "Rules#getFridgeReportAwards", MORE_FOOD = "newReport.getFoodPercentage() > previousReport.getFoodPercentage()";
+export const REVIEW_CASES = [
+    { ...base, id: "rewards-dirty-undecided", undecided: true, about: "Decides which points a user gets for a report about a shared fridge. Four of the five cases are decided already.", at: ["Rules", "getFridgeReportAwards"], requirement: "Which reports earn points is decided for each case.",
+        accepted: [`${RULES} must call awards.add(ActionType.FRIDGE_FILLED) only if ${MORE_FOOD}`, `${RULES} must call awards.add(ActionType.FRIDGE_REPORT) for every report`,
+            `${RULES} must call awards.add(ActionType.FRIDGE_CLEANED) only if previousReport.getCondition().equals("dirty") && newReport.getCondition().equals("good")`,
+            `${RULES} must call awards.add(ActionType.FRIDGE_REPAIRED) only if previousReport.getCondition().equals("out of order") && newReport.getCondition().equals("good")`],
+        files: { ...demo("model/ActionType", "model/StatusReport", "consumer/RewardsWriter", "consumer/Rules"), ...java("RewardsConsumer", `    private final Rules rules;
+    private final RewardsWriter writer;
+
+    public String processReport(String awardId, StatusReport newReport, StatusReport previousReport) {
+        List<ActionType> awards = rules.getFridgeReportAwards(newReport, previousReport);
+        if (!writer.writeUserPointsHistory(newReport.getUserId(), awardId, newReport, awards)) {
+            return "skipped: duplicate";
+        }
+        writer.updateUserActionStats(newReport.getUserId(), awards);
+        return "awarded";
+    }`), "README.md": "# Fridge rewards\n\nPeople look after shared fridges in their neighborhood. They send reports about a fridge and earn points for what they do for it.\n" }, edits: [] },
+    { ...base, id: "workers-share-totals", undecided: true, about: "Loads many fridge reports at once with four workers, and counts how many reports each user sent.", at: ["ReportImport", "importOne"], requirement: "Totals stay right when several workers count at once.",
+        files: { ...bean("Report", { userId: "String" }), ...java("ReportImport", `    private static final int WORKERS = 4;
+    private final ExecutorService pool = Executors.newFixedThreadPool(WORKERS);
+    private final Map<String, Integer> totals = new ConcurrentHashMap<>();
+    private final ReportStore store;
+    private int done;
+
+    public void importAll(List<Report> reports) {
+        for (Report report : reports) {
+            pool.submit(() -> importOne(report));
+        }
+    }
+
+    void importOne(Report report) {
+        store.save(report);
+        totals.merge(report.getUserId(), 1, Integer::sum);
+        synchronized (this) {
+            done = done + 1;
+        }
+    }`), ...java("NightImport", `    private final ReportImport reportImport;
+    private final Inbox inbox;
+
+    public void night() {
+        reportImport.importAll(inbox.newReports());
+    }`) }, edits: [] },
+    { ...base, id: "messages-throttled", undecided: true, about: "Sends reminder messages, five at once unless the settings say otherwise.", at: ["NotifyClient", "send"], requirement: "The message provider allows five messages at once.",
+        files: { ...java("NotifyClient", `    private final Semaphore slots;
+    private final MessageGateway gateway;
+
+    public NotifyClient(@Value("\${notify.max-parallel:5}") int maxParallel, MessageGateway gateway) {
+        this.slots = new Semaphore(maxParallel);
+        this.gateway = gateway;
+    }
+
+    public boolean send(String user, String text) {
+        if (!slots.tryAcquire()) {
+            return false;
+        }
+        try {
+            gateway.send(user, text);
+            return true;
+        } finally {
+            slots.release();
+        }
+    }`), ...java("Reminders", `    private final NotifyClient client;
+
+    public void remind(List<String> users) {
+        for (String user : users) {
+            client.send(user, "Please check your fridge today");
+        }
+    }`) }, edits: [] },
+    { ...base, id: "download-limit-raised", undecided: true, about: "Reads files from a slow archive. The change raises the limit from 5 readers at once to 500.", at: ["DownloadDesk", "download"], requirement: "The archive is slow, so only a few may read it at once.",
+        files: java("DownloadDesk", `    private final Semaphore readers = new Semaphore(5);
+    private final SlowArchive archive;
+
+    public byte[] download(String file) throws InterruptedException {
+        readers.acquire();
+        try {
+            return archive.read(file);
+        } finally {
+            readers.release();
+        }
+    }`), edits: [["DownloadDesk", "new Semaphore(5)", "new Semaphore(500)"]] },
+    { ...base, id: "points-corrected-by-admins", undecided: true, about: "Lets staff correct a user's points, only if they are in the Okta admin group.", at: ["PointsAdmin", "setPoints"], requirement: "Only staff in the admin group of Okta may correct points.",
+        files: { ...java("PointsAdmin", `    private final PointsTable table;
+    private final AuditLog audit;
+
+    @PreAuthorize("hasAuthority('Okta_Admins')")
+    public void setPoints(String staff, String userId, int points) {
+        table.write(userId, points);
+        audit.record(staff, userId, points);
+    }
+
+    public int points(String userId) {
+        return table.read(userId);
+    }`), ...java("SupportPage", `    private final PointsAdmin admin;
+
+    public String correct(String staff, String userId, int points) {
+        admin.setPoints(staff, userId, points);
+        return "Points corrected";
+    }`) }, edits: [] },
+    ...LOGIC_CASES.filter(item => ["photo-removed-by-member", "payout-tried-again", "contract-reopened"].includes(item.id)),
+    // Written after the questions were changed and not used while changing them.
+    ...NEW_REVIEW_CASES
 ];

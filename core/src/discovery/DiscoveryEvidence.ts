@@ -11,7 +11,7 @@ export function methodFingerprint(method: MethodFacts): string {
     // Exclude line number: an unrelated inserted line must not stale a question.
     // Preserve hashes created before the additional semantic shape fields existed.
     const { lineNumber: _line, semanticShape: _shape, semanticShapeComplete: _complete, parameterNames: _parameters,
-        behaviorWithValues: _behavior, constants: _constants, annotationValues: _annotations, ...facts } = method;
+        behaviorWithValues: _behavior, constants: _constants, annotationValues: _annotations, settings: _settings, ...facts } = method;
     // Same for property access through loop and try variables, which older analyzers did not report.
     if (facts.dataAccesses?.some(access => access.kind.startsWith("scoped-"))) {
         facts.dataAccesses = facts.dataAccesses.filter(access => !access.kind.startsWith("scoped-"));
@@ -21,8 +21,8 @@ export function methodFingerprint(method: MethodFacts): string {
     return "sha256:" + createHash("sha256").update(JSON.stringify(facts)).digest("hex");
 }
 
-/** Like methodFingerprint, but a new value of a constant or an annotation is a change worth asking about too. */
-export const discoveryFingerprint = (method: MethodFacts) => methodFingerprint(method) + JSON.stringify([method.constants ?? [], method.annotationValues ?? []]);
+/** Like methodFingerprint, but a new value of a constant, a field or an annotation is a change worth asking about too. */
+export const discoveryFingerprint = (method: MethodFacts) => methodFingerprint(method) + JSON.stringify([method.constants ?? [], method.annotationValues ?? [], ...method.settings ?? []]);
 
 /** Resolves a linked method as it exists in a fresh project snapshot. */
 export interface InvestigationContext {

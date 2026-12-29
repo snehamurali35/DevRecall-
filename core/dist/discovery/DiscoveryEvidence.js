@@ -6,7 +6,7 @@ export const DISCOVERY_PATTERN = "AI_DISCOVERED_CONCERN";
 export function methodFingerprint(method) {
     // Exclude line number: an unrelated inserted line must not stale a question.
     // Preserve hashes created before the additional semantic shape fields existed.
-    const { lineNumber: _line, semanticShape: _shape, semanticShapeComplete: _complete, parameterNames: _parameters, behaviorWithValues: _behavior, constants: _constants, annotationValues: _annotations, ...facts } = method;
+    const { lineNumber: _line, semanticShape: _shape, semanticShapeComplete: _complete, parameterNames: _parameters, behaviorWithValues: _behavior, constants: _constants, annotationValues: _annotations, settings: _settings, ...facts } = method;
     // Same for property access through loop and try variables, which older analyzers did not report.
     if (facts.dataAccesses?.some(access => access.kind.startsWith("scoped-"))) {
         facts.dataAccesses = facts.dataAccesses.filter(access => !access.kind.startsWith("scoped-"));
@@ -16,8 +16,8 @@ export function methodFingerprint(method) {
         facts.dataAccesses = facts.dataAccesses.map(({ contextWithValues: _context, ...access }) => access);
     return "sha256:" + createHash("sha256").update(JSON.stringify(facts)).digest("hex");
 }
-/** Like methodFingerprint, but a new value of a constant or an annotation is a change worth asking about too. */
-export const discoveryFingerprint = (method) => methodFingerprint(method) + JSON.stringify([method.constants ?? [], method.annotationValues ?? []]);
+/** Like methodFingerprint, but a new value of a constant, a field or an annotation is a change worth asking about too. */
+export const discoveryFingerprint = (method) => methodFingerprint(method) + JSON.stringify([method.constants ?? [], method.annotationValues ?? [], ...method.settings ?? []]);
 /**
  * Without `context` only the anchor method is compared (legacy behavior, fine for display).
  * With `context`, every investigated method and remembered decision that supplied evidence

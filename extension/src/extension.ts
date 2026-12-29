@@ -447,7 +447,7 @@ const monitor = new WorkspaceMonitor(
                     }
                 
                     if (selected.dismissed) {
-                        vscode.window.showInformationMessage("DevRecall: Discovery dismissed. Feedback recorded for this evidence.");
+                        vscode.window.showInformationMessage(selected.label === "This can't happen" ? "DevRecall: Remembered that this can't happen." : "DevRecall: Discovery dismissed. Feedback recorded for this evidence.");
                     } else if (!selected.intentConfirmed) {
                         vscode.window.showInformationMessage("DevRecall: Concern recorded as unresolved.");
                     } else if (evaluation.status === "VIOLATED") {

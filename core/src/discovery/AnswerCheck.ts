@@ -227,8 +227,11 @@ export const orderOnly = (text: string) => text.replace(/\b(?:immediately|direct
 /** The accepted decision that already says this. Only close wording counts: "refund only if" is not "refund if", and 24 is not 48. */
 export function decidedAlready(rule: string, decided: string[]): string | undefined {
     const own = bareRule(rule), words = stems(own), turns = (set: Set<string>) => [...set].filter(word => TURNS.test(word)).sort().join();
+    // Rules for two cases can be alike in every word but the constant that is what they are about.
+    const constants = (text: string) => [...new Set(text.match(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g) ?? [])].sort().join(), named = constants(own);
     return decided.find(text => {
         const other = bareRule(text), theirs = stems(other), [a, b] = [order(own), order(other)];
+        if (named && constants(other) && constants(other) !== named) return false;
         if (turns(words) !== turns(theirs) || !a !== !b) return false;
         return a && b ? a.every((side, i) => share(side, b[i]) >= 0.5) && share(words, theirs) >= 0.7 : share(words, theirs) >= 0.8;
     });

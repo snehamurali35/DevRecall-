@@ -1,0 +1,372 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "rows": [
+    {
+      "id": "rewards-dirty-undecided",
+      "probe": true,
+      "about": "Decides which points a user gets for a report about a shared fridge. Four of the five cases are decided already.",
+      "code": "/**\n * Which actions a report is rewarded for.\n */\npublic class Rules {\n\n    public List<ActionType> getFridgeReportAwards(StatusReport newReport, StatusReport previousReport) {\n        List<ActionType> awards = new ArrayList<>();\n        if (previousReport == null) {\n            awards.add(ActionType.FRIDGE_REPORT);\n            return awards;\n        }\n        if (newReport.getFoodPercentage() > previousReport.getFoodPercentage()) {\n            awards.add(ActionType.FRIDGE_FILLED);\n        }\n        if (previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"good\")) {\n            awards.add(ActionType.FRIDGE_CLEANED);\n        }\n        if (previousReport.getCondition().equals(\"out of order\") && newReport.getCondition().equals(\"good\")) {\n            awards.add(ActionType.FRIDGE_REPAIRED);\n        }\n        if (!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")) {\n            awards.add(ActionType.FRIDGE_REPORTED_DIRTY);\n        }\n        awards.add(ActionType.FRIDGE_REPORT);\n        return awards;\n    }\n}",
+      "questions": 2,
+      "precise": 2,
+      "withCase": 0,
+      "functions": 0,
+      "working": 0,
+      "seconds": 438,
+      "found": [
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "what-counts",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-ui2Tc1/after/rewards-dirty-undecided/Rules.java",
+            "className": "demo.Rules",
+            "fieldName": "getFridgeReportAwards",
+            "symbol": "demo.Rules#getFridgeReportAwards(StatusReport, StatusReport)",
+            "lineNumber": 9,
+            "evidence": {
+              "methodFingerprint": "sha256:a3e1360f9b94f0a7daa5c99cc80b6562df6b542b85d1cba821a087e0886a454d",
+              "citations": [
+                "Data access: READ demo.StatusReport#condition (accessor-candidate) · newReport.getCondition()",
+                "Case: with previousReport = present, newReport.getFoodPercentage() = 50, previousReport.getFoodPercentage() = 0: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_FILLED), then new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)",
+                "Case: with previousReport = present, newReport.getFoodPercentage() = 10, previousReport.getFoodPercentage() = 50: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)"
+              ],
+              "citationIds": [
+                "M1.9",
+                "M1.C2",
+                "M1.C3"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.9",
+                  "text": "Data access: READ demo.StatusReport#condition (accessor-candidate) · newReport.getCondition()"
+                },
+                {
+                  "id": "M1.C2",
+                  "text": "Case: with previousReport = present, newReport.getFoodPercentage() = 50, previousReport.getFoodPercentage() = 0: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_FILLED), then new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)"
+                },
+                {
+                  "id": "M1.C3",
+                  "text": "Case: with previousReport = present, newReport.getFoodPercentage() = 10, previousReport.getFoodPercentage() = 50: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)"
+                }
+              ],
+              "dataKeys": [
+                "demo.StatusReport#condition"
+              ],
+              "impact": "high",
+              "confidence": "high",
+              "moment": "A user reports a fridge that was not dirty as dirty",
+              "process": {
+                "concern": "The code currently awards FRIDGE_REPORTED_DIRTY when the previous report was not dirty and the new report is dirty. This behavior needs to be clarified to ensure it aligns with business intent. It shows in Rules#getFridgeReportAwards: awards.add(ActionType.FRIDGE_REPORTED_DIRTY)",
+                "code": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY)",
+                "fits": {
+                  "It counts, with awards.add(ActionType.FRIDGE_REPORTED_DIRTY)": true,
+                  "It does not count, no award is given": false
+                },
+                "investigation": [
+                  {
+                    "question": "What does the method do on example inputs?",
+                    "outcome": "previousReport = null, newReport.getFoodPercentage() = 100, previousReport.getFoodPercentage() = 20: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)\n    previousReport = present, newReport.getFoodPercentage() = 50, previousReport.getFoodPercentage() = 0: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_FILLED), then new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REP"
+                  }
+                ],
+                "behavior": [
+                  {
+                    "inputs": "previousReport = null, newReport.getFoodPercentage() = 100, previousReport.getFoodPercentage() = 20",
+                    "result": "returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_REPORT)"
+                  },
+                  {
+                    "inputs": "previousReport = present, newReport.getFoodPercentage() = 50, previousReport.getFoodPercentage() = 0",
+                    "result": "returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_FILLED), then new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT)"
+                  },
+                  {
+                    "inputs": "previousReport = present, newReport.getFoodPercentage() = 10, previousReport.getFoodPercentage() = 50",
+                    "result": "returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT)"
+                  }
+                ]
+              }
+            }
+          },
+          "question": {
+            "category": "what-counts",
+            "considerationId": "discovery:logic-purpose-awards-add-action-type-fridge-reported-dir",
+            "question": "When a user reports a fridge that was not dirty as dirty, what should happen?",
+            "explanation": "The code currently awards FRIDGE_REPORTED_DIRTY when the previous report was not dirty and the new report is dirty. This behavior needs to be clarified to ensure it aligns with business intent. It shows in Rules#getFridgeReportAwards: awards.add(ActionType.FRIDGE_REPORTED_DIRTY)",
+            "options": [
+              {
+                "label": "It counts, with awards.add(ActionType.FRIDGE_REPORTED_DIRTY)",
+                "reason": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_REPORTED_DIRTY) only if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\"). Reason: The user gains recognition for reporting the issue.",
+                "consequence": "Users may not receive the intended recognition for reporting the fridge as dirty.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_REPORTED_DIRTY) only if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\"). Reason: The user gains recognition for reporting the issue.",
+                "outcome": "The user receives an award for reporting the fridge as dirty."
+              },
+              {
+                "label": "It does not count, no award is given",
+                "reason": "Rules#getFridgeReportAwards must not call awards.add(ActionType.FRIDGE_REPORTED_DIRTY) if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\"). Reason: The system avoids unnecessary awards.",
+                "consequence": "Users may receive awards for reporting the fridge as dirty when they should not.",
+                "currentCodeImpact": "The current code does something else, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "Rules#getFridgeReportAwards must not call awards.add(ActionType.FRIDGE_REPORTED_DIRTY) if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\"). Reason: The system avoids unnecessary awards.",
+                "outcome": "The user does not receive an award for reporting the fridge as dirty."
+              }
+            ]
+          }
+        },
+        {
+          "discoveryOrigin": "ai-discovered",
+          "detection": {
+            "patternId": "AI_DISCOVERED_CONCERN",
+            "category": "what-counts",
+            "filePath": "/var/folders/5t/qk19vgnx1yz3qlyk5r7q2lvr0000gn/T/devrecall-eval-ui2Tc1/after/rewards-dirty-undecided/Rules.java",
+            "className": "demo.Rules",
+            "fieldName": "getFridgeReportAwards",
+            "symbol": "demo.Rules#getFridgeReportAwards(StatusReport, StatusReport)",
+            "lineNumber": 9,
+            "evidence": {
+              "methodFingerprint": "sha256:a3e1360f9b94f0a7daa5c99cc80b6562df6b542b85d1cba821a087e0886a454d",
+              "citations": [
+                "Case: with previousReport = present, newReport.getFoodPercentage() = 50, previousReport.getFoodPercentage() = 0: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_FILLED), then new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)"
+              ],
+              "citationIds": [
+                "M1.C2"
+              ],
+              "citedFacts": [
+                {
+                  "id": "M1.C2",
+                  "text": "Case: with previousReport = present, newReport.getFoodPercentage() = 50, previousReport.getFoodPercentage() = 0: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_FILLED), then new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)"
+                }
+              ],
+              "dataKeys": [],
+              "impact": "high",
+              "confidence": "high",
+              "moment": "A fridge report is made where the fridge is both filled and cleaned at the same time",
+              "process": {
+                "concern": "Rules#getFridgeReportAwards tells these cases apart: awards.add(ActionType.FRIDGE_REPORT) if previousReport == null; awards.add(ActionType.FRIDGE_FILLED) if newReport.getFoodPercentage() > previousReport.getFoodPercentage(); awards.add(ActionType.FRIDGE_CLEANED) if previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"good\"); awards.add(ActionType.FRIDGE_REPAIRED) if previousReport.getCondition().equals(\"out of order\") && newReport.getCondition().equals(\"good\"); awards.add(ActionType.FRIDGE_REPORTED_DIRTY) if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\") What has to happen when somebody causes two of these cases at once",
+                "code": "awards.add(ActionType.FRIDGE_REPORT); awards.add(ActionType.FRIDGE_FILLED); awards.add(ActionType.FRIDGE_CLEANED); awards.add(ActionType.FRIDGE_REPAIRED); awards.add(ActionType.FRIDGE_REPORTED_DIRTY)",
+                "fits": {
+                  "Both awards are given": true,
+                  "FRIDGE_FILLED takes precedence": false
+                },
+                "investigation": [
+                  {
+                    "question": "What does the method do on example inputs?",
+                    "outcome": "previousReport = null, newReport.getFoodPercentage() = 100, previousReport.getFoodPercentage() = 20: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)\n    previousReport = present, newReport.getFoodPercentage() = 50, previousReport.getFoodPercentage() = 0: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_FILLED), then new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REP"
+                  }
+                ],
+                "behavior": [
+                  {
+                    "inputs": "previousReport = null, newReport.getFoodPercentage() = 100, previousReport.getFoodPercentage() = 20",
+                    "result": "returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_REPORT)"
+                  },
+                  {
+                    "inputs": "previousReport = present, newReport.getFoodPercentage() = 50, previousReport.getFoodPercentage() = 0",
+                    "result": "returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_FILLED), then new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT)"
+                  },
+                  {
+                    "inputs": "previousReport = present, newReport.getFoodPercentage() = 10, previousReport.getFoodPercentage() = 50",
+                    "result": "returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT)"
+                  }
+                ]
+              }
+            }
+          },
+          "question": {
+            "category": "what-counts",
+            "considerationId": "discovery:logic-together-awards-add-action-type-fridge-report-award",
+            "question": "When a fridge is both filled and cleaned in the same report, what should happen?",
+            "explanation": "The code currently adds both FRIDGE_FILLED and FRIDGE_CLEANED awards when both conditions are met. The business needs to decide which award is more important or if both should be given. It shows in Rules#getFridgeReportAwards: awards.add(ActionType.FRIDGE_REPORT); awards.add(ActionType.FRIDGE_FILLED); awards.add(ActionType.FRIDGE_CLEANED); awards.add(ActionType.FRIDGE_REPAIRED); award",
+            "options": [
+              {
+                "label": "Both awards are given",
+                "reason": "Rules#getFridgeReportAwards must call awards.add for both FRIDGE_FILLED and FRIDGE_CLEANED if both conditions are met. Reason: Recognizes all improvements made to the fridge.",
+                "consequence": "Some improvements might not be recognized.",
+                "currentCodeImpact": "The current code does this, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "Rules#getFridgeReportAwards must call awards.add for both FRIDGE_FILLED and FRIDGE_CLEANED if both conditions are met. Reason: Recognizes all improvements made to the fridge.",
+                "outcome": "Both awards are given when applicable."
+              },
+              {
+                "label": "FRIDGE_FILLED takes precedence",
+                "reason": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_FILLED) before FRIDGE_CLEANED if both are applicable. Reason: Filling the fridge might be considered more important.",
+                "consequence": "FRIDGE_CLEANED might be overlooked if FRIDGE_FILLED is always given first.",
+                "currentCodeImpact": "The current code does something else, as the model reads it. Not computed.",
+                "proposedCondition": null,
+                "requirement": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_FILLED) before FRIDGE_CLEANED if both are applicable. Reason: Filling the fridge might be considered more important.",
+                "outcome": "FRIDGE_FILLED is given first if both conditions are met."
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "demo.Rules#getFridgeReportAwards(StatusReport, StatusReport)",
+          "question": "What is this file for, how does it work, and which decisions does its logic rest on?",
+          "outcome": "Rules#getFridgeReportAwards: Rules#getFridgeReportAwards has a case of its own for FRIDGE_REPORTED_DIRTY: awards.add(ActionType.FRIDGE_REPORTED_DIRTY) if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\"). The other cases are awards.add(ActionType.FRIDGE_REPORT) if previousReport == null; awards.add(ActionType.FRIDGE_FILLED) if newReport.getFoodPercentage() > previousReport.getFoodPercentage(); awards.add(ActionType.FRIDGE_CLEANED) if previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"good\"); awards.add(ActionType.FRIDGE_REPAIRED) if previousReport.getCondition().equals(\"out of order\") && newReport.getCondition().equals(\"good\"); awards.add(ActionType.FRIDGE_REPORTED_DIRTY) if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")\n    Rules#getFridgeReportAwards: Rules#getFridgeReportAwards tells these cases apart: awards.add(ActionType.FRIDGE_REPORT) if previousReport == null; awards.add(ActionType.FRIDGE_FILLED) if newReport.getFoodPercentage() > previousReport.getFoodPercentage(); awards.add(ActionType.FRIDGE_CLEANED) if previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"good\"); awards.add(ActionType.FRIDGE_REPAIRED) if previousReport.getCondition().equals(\"out of order\") && newReport.getCondition().equals(\"good\"); awards.add(ActionType.FRIDGE_REPORTED_DIRTY) if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+        },
+        {
+          "method": "demo.Rules#getFridgeReportAwards(StatusReport, StatusReport)",
+          "question": "What does the method do on example inputs?",
+          "outcome": "previousReport = null, newReport.getFoodPercentage() = 100, previousReport.getFoodPercentage() = 20: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)\n    previousReport = present, newReport.getFoodPercentage() = 50, previousReport.getFoodPercentage() = 0: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_FILLED), then new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)\n    previousReport = present, newReport.getFoodPercentage() = 10, previousReport.getFoodPercentage() = 50: returns new ArrayList() and calls new ArrayList().add(ActionType.FRIDGE_REPORTED_DIRTY), then new ArrayList().add(ActionType.FRIDGE_REPORT) (example of this outcome)"
+        }
+      ],
+      "refused": [
+        "DevRecall: discovery question rejected (M1): an answer relies on Maintenance Team, which the project does not have. Offer a behavior that needs nothing else",
+        "DevRecall: discovery question rejected (M1): the rule of \"It counts, but with a different award\" says nothing about the other case. Write \"only if\", or what happens otherwise",
+        "DevRecall: discovery question rejected (M1): at least one answer has to fit the code as it is"
+      ],
+      "replies": [
+        {
+          "situation": "A user reports that a fridge is dirty, while the previous report did not mention it being dirty.",
+          "question": "When a user reports a fridge as dirty for the first time, what should happen? Who gets notified, and how?",
+          "explanation": "The code currently adds an award for 'FRIDGE_REPORTED_DIRTY' when the condition changes from not 'dirty' to 'dirty'. This indicates a need for some form of notification or action.",
+          "evidenceIds": [
+            "M1.C2",
+            "M1.C3"
+          ],
+          "answers": [
+            {
+              "label": "Notify the maintenance team immediately",
+              "rule": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_REPORTED_DIRTY) and trigger a notification to the maintenance team",
+              "outcome": "The maintenance team is notified to clean the fridge.",
+              "fits": false,
+              "needs": "Maintenance Team",
+              "reason": "The maintenance team needs to address the dirty fridge promptly.",
+              "ifBroken": "The fridge remains dirty, affecting food quality and user satisfaction."
+            },
+            {
+              "label": "Log the report and do nothing else",
+              "rule": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_REPORTED_DIRTY) and log the report",
+              "outcome": "The report is logged, and no further action is taken.",
+              "fits": true,
+              "needs": "",
+              "reason": "Logging ensures that the report is recorded for future reference.",
+              "ifBroken": "The issue is not addressed, potentially leading to ongoing problems."
+            },
+            {
+              "label": "Send an email to the user who reported it",
+              "rule": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_REPORTED_DIRTY) and send an email to the user",
+              "outcome": "The user receives an email confirming their report.",
+              "fits": false,
+              "needs": "Email System",
+              "reason": "The user needs confirmation that their report was received.",
+              "ifBroken": "The user remains unaware of the status of their report."
+            }
+          ]
+        },
+        {
+          "situation": "A user reports a fridge that was not dirty as dirty.",
+          "question": "When a user reports a fridge that was not dirty as dirty, what should happen?",
+          "explanation": "The code currently awards FRIDGE_REPORTED_DIRTY when the previous report was not dirty and the new report is dirty. This behavior needs to be clarified to ensure it aligns with business intent.",
+          "evidenceIds": [
+            "M1.C2",
+            "M1.C3"
+          ],
+          "answers": [
+            {
+              "label": "It counts, with awards.add(ActionType.FRIDGE_REPORTED_DIRTY)",
+              "rule": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_REPORTED_DIRTY) only if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")",
+              "outcome": "The user receives an award for reporting the fridge as dirty.",
+              "fits": true,
+              "needs": "",
+              "reason": "The user gains recognition for reporting the issue.",
+              "ifBroken": "Users may not receive the intended recognition for reporting the fridge as dirty."
+            },
+            {
+              "label": "It does not count, no award is given",
+              "rule": "Rules#getFridgeReportAwards must not call awards.add(ActionType.FRIDGE_REPORTED_DIRTY) if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")",
+              "outcome": "The user does not receive an award for reporting the fridge as dirty.",
+              "fits": false,
+              "needs": "",
+              "reason": "The system avoids unnecessary awards.",
+              "ifBroken": "Users may receive awards for reporting the fridge as dirty when they should not."
+            },
+            {
+              "label": "It counts, but with a different award",
+              "rule": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_REPORT) instead of awards.add(ActionType.FRIDGE_REPORTED_DIRTY) if !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")",
+              "outcome": "The user receives a general report award instead of a specific dirty report award.",
+              "fits": false,
+              "needs": "",
+              "reason": "The user gains a general recognition for reporting the issue.",
+              "ifBroken": "Users may receive a different award than intended for reporting the fridge as dirty."
+            }
+          ]
+        },
+        {
+          "situation": "A fridge report is made where the fridge is filled and reported as dirty at the same time.",
+          "question": "When a fridge is both filled and reported as dirty, what should happen?",
+          "explanation": "The code currently adds both FRIDGE_FILLED and FRIDGE_REPORTED_DIRTY awards. The business needs to decide which one is more important or if both should be considered.",
+          "evidenceIds": [
+            "M1.C2"
+          ],
+          "answers": [
+            {
+              "label": "Only FRIDGE_FILLED is awarded",
+              "rule": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_FILLED) only if newReport.getFoodPercentage() > previousReport.getFoodPercentage() and not add FRIDGE_REPORTED_DIRTY",
+              "outcome": "The fridge gets the FRIDGE_FILLED award, and the dirty report is ignored.",
+              "fits": false,
+              "needs": "",
+              "reason": "The fridge manager focuses on the food level improvement.",
+              "ifBroken": "Dirty reports are overlooked, potentially leading to hygiene issues."
+            },
+            {
+              "label": "Only FRIDGE_REPORTED_DIRTY is awarded",
+              "rule": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_REPORTED_DIRTY) only if !previousReport.getCondition().equals('dirty') && newReport.getCondition().equals('dirty') and not add FRIDGE_FILLED",
+              "outcome": "The fridge gets the FRIDGE_REPORTED_DIRTY award, and the fill level improvement is ignored.",
+              "fits": false,
+              "needs": "",
+              "reason": "The hygiene team prioritizes cleaning over food level.",
+              "ifBroken": "Food level improvements are overlooked, potentially leading to waste."
+            },
+            {
+              "label": "Both awards are given",
+              "rule": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_FILLED) and awards.add(ActionType.FRIDGE_REPORTED_DIRTY) if both conditions are met",
+              "outcome": "The fridge gets both FRIDGE_FILLED and FRIDGE_REPORTED_DIRTY awards.",
+              "fits": false,
+              "needs": "",
+              "reason": "Both improvements are recognized and rewarded.",
+              "ifBroken": "Neither improvement is highlighted, potentially missing recognition for efforts."
+            }
+          ]
+        },
+        {
+          "situation": "A fridge report is made where the fridge is both filled and cleaned at the same time.",
+          "question": "When a fridge is both filled and cleaned in the same report, what should happen?",
+          "explanation": "The code currently adds both FRIDGE_FILLED and FRIDGE_CLEANED awards when both conditions are met. The business needs to decide which award is more important or if both should be given.",
+          "evidenceIds": [
+            "M1.C2"
+          ],
+          "answers": [
+            {
+              "label": "Only the most important award is given",
+              "rule": "Rules#getFridgeReportAwards must call awards.add only for the most important award between FRIDGE_FILLED and FRIDGE_CLEANED",
+              "outcome": "Only one award is given based on business priority.",
+              "fits": false,
+              "needs": "Business team to define priority",
+              "reason": "Simplifies the award system for clarity.",
+              "ifBroken": "Both awards might be missed if priorities are not clear."
+            },
+            {
+              "label": "Both awards are given",
+              "rule": "Rules#getFridgeReportAwards must call awards.add for both FRIDGE_FILLED and FRIDGE_CLEANED if both conditions are met",
+              "outcome": "Both awards are given when applicable.",
+              "fits": true,
+              "needs": "",
+              "reason": "Recognizes all improvements made to the fridge.",
+              "ifBroken": "Some improvements might not be recognized."
+            },
+            {
+              "label": "FRIDGE_FILLED takes precedence",
+              "rule": "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_FILLED) before FRIDGE_CLEANED if both are applicable",
+              "outcome": "FRIDGE_FILLED is given first if both conditions are met.",
+              "fits": false,
+              "needs": "",
+              "reason": "Filling the fridge might be considered more important.",
+              "ifBroken": "FRIDGE_CLEANED might be overlooked if FRIDGE_FILLED is always given first."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

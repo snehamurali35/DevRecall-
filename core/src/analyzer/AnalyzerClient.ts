@@ -4,6 +4,7 @@ import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import type { AnalyzerOutput, SourceFacts } from "../models/Analysis.js";
+import { withSettings } from "../discovery/Understanding.js";
 
 const execute = promisify(execFile);
 // Maven compiles into one folder, so two runs at the same time can fail.
@@ -30,7 +31,8 @@ export class AnalyzerClient {
                 "-Dexec.mainClass=com.devrecall.ProjectIndexMain", `-Dexec.args="${root}"`],
             { cwd: this.analyzerPath, maxBuffer: 32 * 1024 * 1024, timeout: 90000 }
         );
-        return JSON.parse(stdout.replace(/\x1b\[[0-9;]*m/g, "").trim());
+        const index = JSON.parse(stdout.replace(/\x1b\[[0-9;]*m/g, "").trim()) as { sources: SourceFacts[]; skipped: number; truncated: boolean };
+        return { ...index, sources: index.sources.map(withSettings) };
     }
 
     async analyze(
@@ -66,6 +68,7 @@ export class AnalyzerClient {
         if (await fileFingerprint(absoluteFilePath) !== fingerprint) {
             throw new Error("Source changed during analysis; wait for the next saved snapshot.");
         }
-        return { ...JSON.parse(cleanOutput) as AnalyzerOutput, analyzedContentFingerprint: fingerprint };
+        const output = JSON.parse(cleanOutput) as AnalyzerOutput, facts = output.analysis.sourceFacts;
+        return { ...output, analysis: { ...output.analysis, ...(facts ? { sourceFacts: withSettings(facts) } : {}) }, analyzedContentFingerprint: fingerprint };
     }
 }

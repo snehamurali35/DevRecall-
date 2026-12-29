@@ -41,29 +41,38 @@ export declare function fittingCase(probed: ProbedMethod, decision: string): num
 export declare function earlierQuestion(anchor: string, method: MethodFacts, probed: ProbedMethod, index: number, related?: string[]): Draft;
 /** What picking an answer means for the current code. Computed, not the model's opinion. */
 export declare function caseImpact(example: MethodCase | undefined, expected: string | undefined, earlier?: boolean): string;
+export interface PlainQuestion {
+    question: string;
+    explanation: string;
+    answers: {
+        label: string;
+        rule: string;
+        fits: boolean;
+        ifBroken: string;
+    }[];
+}
 /** A choice the logic of a file rests on, and the other behaviors a developer could have meant. Found by reading the file, not by comparing versions. */
 export interface LogicDecision {
     method: string;
     decision: string;
     detail: string;
     unclear: string;
-    alternatives: string[];
+    alternatives: string[]; /** Who gains from each of them. */
+    gains?: string[]; /** Who or what brings the moment about. */
+    causedBy?: string; /** The rule the code follows today, read from the code. */
+    today?: string;
     look: string; /** In the words of the model: "ownership", "retry safety", or a kind nobody listed. */
     kind?: string; /** What the file is for. */
-    purpose?: string; /** What the business wants with each case, as the model reads it. */
+    purpose?: string; /** What is known about the cases and mechanisms, each with how it is known. */
     policies?: string[]; /** No round gave a question of the right form. */
     refused?: boolean; /** Code of other methods that belong to it. */
-    around?: string[]; /** Asked in these words when the model has no good question. */
-    plain?: {
-        question: string;
-        explanation: string;
-        answers: {
-            label: string;
-            rule: string;
-            fits: boolean;
-            ifBroken: string;
-        }[];
-    }; /** "purpose": what the code is there for as a whole, which cases it tells apart and how they relate. "case": one of them. */
+    around?: string[]; /** DevRecall chose this topic, and asks in these words when the model has no good question. */
+    plain?: PlainQuestion; /** The same for a topic of the model. */
+    fallback?: PlainQuestion; /** DevRecall chose this topic: the one situation it is about, in words. */
+    situation?: string; /** It is about how the cases belong together, not about one of them. */
+    together?: boolean; /** It is about how the code works, such as a check, a lock or a limit. */
+    mechanism?: boolean; /** The names by which this part of the code is known. */
+    names?: string[]; /** "purpose": what the code is there for as a whole, which cases it tells apart and how they relate. "case": one of them. */
     level?: string;
 }
 /** What a method does of the same kind in different cases, such as a reward for each kind of report. That is what the business tells apart, computed from the code. */
@@ -71,6 +80,23 @@ export declare function casesOf(facts: readonly string[]): {
     code: string;
     when: string;
 }[];
+/** A condition as somebody would say it: newReport.getCondition().equals("dirty") is "the condition of newReport is "dirty"". */
+export declare function inWords(when: string): string;
+/** The name under which a topic is remembered. */
+export declare const topicKey: (item: LogicDecision) => string;
+/**
+ * What has to be asked about a method that tells cases apart, worked out from the code: a case nobody decided, new ones first, then how the cases belong together.
+ * Each topic brings a question of its own, for when the model has no good words for it.
+ */
+export declare function topicsOf(method: string, cases: {
+    code: string;
+    when: string;
+}[], { added, gone, busy, decided }: {
+    added: AddedCode[];
+    gone: AddedCode[];
+    busy: boolean;
+    decided: (code: string) => boolean;
+}): LogicDecision[];
 /**
  * Two values that happen to be equal are no case of their own when the code only compares them. A question about that makes the developer decide about a comparison,
  * not about what the code is for. A limit with a name or a number in the code is another matter.
@@ -78,57 +104,6 @@ export declare function casesOf(facts: readonly string[]): {
 export declare function borderline(text: string, detail: string, code?: string): boolean;
 /** The parts of a file that matter: its head and the methods named. A small model cannot read a very long file at once. */
 export declare function excerpt(code: string, names: string[], max: number): string;
-export declare const logicSchema: (methods: string[], max: number) => {
-    type: string;
-    additionalProperties: boolean;
-    required: string[];
-    properties: {
-        purpose: {
-            type: string;
-        };
-        policies: {
-            type: string;
-            maxItems: number;
-            items: {
-                type: string;
-                additionalProperties: boolean;
-                required: string[];
-                properties: {
-                    [k: string]: {
-                        type: string;
-                    };
-                };
-            };
-        };
-        decisions: {
-            type: string;
-            minItems: number;
-            maxItems: number;
-            items: {
-                type: string;
-                additionalProperties: boolean;
-                required: string[];
-                properties: {
-                    level: {
-                        enum: string[];
-                    };
-                    method: {
-                        enum: string[];
-                    };
-                    alternatives: {
-                        type: string;
-                        minItems: number;
-                        maxItems: number;
-                        items: {
-                            type: string;
-                        };
-                    };
-                };
-            };
-        };
-    };
-};
-export declare const logicPrompt: (code: string, input: object, max: number) => string;
 export declare const intentSchema: (ids: string[]) => {
     type: string;
     additionalProperties: boolean;

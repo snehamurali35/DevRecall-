@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { z } from "zod";
 import { RawResponseSchema } from "../RawResponseSchema.js";
+/** Reading a long prompt and loading the model both happen before the first word. */
+const SILENCE = 180000;
 export class OllamaProvider {
     model;
     numCtx;
@@ -21,47 +23,83 @@ export class OllamaProvider {
         console.log("Generating response locally...");
         const start = Date.now();
         const discovery = responseFormat?.properties?.questions;
-        const outputBudget = discovery?.maxItems ? Math.min(4096, Math.max(2048, discovery.maxItems * 700)) : 2048;
+        const outputBudget = discovery?.maxItems ? Math.min(4096, Math.max(2048, discovery.maxItems * 700))
+            // Explaining a whole file is the longest answer: every case, how the code works, and the open choices.
+            : responseFormat?.properties?.open ? 3072 : 2048;
         if (prompt.length / 3 + outputBudget > this.numCtx) {
             console.warn("DevRecall: By a rough estimate the prompt fits only if the answer is not of maximum length. It usually is much shorter; " +
                 "a warning follows if the prompt was really truncated.");
         }
-        const response = await fetch("http://127.0.0.1:11434/api/chat", {
-            method: "POST",
-            redirect: "error",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                model: this.model,
-                messages: [
-                    {
-                        role: "user",
-                        content: prompt
+        // A long answer on a slow computer is fine; only silence means that something is stuck.
+        const silence = new AbortController();
+        let timer;
+        const heard = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => silence.abort(new Error(`Ollama sent nothing for ${SILENCE / 1000} seconds`)), SILENCE);
+        };
+        heard();
+        try {
+            const response = await fetch("http://127.0.0.1:11434/api/chat", {
+                method: "POST",
+                redirect: "error",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    model: this.model,
+                    messages: [
+                        {
+                            role: "user",
+                            content: prompt
+                        }
+                    ],
+                    stream: true,
+                    format: responseFormat ?? z.toJSONSchema(RawResponseSchema),
+                    options: {
+                        temperature: 0.1,
+                        num_ctx: this.numCtx,
+                        num_predict: outputBudget
                     }
-                ],
-                stream: false,
-                format: responseFormat ?? z.toJSONSchema(RawResponseSchema),
-                options: {
-                    temperature: 0.1,
-                    num_ctx: this.numCtx,
-                    num_predict: outputBudget
-                }
-            }),
-            signal: AbortSignal.timeout(180000)
-        });
-        if (!response.ok) {
-            throw new Error(`Ollama error: ${response.status} ${await response.text()}`);
+                }),
+                signal: silence.signal
+            });
+            if (!response.ok) {
+                throw new Error(`Ollama error: ${response.status} ${await response.text()}`);
+            }
+            // Ollama sends one JSON object per line: a piece of the answer each, and the counts with the last one.
+            let content = "", rest = "", data = {};
+            const read = (row) => {
+                if (!row.trim())
+                    return;
+                data = JSON.parse(row);
+                if (data.error)
+                    throw new Error(`Ollama error: ${data.error}`);
+                content += data.message?.content ?? "";
+            };
+            const decoder = new TextDecoder();
+            for await (const chunk of response.body ?? []) {
+                heard();
+                const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");
+                rest = lines.pop();
+                lines.forEach(read);
+            }
+            read(rest + decoder.decode());
+            if (!data.done)
+                throw new Error("Ollama stopped in the middle of its answer");
+            console.log(`Ollama responded in ${(Date.now() - start) / 1000}s`);
+            if (typeof data.prompt_eval_count === "number" && data.prompt_eval_count >= this.numCtx - 16) {
+                console.warn(`Ollama evaluated ${data.prompt_eval_count} prompt tokens against a ${this.numCtx}-token ` +
+                    "context window; the prompt was probably truncated. Raise OLLAMA_NUM_CTX.");
+            }
+            if (!content) {
+                throw new Error("Ollama returned an empty response");
+            }
+            if (data.done_reason === "length")
+                throw new Error(`The answer was longer than ${outputBudget} tokens and was cut off`);
+            return JSON.parse(content);
         }
-        const data = await response.json();
-        console.log(`Ollama responded in ${(Date.now() - start) / 1000}s`);
-        if (typeof data.prompt_eval_count === "number" && data.prompt_eval_count >= this.numCtx - 16) {
-            console.warn(`Ollama evaluated ${data.prompt_eval_count} prompt tokens against a ${this.numCtx}-token ` +
-                "context window; the prompt was probably truncated. Raise OLLAMA_NUM_CTX.");
+        finally {
+            clearTimeout(timer);
         }
-        if (!data.message?.content) {
-            throw new Error("Ollama returned an empty response");
-        }
-        return JSON.parse(data.message.content);
     }
 }
