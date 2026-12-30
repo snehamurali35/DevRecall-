@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { OllamaProvider } from "../dist/ai/providers/OllamaProvider.js";
+import { AgenticDiscoveryService } from "../dist/api.js";
+import { OllamaProvider, finishedParts } from "../dist/ai/providers/OllamaProvider.js";
 
 // The provider always calls Ollama's own address, so fetch is pointed at a small server here.
 async function answering(write, run) {
@@ -45,4 +46,25 @@ test("only silence ends a call, not a long answer", async t => {
 test("an answer that is cut off, broken off or an error is not taken for an answer", async () => {
     for (const [text, expected] of [[row('{"a":1', { done: true, done_reason: "length" }), /cut off/], [row('{"a":1}'), /in the middle/], ['{"error":"compute error"}\n', /compute error/]])
         await assert.rejects(answering(async reply => reply.end(text), ollama => ollama.generate("p")), expected);
+});
+
+test("an answer that breaks off keeps the parts that were finished", async () => {
+    const cut = '{"purpose":"Signs contracts","parts":[{"part":"1","choice":"x, } y"}],"open":[{"decision":"a","today":{"behavior":"b"}},{"decision":"half';
+    assert.deepEqual(finishedParts(cut), { purpose: "Signs contracts", parts: [{ part: "1", choice: "x, } y" }], open: [{ decision: "a", today: { behavior: "b" } }] });
+    assert.equal(finishedParts('{"purpose":"Si'), undefined);
+    const long = async reply => { reply.write(row(cut)); reply.end(row("", { done: true, done_reason: "length" })); };
+    await assert.rejects(answering(long, ollama => ollama.generate("p", { properties: { open: {} } })), error => /cut off/.test(error.message) && error.partial.open.length === 1);
+});
+
+test("explaining a file is tried once more, for the choices alone, and never fails without a word", async () => {
+    const run = async replies => {
+        const asked = [], warned = [], warn = console.warn; console.warn = (...text) => warned.push(text.join(" "));
+        const provider = { generate: async (prompt, schema) => { asked.push(Object.keys(schema.properties)); const reply = replies.shift(); if (reply instanceof Error) throw reply; return reply; } };
+        try { return { reply: await AgenticDiscoveryService.prototype.explain.call({ provider }, "p", ["A#b"], []).catch(error => error), asked, warned }; } finally { console.warn = warn; }
+    }, broke = partial => Object.assign(new Error("cut off"), { partial });
+    // Choices that were finished are enough.
+    assert.equal((await run([broke({ purpose: "P", open: [{ decision: "a" }] })])).asked.length, 1);
+    const again = await run([broke({ purpose: "P" }), { open: [{ decision: "a" }] }]);
+    assert.deepEqual([again.reply, again.asked[1], again.warned.length], [{ purpose: "P", open: [{ decision: "a" }] }, ["open"], 1]);
+    assert.match(String((await run([new Error("no answer"), new Error("still none")])).reply), /still none/);
 });

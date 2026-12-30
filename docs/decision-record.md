@@ -6,7 +6,7 @@ the types are in `Decision.ts`. Nothing in it depends on a list of topics, so an
 | Part | Holds |
 | --- | --- |
 | `intent` | the selected answer, its rule and the reason |
-| `discovery` | the concern, question and explanation, every answer with the selected one marked, the evidence, what the agent looked into (generated functions, inputs, results), and what the method did on example inputs |
+| `discovery` | the concern, question and explanation, every answer with the selected one marked, the evidence, what the agent looked into (generated functions, inputs, results), and what the method did on example inputs. `change` names the change it came from, all decisions found in that change and the lines this one shows in; decisions with the same `change.id` belong together |
 | `scope` | the statements the decision is about, with all their conditions, values and lines; what they read; what else the method does |
 | `implementation` | the code the question was about and the whole method, before the change too when there was one |
 | `baseline` | whether that code followed the decision: `satisfied`, `violated` or `unknown` |

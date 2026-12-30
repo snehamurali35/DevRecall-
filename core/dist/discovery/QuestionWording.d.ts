@@ -74,6 +74,10 @@ export declare function todayRule(name: string, detail: string, method: MethodFa
  * An alternative that needs a person, system or method the project does not have is left out: nobody can choose it.
  */
 export declare function groundedAnswers(item: LogicDecision, row: Row | undefined, known: string): Row | undefined;
+/** What a second try could do better about a question that can be used as it is: words from the code, or a question to which today's behavior is no answer. */
+export declare function improvable(question: Row, row: Row): string | undefined;
+/** Where a decision shows, for somebody who reads the question and not the code. */
+export declare const placeOf: (method: string) => string;
 /** The question the model wrote about a decision behind the logic, as discovery accepts it, or what is wrong with it. */
 export declare function logicQuestion(item: LogicDecision, anchor: string, row: Row | undefined, method: MethodFacts, facts: string[], decided?: string[]): Row | string;
 /**

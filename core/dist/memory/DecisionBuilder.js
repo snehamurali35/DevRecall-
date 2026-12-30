@@ -40,7 +40,7 @@ function contractOf({ detection, question }, selected, method, file, source) {
             behavior: process.behavior.map(row => { const seen = happens(scope, row.result); return { ...row, ...(seen !== undefined ? { happens: seen } : {}) }; }),
             alternatives: (offered.some(option => option.label === selected.label) ? offered : [...offered, selected]).map(option => ({ label: option.label, requirement: option.requirement ?? option.reason, consequence: option.consequence, selected: option.label === selected.label,
                 ...("outcome" in option && option.outcome ? { outcome: option.outcome } : {}), ...(option.expected ? { expected: option.expected } : {}), ...(option.version ? { implementation: option.version } : {}), ...(process.fits?.[option.label] !== undefined ? { modelSaysImplemented: process.fits[option.label] } : {}) })),
-            ...(selected.replaces ? { replaces: selected.replaces } : {}) },
+            ...(selected.replaces ? { replaces: selected.replaces } : {}), ...(detection.evidence.change ? { change: detection.evidence.change } : {}) },
         scope,
         baseline: { assessment: read ? "satisfied" : met === undefined ? "unknown" : met ? "satisfied" : "violated",
             why: read ? "The statement stood behind exactly this condition." : met === undefined ? "No run of the code shows it." + (fits === undefined ? "" : ` The model read the code as ${fits ? "doing" : "not doing"} this.`) : (met ? "The code did this when it was decided." : "The code did something else when it was decided.") + now },

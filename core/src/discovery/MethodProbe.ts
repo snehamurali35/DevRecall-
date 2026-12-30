@@ -41,6 +41,10 @@ export interface ProbeOptions {
     onAsked?: (symbol: string) => void;
     /** Nothing was asked, only because the answers of the model had a wrong form. */
     onRefused?: (symbol: string) => void;
+    /** Decisions that were found but not asked about yet. They are to be kept, and can be given back as `open`. */
+    onOpen?: (symbol: string, decisions: LogicDecision[]) => void;
+    /** Ask about these decisions, found earlier in the same code, without reading the file again. */
+    open?: ReadonlyMap<string, LogicDecision[]>;
     onStep?: (step: ProbeStep) => void;
 }
 

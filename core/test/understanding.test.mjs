@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { contradicted, mechanismTopic, mechanismsOf, projectSummary, settingsOf, understood } from "../dist/discovery/Understanding.js";
+import { contradicted, mechanismTopic, mechanismsOf, partsOf, projectSummary, settingsOf, understood } from "../dist/discovery/Understanding.js";
 import { discoveryFingerprint, methodFingerprint } from "../dist/discovery/DiscoveryEvidence.js";
+import { everyday } from "../dist/discovery/SpecificQuestions.js";
 import { decidedAlready } from "../dist/discovery/AnswerCheck.js";
-import { groundedAnswers, logicQuestion } from "../dist/discovery/QuestionWording.js";
+import { groundedAnswers, improvable, logicQuestion } from "../dist/discovery/QuestionWording.js";
 import { rate } from "../eval/questions.mjs";
 
 const method = (name, more = {}) => ({ symbol: `demo.Desk#${name}()`, className: "demo.Desk", methodName: name, lineNumber: 1, annotations: [], unresolvedAnnotations: [], calls: [], hasBody: true, ...more });
@@ -74,7 +75,7 @@ test("the structure shows what depends on what, without a list of topics", () =>
     assert.match(of("failure")[0].text, /^when pool\.submit and printer\.print fails with RejectedException, it does this: retry\.later\(page\);$/);
     assert.equal(of("setting").length, 3);
     const changed = mechanismTopic("Desk#print", of("setting")[1], undefined, "pool = Executors.newFixedThreadPool(WORKERS); WORKERS = 2");
-    assert.deepEqual(changed.plain.answers.map(answer => answer.label), ["The new value", "The value from before"]);
+    assert.deepEqual(changed.plain.answers.map(answer => answer.label), ["4, the new value", "2, the value from before"]);
 });
 
 test("what the model says stays only as far as the code bears it out", () => {
@@ -113,13 +114,16 @@ test("questions are marked as valid or not, and marks are kept", async () => {
     assert.equal(JSON.parse(await readFile(file, "utf8")).rows[0].found[1].rating.note, "about nothing");
 });
 
-test("only a choice becomes a topic: somebody causes it, and somebody gains from each behavior", () => {
+test("a point becomes a topic when it has a moment and another behavior that somebody gains from", () => {
     const point = more => ({ kind: "rule", decision: "A member may delete any photo of a shared album", method: "Desk#print", detail: "page.isPublic()", moment: "A member deletes a photo of somebody else", causedBy: "a member of the album", look: "",
-        alternatives: [{ behavior: "The photo is gone", gain: "Members keep the album tidy." }, { behavior: "Only the owner may delete it", gain: "Owners do not lose photos." }], ...more });
-    const { open, dropped } = understood({ open: [point(), point({ causedBy: "nobody" }), point({ alternatives: [{ behavior: "The counter is right", gain: "Reports are right." }, { behavior: "The counter is wrong", gain: "" }] }), point({ alternatives: ["a", "b"] })] },
+        today: { behavior: "The photo is gone", gain: "Members keep the album tidy." }, others: [{ behavior: "Only the owner may delete it", gain: "Owners do not lose photos." }], ...more });
+    const { open, dropped } = understood({ open: [point(), point({ causedBy: "nobody", decision: "Nobody waits" }), point({ moment: "" }), point({ others: [{ behavior: "The counter is wrong", gain: "" }] }), point({ others: ["b"] })] },
         { code, around: "", cases: [], mechanisms: [], own: () => code });
-    assert.deepEqual(open.map(item => [item.unclear, item.causedBy, item.alternatives, item.gains]), [["A member deletes a photo of somebody else", "a member of the album", ["The photo is gone", "Only the owner may delete it"], ["Members keep the album tidy.", "Owners do not lose photos."]]]);
-    assert.match(dropped.join("\n"), /nobody causes it[\s\S]*only one behavior that somebody could want/);
+    assert.deepEqual(open.map(item => [item.unclear, item.causedBy, item.alternatives, item.gains]), ["a member of the album", undefined].map(who => ["A member deletes a photo of somebody else", who, ["The photo is gone", "Only the owner may delete it"], ["Members keep the album tidy.", "Owners do not lose photos."]]));
+    // "nobody" does not make a point go away. What is dropped is told with its reason.
+    assert.match(dropped.join("\n"), /no moment in which it shows[\s\S]*only one behavior that somebody could want/);
+    // Other quotation marks are the same line.
+    assert.equal(understood({ open: [point({ detail: "when('pages')" })] }, { code: 'when("pages");', around: "", cases: [], mechanisms: [], own: () => "" }).open[0].detail, 'when("pages");');
 });
 
 test("the answer for today's code comes from DevRecall, and no answer needs what the project does not have", () => {
@@ -145,8 +149,32 @@ test("a question tells a moment, not work on the code", () => {
 
 test("a question stays with the moment DevRecall chose", () => {
     const item = { method: "PointsAdmin#setPoints", decision: "What a correction below zero does", detail: "table.write(userId, points)", unclear: "Staff type a negative number of points for a member", causedBy: "staff",
-        alternatives: ["The balance goes below zero", "The correction is refused"], look: "" };
+        now: { behavior: "The balance goes below zero", gain: "" }, alternatives: ["The balance goes below zero", "The correction is refused"], look: "" };
     const ask = question => logicQuestion(item, "M1", { question, explanation: "e", situation: "", answers: [] }, method("setPoints"), ["code"]);
     assert.match(String(ask("What has to happen when somebody without the admin group calls PointsAdmin#setPoints?")), /about something else/);
     assert.doesNotMatch(String(ask("What should happen when staff enter a negative number of points for a member?")), /about something else/);
+});
+
+test("a question is worded for people, and saves exactly the rule its label tells", () => {
+    assert.equal(everyday('NotifyClient#send stops before gateway.send when !slots.tryAcquire()').match(/[#!()]|\w\.\w/), null);
+    assert.equal(everyday('An admin gives FRIDGE_CLEANED in "Rules.java".'), 'An admin gives FRIDGE_CLEANED in "Rules.java".');
+    const today = 'Board#price must return last.get(article) only if shop.fetch fails', item = { method: "Board#price", decision: "The last price is shown", detail: "return last.get(article);", unclear: "The shop does not answer while a customer looks at an article", now: { behavior: "The last known price is shown", gain: "Customers always see a price." }, alternatives: ["The last known price is shown", "No price is shown"], gains: [], today, look: "" };
+    const code = "class Board { BigDecimal price(String article) { try { return shop.fetch(article); } catch (ShopDown e) { return last.get(article); } } }";
+    // From a real run: the first answer was about another behavior than the code has. It would have saved the opposite of its label.
+    const { answers } = groundedAnswers(item, { answers: [{ label: "Return a default price", rule: "Board#price must return a default price", fits: false, reason: "Nobody sees an old price.", ifBroken: "Old prices are shown." }] }, code);
+    assert.deepEqual([answers[0].label, answers[0].rule, answers[0].reason], ["The last known price is shown", today, "Customers always see a price."]);
+    const row = { question: "The shop does not answer while a customer looks at an article. Should the last known price be shown always, or no price?", explanation: "The last price is kept.", evidenceIds: ["M1"], answers: [
+        { label: "The last known price is shown", rule: today, fits: true, reason: "Customers always see a price.", ifBroken: "Customers see nothing." },
+        { label: "No price is shown", rule: "Board#price must return null when shop.fetch fails", fits: false, reason: "Nobody buys at an old price.", ifBroken: "Orders come in at old prices." },
+        { label: "Something else", rule: "", fits: false, reason: "", ifBroken: "" }] };
+    const question = logicQuestion(item, "M1", row, method("price"), [code]);
+    assert.deepEqual(question.options?.map(option => option.label), ["The last known price is shown", "No price is shown"], JSON.stringify(question));
+    assert.equal(improvable(question, row), undefined);
+    assert.match(improvable({ ...question, question: "What should happen when the semaphore check fails?" }, row), /says what the code does inside/);
+});
+
+test("the parts of a method are listed for the model, with everybody a check lets through", () => {
+    const album = `class Album {\n    void remove(String user, Photo photo) {\n        boolean allowed = photo.getOwner().equals(user) || photo.isShared();\n        if (!allowed) {\n            throw new SecurityException("no");\n        }\n        photos.delete(photo);\n    }\n}`;
+    const facts = { ...method("remove"), symbol: "demo.Album#remove(String,Photo)", className: "Album", code: album }, parts = partsOf(facts, album, []);
+    assert.ok(parts.some(part => part.way && /isShared/.test(part.way)), JSON.stringify(parts));
 });

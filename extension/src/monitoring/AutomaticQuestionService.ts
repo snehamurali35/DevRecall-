@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import type {
     AnalyzerOutput,
     GeneratedQuestion,
+    LogicDecision,
     SourceFacts
 } from "core" with { "resolution-mode": "import" };
 import * as path from "node:path";
@@ -17,6 +18,33 @@ export class AutomaticQuestionService {
 
     private readonly pendingQuestions =
         new Map<string, GeneratedQuestion[]>();
+
+    /** Decisions that were found in a file and not asked about yet, by method, with the version of the code they were found in. */
+    private readonly openDecisions = new Map<string, Map<string, { print: string; decisions: LogicDecision[] }>>();
+    private readonly askOpen = new Set<string>();
+
+    /** What is still open in a file, as the list shows it. */
+    async openTopics(sourceFile: string): Promise<string[]> {
+        const { topicOf } = await import("core");
+        return [...this.openDecisions.get(path.resolve(sourceFile))?.values() ?? []].flatMap(({ decisions }) => decisions.map(topicOf));
+    }
+
+    /** Files with decisions that are still open. */
+    open(): { file: string; count: number }[] {
+        return [...this.openDecisions].map(([file, methods]) => ({ file, count: [...methods.values()].reduce((sum, { decisions }) => sum + decisions.length, 0) })).filter(({ count }) => count > 0);
+    }
+
+    keepOpen(sourceFile: string, symbol: string, print: string, decisions: LogicDecision[]): void {
+        const key = path.resolve(sourceFile), methods = this.openDecisions.get(key) ?? new Map<string, { print: string; decisions: LogicDecision[] }>();
+        this.openDecisions.set(key, methods);
+        if (decisions.length) {methods.set(symbol, { print, decisions });} else {methods.delete(symbol);}
+        this.onPending();
+    }
+
+    /** The next review of this file asks about the open decisions. */
+    requestOpen(sourceFile: string): void {
+        this.askOpen.add(path.resolve(sourceFile));
+    }
 
     /** Called whenever the questions that wait for an answer change. */
     onPending: () => void = () => {};
@@ -127,7 +155,7 @@ export class AutomaticQuestionService {
         const signature = reviewSignature(result, enabled, projectRoot, sourceFile);
 
         // Do not repeatedly generate questions for identical evidence.
-        if (this.lastEvidence.get(sourceFile) === signature) {
+        if (this.lastEvidence.get(sourceFile) === signature && !this.askOpen.has(sourceFile)) {
             return;
         }
 
@@ -135,6 +163,13 @@ export class AutomaticQuestionService {
             .get<boolean>("experimentalAgenticDiscovery", false);
 
         const fingerprints = new Map((result.analysis.sourceFacts?.methods ?? []).map(method => [method.symbol, discoveryFingerprint(method)]));
+
+        // What was found in another version of the method may no longer be true.
+        const kept = this.openDecisions.get(sourceFile) ?? new Map<string, { print: string; decisions: LogicDecision[] }>();
+        this.openDecisions.set(sourceFile, kept);
+        for (const [symbol, { print }] of kept) {if (fingerprints.get(symbol) !== print) {kept.delete(symbol);}}
+        this.onPending();
+        const reopened = agentic && this.askOpen.delete(sourceFile) && kept.size ? new Map([...kept].map(([symbol, { decisions }]) => [symbol, decisions])) : undefined;
 
         // The warning asks what applies there: fix the code or change the decision. Other questions about that method wait.
         const undecided = this.semanticVerification.openMethods();
@@ -171,7 +206,9 @@ export class AutomaticQuestionService {
                         ...await this.semanticVerification.discoveryProbe(projectRoot, index),
                         before: discovery.before,
                         maxMethods: MAX_METHODS_PER_SAVE,
-                        only: new Set([...fingerprints].filter(([symbol, print]) => discovery.asked.get(symbol) !== print && !undecided.has(symbol)).map(([symbol]) => symbol)),
+                        ...(reopened ? { open: reopened } : {}),
+                        onOpen: (symbol, decisions) => this.keepOpen(sourceFile, symbol, fingerprints.get(symbol)!, decisions),
+                        only: reopened ? new Set([...reopened.keys()].filter(symbol => !undecided.has(symbol))) : new Set([...fingerprints].filter(([symbol, print]) => discovery.asked.get(symbol) !== print && !undecided.has(symbol)).map(([symbol]) => symbol)),
                         waited: discovery.waited,
                         superseded: () => this.queued.has(sourceFile),
                         onAsked: symbol => { discovery.asked.set(symbol, fingerprints.get(symbol)!); discovery.waited.delete(symbol); },

@@ -10,7 +10,7 @@ import { AgenticDiscoveryService, AnalyzerClient, DecisionBuilder, DecisionStore
 const at = relative => fileURLToPath(new URL(relative, import.meta.url));
 const food = "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_FILLED) only if newReport.getFoodPercentage()";
 const PLAN = { level: "purpose", decision: "Any food earns FRIDGE_FILLED.", method: "Rules#getFridgeReportAwards", detail: "if (newReport.getFoodPercentage() > 0) {", moment: "Somebody takes food out and sends a report", causedBy: "a user",
-    alternatives: [{ behavior: "The report earns points for food", gain: "People who keep a fridge stocked get points." }, { behavior: "Only more food earns points", gain: "Only people who bring food get points." }], look: "RewardsConsumer#processReport" };
+    today: { behavior: "The report earns points for food", gain: "People who keep a fridge stocked get points." }, others: [{ behavior: "Only more food earns points", gain: "Only people who bring food get points." }], look: "RewardsConsumer#processReport" };
 const ASK = { question: "Rules#getFridgeReportAwards adds ActionType.FRIDGE_FILLED if newReport.getFoodPercentage() > 0. What change in food earns the reward?", explanation: "A report earns points also when somebody took food out.",
     answers: [{ label: "Any food in the fridge counts", rule: `${food} > 0`, fits: true, reason: "People who keep a fridge stocked get points", ifBroken: "Helpers get no points." },
         { label: "The food has to go up", rule: `${food} > previousReport.getFoodPercentage()`, fits: false, reason: "Only people who bring food get points", ifBroken: "Taking food out earns points." }] };
@@ -46,8 +46,11 @@ test("a decision keeps the question, all answers, the exact code, the investigat
     const { root, file, analyzer, decision } = await decide("Any food in the fridge counts"), { contract } = decision;
     assert.deepEqual(contract.intent, { label: "Any food in the fridge counts", rule: `${food} > 0`, rationale: "People who keep a fridge stocked get points." });
     const { discovery, scope, implementation } = contract;
-    assert.equal(discovery.question, ASK.question);
-    assert.equal(discovery.explanation, ASK.explanation + " It shows in Rules#getFridgeReportAwards: awards.add(ActionType.FRIDGE_FILLED)");
+    assert.equal(discovery.question, "This code adds FRIDGE_FILLED if the food percentage of new report > 0. What change in food earns the reward?");
+    assert.equal(discovery.explanation, ASK.explanation + " In Rules.java, method getFridgeReportAwards.");
+    // Which other decisions came with the same change is saved next to it, and where it shows in the code.
+    assert.ok(discovery.change.topics.includes(discovery.change.topic) && discovery.change.id, JSON.stringify(discovery.change));
+    assert.ok(discovery.change.places.some(place => /FRIDGE_FILLED/.test(place)));
     assert.match(discovery.concern, /^Rules#getFridgeReportAwards has a case of its own for FRIDGE_FILLED: /);
     assert.deepEqual(discovery.alternatives.map(({ label, selected, modelSaysImplemented }) => [label, selected, modelSaysImplemented]), [["Any food in the fridge counts", true, true], ["The food has to go up", false, false]]);
     // The one reward of the five, with its own conditions and the line it stands in.

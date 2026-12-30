@@ -117,6 +117,8 @@ export interface DecisionContract {
         /** What the method did on example inputs. */
         behavior: ExpectedBehavior[];
         replaces?: string;
+        /** The other decisions of the same change. Those that were saved have the same id. */
+        change?: { id: string; topic: string; topics: string[]; places: string[] };
     };
     scope: DecisionScope;
     /** Missing when the methods around it were not known when it was saved. */

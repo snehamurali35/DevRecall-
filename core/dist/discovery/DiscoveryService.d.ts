@@ -198,7 +198,13 @@ export interface DiscoveryAugment {
     /** What to ask about the logic of the method, with the code to read. The change itself is then asked about only when it broke a decision. */
     logic?: {
         code: string;
-        decisions: LogicDecision[];
+        decisions: LogicDecision[]; /** How many of them are asked about now. The others are returned in `left`. */
+        room?: number;
+        left?: LogicDecision[]; /** All decisions found in this change. */
+        change?: {
+            id: string;
+            topics: string[];
+        };
     };
     facts?: Record<string, string[]>;
     /** Provenance aligned index-for-index with `facts`; undefined for a finding about no other method. */

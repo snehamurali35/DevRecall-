@@ -5,17 +5,17 @@ import { createInterface } from "node:readline/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { AgenticDiscoveryService, DependencyIndex } from "../dist/api.js";
+import { AgenticDiscoveryService, DependencyIndex, topicOf } from "../dist/api.js";
 import { unspecific } from "../dist/discovery/SpecificQuestions.js";
 import { CASES } from "./cases.mjs";
-import { LOGIC_CASES, QUESTION_CASES, REVIEW_CASES, SEEN_CASES, SEEN_LOGIC_CASES } from "./question-cases.mjs";
+import { LOGIC_CASES, LOOKED_INTO, QUESTION_CASES, REVIEW_CASES, SEEN_CASES, SEEN_LOGIC_CASES } from "./question-cases.mjs";
 import { plan, prepare } from "./evaluate.mjs";
 
 /** Used while improving the questions, so they no longer show how it does on something new. */
-const KNOWN = ["senior-exact-age", "expense-skips-manager", "charge-before-reserving", "heavy-order-pays", "stock-release-forgotten", ...[...SEEN_CASES, ...SEEN_LOGIC_CASES].map(item => item.id)];
+const KNOWN = ["senior-exact-age", "expense-skips-manager", "charge-before-reserving", "heavy-order-pays", "stock-release-forgotten", ...[...SEEN_CASES, ...SEEN_LOGIC_CASES, ...LOOKED_INTO].map(item => item.id)];
 
 /** Discovery for one case, as after a save in the editor. With `probe` the decision of the case is known too, and verification has reported the conflicts it should. */
-export async function discover(prepared, provider, { probe = true, onStep = () => {}, decided = [] } = {}) {
+export async function discover(prepared, provider, { probe = true, onStep = () => {}, onOpen = () => {}, decided = [] } = {}) {
     const { item, root, old, now } = prepared, { decision } = item.undecided ? {} : plan(prepared);
     const source = now.find(entry => entry.filePath === path.join(root, item.at[0] + ".java"));
     const method = source.methods.find(entry => entry.methodName === item.at[1]);
@@ -23,7 +23,7 @@ export async function discover(prepared, provider, { probe = true, onStep = () =
         source: { file: item.at[0] + ".java", symbol: method.symbol, fingerprint: "sha256:earlier", patternId: "AI_DISCOVERED_CONCERN" } })) ?? decided;
     const output = { analysis: { detections: [], deploymentContext: null, sourceFacts: item.undecided ? source : { ...source, methods: [method] } }, memory: { schemaVersion: 1, decisions: probe && !item.undecided ? [decision] : accepted }, verificationResults: [] };
     const service = new AgenticDiscoveryService(provider, { index: new DependencyIndex(root, now), isFresh: async () => true,
-        ...(probe ? { probe: { before: old.find(entry => entry.filePath === source.filePath), conflicting: new Set(item.expect === "conflict" && !item.undecided ? [decision.id] : []), isCurrent: async () => true, onStep } } : {}) });
+        ...(probe ? { probe: { before: old.find(entry => entry.filePath === source.filePath), conflicting: new Set(item.expect === "conflict" && !item.undecided ? [decision.id] : []), isCurrent: async () => true, onStep, onOpen } } : {}) });
     return { method, questions: await service.generate(output, root, [], [], 3) };
 }
 
@@ -56,6 +56,7 @@ export async function rate(file, ask, print = console.log) {
         if (row !== shown && row.code) print(`\n${"=".repeat(70)}\n${row.id}${row.about ? `: ${row.about}` : ""}\n\n${row.code.split("\n").map(line => "  | " + line).join("\n")}`);
         shown = row;
         print(`\n${i + 1} of ${open.length}, ${row.id}\n  ${question.question}\n${question.options.map(option => `    - ${option.label}${/^The current code (?:already )?does this/.test(option.currentCodeImpact ?? "") ? " (as the code does today)" : ""}`).join("\n")}${detection?.evidence?.moment ? "\n    - This can't happen" : ""}`);
+        for (const place of detection?.evidence?.change?.places ?? []) print("    in the code: " + place.trim());
         const valid = await mark("Is the question worth deciding for this code?");
         if (valid === "q") break;
         if (!valid) continue;
@@ -87,7 +88,7 @@ async function rateInTerminal(file) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const { values: options } = parseArgs({ options: { case: { type: "string", multiple: true }, compare: { type: "boolean" }, known: { type: "boolean" }, changes: { type: "boolean" }, review: { type: "boolean" }, rate: { type: "boolean" }, list: { type: "boolean" }, verbose: { type: "boolean" } } });
-    const all = [...REVIEW_CASES, ...LOGIC_CASES.filter(item => !REVIEW_CASES.includes(item)), ...QUESTION_CASES, ...SEEN_LOGIC_CASES, ...SEEN_CASES, ...CASES];
+    const all = [...REVIEW_CASES, ...LOGIC_CASES.filter(item => !REVIEW_CASES.includes(item)), ...QUESTION_CASES, ...LOOKED_INTO, ...SEEN_LOGIC_CASES, ...SEEN_CASES, ...CASES];
     const results = fileURLToPath(new URL("./results/", import.meta.url));
     if (options.rate) {
         const last = (await readdir(results).catch(() => [])).filter(name => /^questions-.*\.json$/.test(name)).sort().pop();
@@ -105,7 +106,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!installed.models?.some(entry => entry.name === model || entry.name === model + ":latest")) { console.error(`Ollama does not have ${model}. Install it with: ollama pull ${model}`); process.exit(1); }
     const { OllamaProvider } = await import("../dist/ai/providers/OllamaProvider.js");
     const ollama = new OllamaProvider(), print = console.log, replies = [];
-    const provider = { generate: async (...args) => { const reply = await ollama.generate(...args); replies.push(reply); return reply; } };
+    // A call that failed is saved too, with the time it took and the reason, otherwise nobody can see afterwards what went wrong.
+    const calls = [], provider = { generate: async (prompt, ...rest) => {
+        const started = Date.now(), call = { task: prompt.split("\n")[0].slice(0, 120), promptLength: prompt.length };
+        calls.push(call);
+        try { const reply = await ollama.generate(prompt, ...rest); replies.push(reply); return reply; }
+        catch (error) { call.failed = error instanceof Error ? error.message : String(error); if (error?.partial !== undefined) call.partial = error.partial; throw error; }
+        finally { call.seconds = Math.round((Date.now() - started) / 1000); }
+    } };
 
     print(`Parsing ${cases.length} case${cases.length === 1 ? "" : "s"}...`);
     const prepared = await prepare(cases), rows = [], modes = options.compare ? [false, true] : [true];
@@ -113,19 +121,22 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await mkdir(folder, { recursive: true });
     print(`Model: ${model}. Two to eight model calls per case. Stop with Ctrl+C at any time; finished cases are saved.`);
     for (const entry of prepared) for (const probe of modes) {
-        const started = Date.now(), steps = [], refused = [];
-        replies.length = 0;
+        const started = Date.now(), steps = [], refused = [], left = [], open = new Map(), warn = console.warn;
+        replies.length = calls.length = 0;
         // Everything the services log goes to the file only, except why a question was refused.
-        if (!options.verbose) console.log = (...text) => { if (/question rejected/.test(String(text[0]))) refused.push(text.join(" ")); };
+        if (!options.verbose) console.log = (...text) => { const line = text.join(" "); if (/question rejected/.test(line)) refused.push(line); else if (/^DevRecall: [^\n]*(?:left out|tried again)/.test(line)) left.push(line.replace(/^DevRecall: /, "")); };
+        console.warn = (...text) => { left.push(text.join(" ").replace(/^DevRecall: /, "")); if (options.verbose) warn(...text); };
         let found = { questions: [] }, error;
-        try { found = await discover(entry, provider, { probe, onStep: step => steps.push(step) }); } catch (problem) { error = String(problem); } finally { console.log = print; }
+        try { found = await discover(entry, provider, { probe, onStep: step => steps.push(step), onOpen: (symbol, decisions) => open.set(symbol, decisions.map(topicOf)) }); } catch (problem) { error = String(problem); } finally { console.log = print; console.warn = warn; }
         const written = steps.filter(step => step.code), row = { id: entry.item.id, probe, about: entry.item.about ?? "", code: shownCode(entry), ...(error ? { questions: 0, precise: 0, withCase: 0, error } : score(found.method, found.questions)),
-            functions: written.length, working: written.filter(step => !/^(?:Failed|Found nothing)/.test(step.outcome)).length, seconds: Math.round((Date.now() - started) / 1000), found: found.questions, steps, refused, replies: [...replies] };
+            functions: written.length, working: written.filter(step => !/^(?:Failed|Found nothing)/.test(step.outcome)).length, seconds: Math.round((Date.now() - started) / 1000), found: found.questions, steps, refused, left, open: [...open.values()].flat(), calls: calls.map(call => ({ ...call })), replies: [...replies] };
         rows.push(row);
         await writeFile(file, JSON.stringify({ model, rows }, null, 2));
         print(`\n=== ${entry.item.id}${options.compare ? probe ? " (new)" : " (before)" : ""}: ${row.questions} question(s), ${row.seconds}s${error ? "  FAILED: " + error : ""}`);
         for (const step of steps.filter(step => !step.code && /changed since/.test(step.question))) print("  changed: " + step.outcome.split("\n")[0]);
         for (const step of steps.filter(step => /decisions does its logic/.test(step.question))) print("  logic: " + step.outcome);
+        const topics = found.questions.find(({ detection }) => detection.evidence.change)?.detection.evidence.change.topics ?? [];
+        if (topics.length) print(`  decisions in this code:\n${topics.map(topic => `     - ${topic}${row.open.includes(topic) ? " (still open, not asked in this run)" : ""}`).join("\n")}`);
         for (const step of written) print(`  function: ${step.question}\n     ${step.outcome.replace(/\s+/g, " ").slice(0, 260)}`);
         for (const { question, detection } of found.questions) {
             print((detection.evidence.writtenBy ? "  Q (written by DevRecall): " : "  Q: ") + question.question);
@@ -133,15 +144,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
             if (detection.evidence.example) print(`     case: with ${detection.evidence.example.inputs} the method ${detection.evidence.example.result}`);
             print("     why: " + question.explanation);
             if (detection.evidence.moment) print("     moment: " + detection.evidence.moment);
+            for (const place of detection.evidence.change?.places ?? []) print("     in the code: " + place.trim());
             for (const option of question.options) print(`     - ${option.label}${option.version ? ` (keeps the ${option.version} behavior)` : ""}${option.requirement ? "\n       saves: " + option.requirement : ""}`);
         }
         if (!error && !refused.length && !found.questions.length) print("  the model returned no question");
         for (const text of refused) print("  refused: " + text.replace(/^.*?rejected ?/, ""));
+        for (const text of left) print("  " + text);
+        for (const call of calls.filter(call => call.failed)) print(`  a model call failed after ${call.seconds}s: ${call.failed}`);
     }
     for (const probe of modes) {
         const own = rows.filter(row => row.probe === probe), sum = key => own.reduce((total, row) => total + row[key], 0);
         const worded = own.flatMap(row => row.found).filter(q => !q.detection?.evidence.writtenBy).length;
-        print(`\n${options.compare ? probe ? "new: " : "before: " : ""}${sum("questions")} questions for ${own.length} methods, ${worded} in the words of the model, ${sum("precise")} name a concrete detail of the code in the question and in every answer, ` +
+        print(`\n${options.compare ? probe ? "new: " : "before: " : ""}${sum("questions")} questions for ${own.length} methods, ${worded} in the words of the model${options.review ? "" : `, ${sum("precise")} name a concrete detail of the code in the question and in every answer`}, ` +
             `${sum("withCase")} about a computed case.${probe ? ` Generated functions: ${sum("working")} of ${sum("functions")} gave a result.` : ""}`);
     }
     print(`\nQuestions, generated code and model replies: ${file}`);

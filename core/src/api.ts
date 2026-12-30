@@ -33,6 +33,7 @@ export type { MethodFacts, SourceFacts } from "./models/Analysis.js";
 export { DiscoveryService } from "./discovery/DiscoveryService.js";
 export { ReviewService } from "./discovery/ReviewService.js";
 export { discoveryEligible, discoveryFingerprint, isQuestionCurrent, isQuestionReviewed, reviewSignature, summarizeDiscoveryFeedback } from "./discovery/DiscoveryEvidence.js";
+export { topicOf, type LogicDecision } from "./discovery/SpecificQuestions.js";
 
 export { SemanticReviewService, partitionSemanticReviews } from "./semantic/SemanticReviewService.js";
 export type { SemanticReviewResult, SemanticBatchOutcome } from "./semantic/SemanticReviewService.js";

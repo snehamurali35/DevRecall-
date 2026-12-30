@@ -2,6 +2,30 @@ import type { AIProvider } from "../AIProvider.js";
 import "dotenv/config";
 import { z } from "zod";
 import { RawResponseSchema } from "../RawResponseSchema.js";
+/** An answer that broke off, with the parts that were finished. */
+export class AnswerCutOff extends Error {
+    constructor(message: string, readonly partial: unknown) { super(message); }
+}
+
+/** The finished entries of a JSON text that ends in the middle. Nothing that is only half there is returned. */
+export function finishedParts(text: string): unknown {
+    const open: string[] = [];
+    let quoted = false, end = 0, closing = "";
+    for (let at = 0; at < text.length; at++) {
+        const char = text[at]!;
+        if (quoted) { if (char === "\\") at++; else if (char === '"') quoted = false; continue; }
+        if (char === '"') quoted = true;
+        else if (char === "{" || char === "[") open.push(char);
+        else if (char === "}" || char === "]") open.pop();
+        // An entry of a list at the top, or a value next to it.
+        if ((char === "}" || char === "]") && (open.length === 1 || open.length === 2 && open[1] === "[")) { end = at + 1; closing = open.length === 2 ? "]}" : "}"; }
+        else if (char === "," && open.length === 1) { end = at; closing = "}"; }
+    }
+    try { return end ? JSON.parse(text.slice(0, end) + closing) : undefined; } catch { return undefined; }
+}
+
+/** A text without an end: a small model sometimes repeats itself until nothing is left of its answer. */
+const ENDLESS = 1500;
 /** Reading a long prompt and loading the model both happen before the first word. */
 const SILENCE = 180000;
 export class OllamaProvider implements AIProvider {
@@ -30,9 +54,10 @@ export class OllamaProvider implements AIProvider {
         const start = Date.now();
 
         const discovery = (responseFormat?.properties as Record<string,unknown> | undefined)?.questions as {maxItems?:number} | undefined;
+        const explains = Boolean((responseFormat?.properties as Record<string,unknown> | undefined)?.open);
         const outputBudget = discovery?.maxItems ? Math.min(4096,Math.max(2048,discovery.maxItems*700))
             // Explaining a whole file is the longest answer: every case, how the code works, and the open choices.
-            : (responseFormat?.properties as Record<string,unknown> | undefined)?.open ? 3072 : 2048;
+            : explains ? 3072 : 2048;
         if (prompt.length / 3 + outputBudget > this.numCtx) {
             console.warn("DevRecall: By a rough estimate the prompt fits only if the answer is not of maximum length. It usually is much shorter; " +
                 "a warning follows if the prompt was really truncated.");
@@ -87,6 +112,7 @@ export class OllamaProvider implements AIProvider {
                 data = JSON.parse(row);
                 if (data.error) throw new Error(`Ollama error: ${data.error}`);
                 content += data.message?.content ?? "";
+                if (explains && content.length - content.lastIndexOf('"') > ENDLESS) throw new AnswerCutOff("The answer went on without an end", finishedParts(content));
             };
             const decoder = new TextDecoder();
             for await (const chunk of response.body ?? []) {
@@ -110,7 +136,7 @@ export class OllamaProvider implements AIProvider {
             if (!content) {
                 throw new Error("Ollama returned an empty response");
             }
-            if (data.done_reason === "length") throw new Error(`The answer was longer than ${outputBudget} tokens and was cut off`);
+            if (data.done_reason === "length") throw new AnswerCutOff(`The answer was longer than ${outputBudget} tokens and was cut off`, finishedParts(content));
 
             return JSON.parse(content);
         } finally {

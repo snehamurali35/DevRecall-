@@ -42,8 +42,8 @@ const monitor = new WorkspaceMonitor(
     status.name = "DevRecall";
     status.command = "devrecall.openWaiting";
     const showWaiting = () => {
-        const warnings = semanticVerification.warnings().length, questions = automaticQuestions.waiting().reduce((sum, { count }) => sum + count, 0);
-        const parts = [[warnings, "warning"], [questions, "question"]].flatMap(([count, word]) => count ? [`${count} ${word}${count === 1 ? "" : "s"}`] : []);
+        const warnings = semanticVerification.warnings().length, sum = (files: { count: number }[]) => files.reduce((all, { count }) => all + count, 0), questions = sum(automaticQuestions.waiting()), open = sum(automaticQuestions.open());
+        const parts = [[warnings, "warning"], [questions, "question"], [open, "open decision"]].flatMap(([count, word]) => count ? [`${count} ${word}${count === 1 ? "" : "s"}`] : []);
         status.text = `${warnings ? "$(warning)" : "$(question)"} DevRecall: ${parts.join(", ")}`;
         status.tooltip = "Waiting for you. Click to open.";
         status.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
@@ -56,6 +56,10 @@ const monitor = new WorkspaceMonitor(
             ...automaticQuestions.waiting().map(({ file, count }) => ({ label: `$(question) ${count} question${count === 1 ? "" : "s"} about ${path.basename(file)}`, detail: "", open: async () => {
                 await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
                 await vscode.commands.executeCommand("devrecall.analyzeCurrentFile");
+            } })),
+            ...automaticQuestions.open().map(({ file, count }) => ({ label: `$(list-unordered) ${count} open decision${count === 1 ? "" : "s"} in ${path.basename(file)}`, detail: "Prepare the next questions about them", open: async () => {
+                automaticQuestions.requestOpen(file);
+                monitor.recheck(file);
             } }))
         ];
         const picked = items.length > 1 ? await vscode.window.showQuickPick(items, { title: "DevRecall is waiting for you" }) : items[0];
@@ -176,6 +180,7 @@ const monitor = new WorkspaceMonitor(
                     KnowledgeLoader,
                     ReviewService,
                     discoveryEligible,
+                    discoveryFingerprint,
                     isQuestionCurrent,
                     isQuestionReviewed,
                     investigatedSources,
@@ -274,7 +279,8 @@ const monitor = new WorkspaceMonitor(
                         agentIndex ? { index:agentIndex,
                             isFresh: file => semanticVerification.ensureCurrent(projectRoot,agentIndex,file),
                             onStep: step => console.log("DevRecall agent step:",JSON.stringify(step)),
-                            probe: await semanticVerification.discoveryProbe(projectRoot,agentIndex)
+                            probe: { ...await semanticVerification.discoveryProbe(projectRoot,agentIndex),
+                                onOpen: (symbol, decisions) => { const method = result.analysis.sourceFacts?.methods.find(entry => entry.symbol === symbol); if (method) { automaticQuestions.keepOpen(filePath, symbol, discoveryFingerprint(method), decisions); } } }
                         } : undefined
                     );
                 
@@ -310,6 +316,9 @@ const monitor = new WorkspaceMonitor(
                 }
                 
                 const presenter = new QuestionPresenter();
+                const listed = await presenter.overview(questions, await automaticQuestions.openTopics(filePath));
+                if (!listed) { return; }
+                questions = listed;
 
                 const decisionBuilder = new DecisionBuilder();
                 const decisionStore = new DecisionStore(projectRoot);
@@ -329,6 +338,8 @@ const monitor = new WorkspaceMonitor(
                         continue;
                     }
                 
+                    // The question speaks of people and things. The lines it is about are marked in the editor.
+                    markLines(document, (question.detection.evidence?.change as { places?: string[] } | undefined)?.places ?? []);
                     const selected = await presenter.present(
                         question, result.analysis, supportedChecks, decisionValidator
                     );
@@ -475,6 +486,12 @@ const monitor = new WorkspaceMonitor(
                         );
                     }
                 }
+                const open = (await automaticQuestions.openTopics(filePath)).length;
+                if (open && !automaticQuestions.waiting().some(({ file }) => file === path.resolve(filePath))) {
+                    void vscode.window.showInformationMessage(`DevRecall: ${open} more decision${open === 1 ? " is" : "s are"} open in this code.`, "Prepare Questions").then(choice => {
+                        if (choice) { automaticQuestions.requestOpen(filePath); monitor.recheck(filePath); }
+                    });
+                }
 
             } catch (error) {
 
@@ -490,6 +507,15 @@ const monitor = new WorkspaceMonitor(
     );
 
     context.subscriptions.push(disposable);
+}
+
+/** Selects the lines a question is about. They are looked up by their text, because the analyzer formats the code in its own way. */
+function markLines(document: vscode.TextDocument, places: string[]): void {
+    const editor = vscode.window.visibleTextEditors.find(shown => shown.document === document), flat = (text: string) => text.replace(/\s+/g, ""), wanted = new Set(places.map(flat));
+    const found = Array.from({ length: document.lineCount }, (_, i) => document.lineAt(i)).filter(line => wanted.has(flat(line.text)));
+    if (!editor || !found.length) { return; }
+    editor.selections = found.map(line => new vscode.Selection(line.range.end, new vscode.Position(line.lineNumber, line.firstNonWhitespaceCharacterIndex)));
+    editor.revealRange(new vscode.Range(found[0].range.start, found[found.length - 1].range.end), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
 }
 
 export function deactivate() {}

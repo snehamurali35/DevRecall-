@@ -14,8 +14,8 @@ import { DISCOVERY_PATTERN, isQuestionReviewed, methodFingerprint, summarizeDisc
 import type { InvestigatedSource } from "./Provenance.js";
 import type { MethodCase } from "./MethodCases.js";
 import { affected, decidedAlready, mismatched, sameDecision, untrue, versionOf, withoutFalseReason } from "./AnswerCheck.js";
-import { distinct, groundedAnswers, incomplete, logicQuestion, withReasons, worded, wordingPrompt, wordingSchema } from "./QuestionWording.js";
-import { caseImpact, topicKey, intentPrompt, intentSchema, type LogicDecision, addedQuestion, changeQuestion, earlierQuestion, fittingCase, specificPrompt, specificSchema, unspecific, type Draft } from "./SpecificQuestions.js";
+import { distinct, groundedAnswers, incomplete, improvable, logicQuestion, placeOf, withReasons, worded, wordingPrompt, wordingSchema } from "./QuestionWording.js";
+import { caseImpact, everyday, topicKey, topicOf, intentPrompt, intentSchema, type LogicDecision, addedQuestion, changeQuestion, earlierQuestion, fittingCase, specificPrompt, specificSchema, unspecific, type Draft } from "./SpecificQuestions.js";
 
 type Obj = Record<string, unknown>;
 type Fact = { id: string; text: string; origin?: {
@@ -190,7 +190,7 @@ export interface ProbedMethod {
 
 export interface DiscoveryAugment {
     /** What to ask about the logic of the method, with the code to read. The change itself is then asked about only when it broke a decision. */
-    logic?: { code: string; decisions: LogicDecision[] };
+    logic?: { code: string; decisions: LogicDecision[]; /** How many of them are asked about now. The others are returned in `left`. */ room?: number; left?: LogicDecision[]; /** All decisions found in this change. */ change?: { id: string; topics: string[] } };
     facts?: Record<string, string[]>;
     /** Provenance aligned index-for-index with `facts`; undefined for a finding about no other method. */
     sources?: Record<string, (InvestigatedSource | undefined)[]>;
@@ -455,10 +455,11 @@ ${JSON.stringify(input)}`;
             // What was taken out is no longer in the file. When the model has no good question about it, DevRecall asks.
             if (probed.removed && !probed.reported && !probed.earlier.some(item => item.conflict)) asked.unshift(...await this.askAboutChange(anchors, { ...probed, additions: [] }, input, 1, accept, decided, false, asked));
             // The questions about the logic may all be about something older. What is new gets its question too.
-            if (asked.length < limit && probed.fresh && (probed.change || probed.added) && !probed.reported) {
+            const waits = augment.logic.left?.some(item => !item.refused) ?? false;
+            if (asked.length < limit && !waits && probed.fresh && (probed.change || probed.added) && !probed.reported) {
                 asked.push(...await this.askAboutChange(anchors, probed, input, limit - asked.length, accept, decided, false, asked));
             }
-            if (asked.length) return asked.slice(0, limit);
+            if (asked.length || waits) return asked.slice(0, limit);
         }
         if (augment?.logic && decidedHere && !waiting && !open) return [];
         if (probed.change || probed.added) return this.askAboutChange(anchors, probed, input, limit, accept, decided);
@@ -479,28 +480,36 @@ ${JSON.stringify(input)}`;
     }
 
     /** Why the method works the way it does. The answers are different intents, whether or not anything changed. */
-    private async askAboutLogic({ id, method, facts }: Anchor, { code, decisions }: NonNullable<DiscoveryAugment["logic"]>, accept: (reply: unknown, builtIn: boolean) => GeneratedQuestion[], decided: string[]): Promise<GeneratedQuestion[]> {
+    private async askAboutLogic({ id, method, facts }: Anchor, { code, decisions, room = Infinity, left = [], change }: NonNullable<DiscoveryAugment["logic"]>, accept: (reply: unknown, builtIn: boolean) => GeneratedQuestion[], decided: string[]): Promise<GeneratedQuestion[]> {
         const asked: GeneratedQuestion[] = [], anywhere = facts.map(fact => fact.text), shown = facts.filter(fact => fact.origin || /^(?:Changed|Generated analysis|Earlier decision|Constant|Call|Case): |^Generated analysis/.test(fact.text)).slice(-18);
         for (const item of decisions) {
+            if (asked.length >= room) { left.push(item); continue; }
             let problem: string | undefined, usable: Record<string, unknown> | undefined, fits: unknown[] = [], last: [Record<string, unknown>, Record<string, unknown>] | undefined;
-            for (let round = 0; round < 2 && (round === 0 || problem); round++) {
-                const row = groundedAnswers(item, object(await this.provider.generate(intentPrompt(item, code, shown, problem, decided), intentSchema(shown.map(fact => fact.id)))), [code, ...item.around ?? [], ...anywhere].join("\n")), question = logicQuestion(item, id, row, method, [code, ...item.around ?? [], ...anywhere], decided);
-                problem = typeof question === "string" ? question : incomplete(item, row!, code, decided);
+            // An answer that is incomplete or repeats another one goes. The question stays when different behaviors are left to choose from.
+            const without = (final: boolean) => {
+                const [question, row] = last!, answers = row.answers as Record<string, unknown>[], given = question.options as RawAnswer[], sound = answers.map((answer, i) => ({ fits: answer.fits, option: given[i]! })).filter((_, i) => !incomplete(item, { ...row, answers: [answers[i]] }, code, decided, true));
+                if (!final && (/\bwhy\b/i.test(String(question.question)) || sound.length < 2)) return;
+                const options = distinct(sound.map(({ option }) => option), sound.map(({ fits }) => fits), item, method);
+                // The second try may bring a better answer than an opposite made by DevRecall.
+                if (options.length && (final || options.every(option => given.includes(option)))) [usable, fits] = [{ ...question, options }, options.map(option => sound.find(answer => answer.option === option)?.fits)];
+            };
+            let better: string | undefined;
+            for (let round = 0; round < 2 && !usable; round++) {
+                const row = groundedAnswers(item, object(await this.provider.generate(intentPrompt(item, code, shown, problem, decided), intentSchema(shown.map(fact => fact.id)))), [code, ...item.around ?? [], ...anywhere].join("\n")), worded = logicQuestion(item, id, row, method, [code, ...item.around ?? [], ...anywhere], decided),
+                    question = typeof worded !== "string" && asked.some(other => other.question.question === everyday(String(worded.question))) ? "this question is asked already. Ask about the decision above" : worded;
+                better = round === 0 && typeof question !== "string" ? improvable(question, row!) : undefined;
+                problem = typeof question === "string" ? question : [better, incomplete(item, row!, code, decided)].filter(Boolean).join(". Also: ") || undefined;
                 if (typeof question !== "string") last = [question, row!];
                 if (typeof question !== "string" && !problem) [usable, fits] = [question, (row!.answers as Record<string, unknown>[]).map(answer => answer.fits)];
-                if (problem) console.log("DevRecall: discovery question rejected (" + id + "): " + problem);
+                if (problem && !better && last && typeof question !== "string") without(false);
+                if (problem) console.log(`DevRecall: discovery ${usable ? "answer left out" : better ? "question tried again" : "question rejected"} (${id}): ${problem}`);
             }
-            // An answer that is still incomplete or repeats another one goes. The question stays when different behaviors are left to choose from.
-            if (!usable && last) {
-                const [question, row] = last, answers = row.answers as Record<string, unknown>[], given = question.options as RawAnswer[], sound = answers.map((answer, i) => ({ fits: answer.fits, option: given[i]! })).filter((_, i) => !incomplete(item, { ...row, answers: [answers[i]] }, code, decided, true));
-                const options = distinct(sound.map(({ option }) => option), sound.map(({ fits }) => fits), item, method);
-                if (options.length) [usable, fits] = [{ ...question, options }, options.map(option => sound.find(answer => answer.option === option)?.fits)];
-            }
+            if (!usable && last) without(true);
             // What the code is there for is asked in any case, if need be in DevRecall's own words.
             const plain = item.plain ?? item.fallback;
             if (!usable && plain) {
                 fits = plain.answers.map(answer => answer.fits);
-                usable = { anchor: id, case: "none", evidenceIds: [shown.find(fact => fact.text.startsWith("Changed:"))?.id ?? shown[0]?.id ?? facts[0]!.id], category: "design-intent", impact: "high", confidence: "high", question: plain.question, explanation: plain.explanation, moment: item.situation ?? item.unclear,
+                usable = { anchor: id, case: "none", evidenceIds: [shown.find(fact => fact.text.startsWith("Changed:"))?.id ?? shown[0]?.id ?? facts[0]!.id], category: "design-intent", impact: "high", confidence: "high", question: plain.question, explanation: plain.explanation, moment: everyday(item.situation ?? item.unclear),
                     concernKey: topicKey(item),
                     options: plain.answers.map(answer => ({ label: answer.label.slice(0, 120), requirement: answer.rule, consequence: answer.ifBroken, currentCodeImpact: answer.fits ? "The current code does this, as DevRecall reads it. Not computed." : "The current code does something else, as DevRecall reads it. Not computed.", proposedCondition: null })) };
             }
@@ -514,7 +523,9 @@ ${JSON.stringify(input)}`;
             if (usable && open!.includes(false)) usable = options!.filter((_, i) => open![i]).length > 1 && fits.some((fit, i) => fit === true && open![i]) ? { ...usable, options: options!.filter((_, i) => open![i]) } : undefined;
             // How the question came about is saved with the decision, so that it can be told later what was decided and about which code.
             const said = Object.fromEntries((usable?.options as RawAnswer[] | undefined ?? []).flatMap(option => { const fit = fits[options!.indexOf(option)]; return typeof fit === "boolean" ? [[option.label, fit]] : []; }));
-            if (usable) asked.push(...accept({ questions: [{ ...citingData(citingOthers(usable, facts), facts), concern: `${item.decision} ${item.unclear}`.trim(), about: item.detail, fits: said }] }, true));
+            if (usable) asked.push(...accept({ questions: [{ ...citingData(citingOthers(usable, facts), facts), question: everyday(String(usable.question)), explanation: `${everyday(String(usable.explanation))} ${placeOf(item.method)}`, change: { ...(change ?? {}), topic: topicOf(item), places: item.places ?? [] }, concern: `${item.decision} ${item.unclear}`.trim(), about: item.detail, fits: said }] }, true));
+            // No good words were found for it, but it is still a decision nobody made.
+            else if (item.refused && !open) left.push(item);
         }
         return asked;
     }
@@ -674,6 +685,7 @@ ${JSON.stringify(input)}`;
                         impact:q.impact, confidence:q.confidence,
                         ...(example ? { example: { inputs: example.inputs, result: example.result, ...(example.before !== undefined ? {before: example.before} : {}) } } : {}),
                         ...(earlier ? { earlier } : {}),
+                        ...(object(q.change) ? { change: q.change } : {}),
                         ...(string(q.moment, 300) ? { moment: string(q.moment, 300) } : {}),
                         ...(probed ? { process: { concern: string(q.concern, 1000) ?? explanation, ...(string(q.about, 1000) ? { code: string(q.about, 1000) } : {}), ...(object(q.fits) ? { fits: q.fits } : {}),
                             ...(probed.earlierCode ? { earlier: probed.earlierCode } : {}), investigation: (probed.looked ?? []).slice(0, 6), behavior: probed.cases.slice(0, 8).map(({ inputs, result, before }) => ({ inputs, result, ...(before !== undefined ? { before } : {}) })) } } : {}),

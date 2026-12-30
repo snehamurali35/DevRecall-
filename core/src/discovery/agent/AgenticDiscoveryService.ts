@@ -9,8 +9,8 @@ import type { AnalyzerOutput, MethodFacts } from "../../models/Analysis.js";
 import { discoveryFingerprint } from "../DiscoveryEvidence.js";
 import { answers } from "../AnswerCheck.js";
 import { todayRule } from "../QuestionWording.js";
-import { borderline, casesOf, inWords, topicKey, topicsOf, excerpt, type LogicDecision } from "../SpecificQuestions.js";
-import { explainPrompt, explainSchema, mechanismTopic, mechanismsOf, projectSummary, surroundings, understood, type Mechanism, type Understanding } from "../Understanding.js";
+import { borderline, casesOf, everyday, topicKey, topicOf, topicsOf, excerpt, type LogicDecision } from "../SpecificQuestions.js";
+import { explainPrompt, explainSchema, mechanismTopic, mechanismsOf, openOnlySchema, partsOf, placesOf, waysThrough, projectSummary, surroundings, understood, type Mechanism, type Understanding } from "../Understanding.js";
 import type { DependencyIndex, MethodEntry } from "../../dependencies/DependencyIndex.js";
 import { DiscoveryService, undecidedAnchors, DISCOVERY_BATCH_SIZE, MAX_BATCH_QUESTIONS, type Anchor, type DiscoveryAugment } from "../DiscoveryService.js";
 import { MethodProbe, isAccessor, type ProbeOptions } from "../MethodProbe.js";
@@ -48,15 +48,21 @@ const MAX_QUESTIONS_PER_METHOD = 5;
 /** Decisions asked about for one file, and how much of it the model reads at once. */
 const MAX_LOGIC = 5, MAX_FILE_CODE = 9000;
 /** What the model may add to the topics from the code. More would not fit into one answer of a small model. */
-const MAX_OPEN = 4;
+const MAX_OPEN = 4, MAX_PARTS = 8;
+/** Questions about the logic at a time. The other decisions stay on the list of open ones. */
+const MAX_AT_ONCE = 3;
 /** How the answer "This can't happen" is remembered, followed by the moment it is about. */
 export const CANNOT_HAPPEN = "This can't happen:";
 /** A choice the model named, as DevRecall asks it when the model finds no good words for the question. */
 function inPlainWords(item: LogicDecision): Pick<LogicDecision, "fallback"> {
-    if (!item.today || item.alternatives.length < 2) return {};
+    if (!item.today) return {};
     const end = (text: string) => text.replace(/[.?!\s]+$/, "");
-    return { fallback: { question: `${end(item.unclear)}. Today: ${end(item.alternatives[0]!)}. What should happen?`.slice(0, 400), explanation: `No decision speaks of it yet. It shows in ${item.method}: ${item.detail.slice(0, 160)}`,
-        answers: item.alternatives.slice(0, 3).map((behavior, i) => ({ label: behavior.slice(0, 120), fits: i === 0, ifBroken: `Lost for those who gain from it: ${item.gains?.[i] ?? behavior}`.slice(0, 290),
+    // No other behavior was left to offer, for example because the model made up its numbers. Whether it is a rule at all is still open.
+    if (item.alternatives.length < 2) return { fallback: { question: `Today, this is how it works: ${end(item.decision)}. Is that a rule, or may it be changed freely?`.slice(0, 400), explanation: "No decision speaks of it yet.", answers: [
+        { label: `It is a rule: ${end(everyday(item.alternatives[0] ?? item.decision))}`.slice(0, 120), rule: item.today, fits: true, ifBroken: "Somebody relies on it, and it no longer works like this." },
+        { label: "It may be changed freely", rule: `${item.method} must not be held to this: ${end(item.decision)}`.slice(0, 380), fits: false, ifBroken: "The code cannot be adjusted." }] } };
+    return { fallback: { question: `Today, this is the rule: ${end(item.decision)}. ${item.topic?.endsWith("?") ? item.topic : "Which rule should hold?"}`.slice(0, 400), explanation: "No decision speaks of it yet.",
+        answers: item.alternatives.slice(0, 3).map((behavior, i) => ({ label: everyday(behavior).slice(0, 120), fits: i === 0, ifBroken: `Lost for those who gain from it: ${item.gains?.[i] ?? behavior}`.slice(0, 290),
             rule: `${i === 0 ? item.today : `${item.method} must make sure of this when ${end(item.unclear).replace(/^[A-Z](?=[a-z ])/, first => first.toLowerCase())}: ${end(behavior)}`}${item.gains?.[i] ? `. Reason: ${end(item.gains[i]!)}.` : ""}`.slice(0, 400) })) } };
 }
 /** Explanations of this session for each project, by what they were made from. */
@@ -141,17 +147,22 @@ export class AgenticDiscoveryService {
         const changed = (anchor: { method: MethodFacts }) => options.before !== undefined && old.get(anchor.method.symbol) !== discoveryFingerprint(anchor.method);
         const eligible = undecidedAnchors(output, root).filter(anchor => !isAccessor(anchor) && (!options.only || options.only.has(anchor.method.symbol))).sort((a, b) => Number(changed(b)) - Number(changed(a)));
         // The logic of the file as a whole comes first. What changed is evidence for that, and new code has nothing to compare with.
-        const logic = await this.readLogic(options, output, eligible, eligible.filter(changed)), rank = (anchor: Anchor) => logic.has(anchor) ? 0 : 1;
+        const given = options.open && new Map(eligible.flatMap(anchor => options.open!.get(anchor.method.symbol)?.length ? [[anchor, options.open!.get(anchor.method.symbol)!.map(item => ({ ...item, refused: false }))] as const] : []));
+        const logic = given ?? await this.readLogic(options, output, eligible, eligible.filter(changed)), rank = (anchor: Anchor) => logic.has(anchor) ? 0 : 1;
         // Every changed method gets its turn, also when the model only spoke of the others.
-        const missed = logic.size ? eligible.filter(anchor => changed(anchor) && !logic.has(anchor)).slice(0, options.maxMethods) : [];
+        const missed = logic.size && !given ? eligible.filter(anchor => changed(anchor) && !logic.has(anchor)).slice(0, options.maxMethods) : [];
         if (missed.length) for (const [anchor, items] of await this.readLogic(options, output, missed, missed)) logic.set(anchor, items);
         const recentCovered = eligible.filter(changed).some(anchor => logic.has(anchor));
         const anchors = eligible.sort((a, b) => rank(a) - rank(b)).slice(0, options.maxMethods);
-        let failure: unknown, failed = 0;
-        for (const anchor of anchors) {
-            if (results.length >= limit || options.superseded?.()) break;
+        const change = { id: output.analyzedContentFingerprint ?? output.analysis.sourceFacts!.contentFingerprint ?? "", topics: [...new Set(eligible.flatMap(anchor => (logic.get(anchor) ?? []).map(topicOf)))] };
+        let failure: unknown, failed = 0, room = MAX_AT_ONCE;
+        for (const anchor of [...anchors, ...eligible.filter(anchor => !anchors.includes(anchor))]) {
+            if (options.superseded?.()) break;
+            // Nothing that was found gets lost: what there is no room for now is asked later.
+            if (results.length >= limit || !anchors.includes(anchor)) { if (logic.has(anchor)) { options.onOpen?.(anchor.method.symbol, logic.get(anchor)!); options.onAsked?.(anchor.method.symbol); } continue; }
             // The file was read, and nothing in this method was named. Asking the model again would only cost time.
             if (logic.size && !logic.has(anchor) && !changed(anchor) && !options.conflicting?.size) continue;
+            if (room <= 0 && logic.has(anchor) && !options.conflicting?.size) { options.onOpen?.(anchor.method.symbol, logic.get(anchor)!); options.onAsked?.(anchor.method.symbol); continue; }
             try {
                 looked.length = 0;
                 const workspace = new AgentWorkspace(this.options.index, output.memory.decisions, [{ id: anchor.id, file, symbol: anchor.method.symbol }], this.options.isFresh);
@@ -162,10 +173,12 @@ export class AgenticDiscoveryService {
                 const code = (path: string, symbol: string, max: number) => excerpt(this.options.index.source(path)?.code ?? "", [symbol.replace(/\(.*$/, "").split("#").pop()!], max);
                 decisions.forEach(item => { item.around = [...near].slice(0, 3).map(([symbol, path]) => code(path, symbol, 1200)); });
                 if (options.superseded?.()) break;
-                const asked = await base.generate(output, root, registeredChecks, catalogQuestions, Math.min(MAX_QUESTIONS_PER_METHOD, limit - results.length), {
+                const left: LogicDecision[] = [], asked = await base.generate(output, root, registeredChecks, catalogQuestions, Math.min(MAX_QUESTIONS_PER_METHOD, limit - results.length), {
                     facts: { [anchor.id]: [...facts, ...findings.map(finding => finding.text)] }, sources: { [anchor.id]: [...sources, ...findings.map(finding => finding.source)] },
-                    probed: { [anchor.id]: { ...probed, looked: [...looked], ...(changed(anchor) ? { earlierCode: methodText(options.before!.code, options.before!.methods.find(method => method.symbol === anchor.method.symbol))?.text } : {}) } }, ...(decisions.length || recentCovered && probed.reported ? { logic: { code: code(file, anchor.method.symbol, 4000), decisions } } : {}) }, [anchor.id]);
+                    probed: { [anchor.id]: { ...probed, looked: [...looked], ...(changed(anchor) ? { earlierCode: methodText(options.before!.code, options.before!.methods.find(method => method.symbol === anchor.method.symbol))?.text } : {}) } }, ...(decisions.length || recentCovered && probed.reported ? { logic: { code: code(file, anchor.method.symbol, 4000), decisions, room: Math.min(room, limit - results.length), left, change } } : {}) }, [anchor.id]);
                 results.push(...asked);
+                room -= asked.filter(question => question.detection.evidence.change).length;
+                options.onOpen?.(anchor.method.symbol, left);
                 (!asked.length && decisions.some(item => item.refused) && options.onRefused ? options.onRefused : options.onAsked)?.(anchor.method.symbol);
             } catch (error) {
                 failure = error; failed++;
@@ -175,6 +188,23 @@ export class AgenticDiscoveryService {
         // Without this a stopped Ollama would look like "nothing to ask".
         if (failed && failed === anchors.length) throw failure;
         return results;
+    }
+
+    /** The explanation of the file. What was finished before an answer broke off is kept, and without any choice in it the model is asked once more, for the choices alone. */
+    private async explain(prompt: string, methods: string[], parts: string[]): Promise<unknown> {
+        const attempt = async (text: string, schema: Record<string, unknown>) => {
+            try { return { reply: await this.provider.generate(text, schema) as Record<string, unknown> | null }; }
+            catch (error) {
+                const partial = (error as { partial?: Record<string, unknown> }).partial;
+                console.warn("DevRecall: explaining the file " + (partial ? "broke off; the finished parts are used." : "failed."), String(error));
+                return { reply: partial, error };
+            }
+        };
+        const first = await attempt(prompt, explainSchema(methods, MAX_OPEN, parts)), some = (reply: Record<string, unknown> | null | undefined) => Array.isArray(reply?.open) && reply.open.length > 0;
+        if (!("error" in first) || some(first.reply)) return first.reply;
+        const second = await attempt(prompt + "\n\nThis time leave out everything but open. Return JSON {\"open\":[...]}, with short texts.", openOnlySchema(methods, MAX_OPEN));
+        if (!second.reply && !first.reply) throw second.error ?? first.error;
+        return { ...first.reply, ...second.reply };
     }
 
     /** The model reads the whole file and names the decisions its logic rests on, for the methods they show in. */
@@ -209,10 +239,12 @@ export class AgenticDiscoveryService {
             const near = surroundings(index, source.filePath, code, (recent.length ? recent : eligible).map(anchor => anchor.method)), project = projectSummary(await readFile(path.join(index.root, "README.md"), "utf8").catch(() => ""));
             // It only explains. What is decided, or what changed, would lead it to an answer. What cannot happen is no decision.
             const ruledOut = here.filter(d => d.status === "dismissed" && d.reason.startsWith(CANNOT_HAPPEN)).map(d => d.reason.slice(CANNOT_HAPPEN.length).trim()).slice(-6);
+            // A small model stops after the first choice it sees. Going through the places one by one, it names them all.
+            const places = new Map((recent.length ? recent : eligible).flatMap(anchor => partsOf(anchor.method, source.code, toldApart.get(anchor)).map(part => ({ ...part, method: name(anchor.method), anchor }))).slice(0, MAX_PARTS).map((part, i) => ["P" + (i + 1), part] as const));
             const prompt = explainPrompt(code, { ...(project ? { project } : {}), methods, ...(toldApart.size ? { toldApart: [...toldApart].slice(0, 4).map(([anchor, cases]) => ({ method: name(anchor.method), cases: cases.map(line) })) } : {}),
-                ...(all.length ? { structure: all.slice(0, 14).map(({ method, mechanism }) => `${method}: ${mechanism.text}`) } : {}), recentWork: recent.map(anchor => name(anchor.method)), aroundIt: [...new Set(around)].slice(0, 12), ...(ruledOut.length ? { cannotHappen: ruledOut } : {}), ...Object.fromEntries(Object.entries(near).filter(([, texts]) => texts.length)) }, MAX_OPEN);
+                ...(all.length ? { structure: all.slice(0, 14).map(({ method, mechanism }) => `${method}: ${mechanism.text}`) } : {}), recentWork: recent.map(anchor => name(anchor.method)), aroundIt: [...new Set(around)].slice(0, 12), ...(ruledOut.length ? { cannotHappen: ruledOut } : {}), ...(places.size ? { parts: Object.fromEntries([...places].map(([id, part]) => [id, `${part.method}: ${part.text}`])) } : {}), ...Object.fromEntries(Object.entries(near).filter(([, texts]) => texts.length)) }, MAX_OPEN);
             // The same code needs no second explanation.
-            const kept = EXPLAINED.get(index) ?? new Map<string, unknown>(), reply = kept.get(prompt) ?? await this.provider.generate(prompt, explainSchema(methods, MAX_OPEN));
+            const kept = EXPLAINED.get(index) ?? new Map<string, unknown>(), reply = kept.get(prompt) ?? await this.explain(prompt, methods, [...places.keys()]);
             kept.delete(prompt); if (reply) kept.set(prompt, structuredClone(reply));
             if (kept.size > 30) kept.delete(kept.keys().next().value!);
             EXPLAINED.set(index, kept);
@@ -220,20 +252,31 @@ export class AgenticDiscoveryService {
             const checked = understood(reply, { code, around: [project, ...Object.values(near).flat(), ...around].join("\n"), cases: [...toldApart].flatMap(([anchor, cases]) => cases.map(item => ({ method: name(anchor.method), ...item }))), mechanisms: all, own: method => texts.get(method) ?? "" });
             ({ purpose, known: policies } = checked);
             for (const item of checked.mechanisms) readings.set(item.method + item.code, item);
-            if (checked.dropped.length) console.log("DevRecall: left out of the explanation, the code says otherwise: " + checked.dropped.join("; "));
-            for (const item of structuredClone(checked.open.slice(0, MAX_LOGIC))) {
+            const spoken = (text: string) => new Set(everyday(text).toLowerCase().match(/[a-z]{4,}/g)?.map(word => word.slice(0, 5))), flatter = (text: string) => flat(text).replace(/[{;]+$/, ""), named = structuredClone(checked.open.slice(0, MAX_LOGIC));
+            // The choices of the parts are the list. One without an entry of its own is a decision as well; how to ask about it is found later.
+            for (const [id, choice] of checked.choices) {
+                const part = places.get(id);
+                if (!part) continue;
+                const words = spoken(choice), near = named.filter(item => !item.topic && item.method === part.method && (flatter(item.detail).includes(flatter(part.code)) || flatter(part.code).includes(flatter(item.detail)) || part.text.includes(item.detail)))
+                    .map(item => ({ item, shared: [...spoken(`${item.decision} ${item.unclear} ${item.alternatives.join(" ")}`)].filter(word => words.has(word)).length })).sort((a, b) => b.shared - a.shared)[0];
+                if (near && (near.shared > 1 || !part.way)) { near.item.topic = choice; if (part.way) near.item.way = part.way; if (part.rule) near.item.today = `${part.method} ${part.rule}`; continue; }
+                named.push({ method: part.method, kind: "rule", decision: everyday(part.text), detail: part.code, unclear: choice, topic: choice, alternatives: [], look: "", ...(part.way ? { way: part.way } : {}), ...(part.rule ? { today: `${part.method} ${part.rule}` } : {}) });
+            }
+            for (const item of named) {
                 if (![item?.method, item?.decision, item?.detail, item?.unclear, item?.look].every(value => typeof value === "string") || !Array.isArray(item.alternatives)) continue;
                 Object.assign(item, background());
                 const own = eligible.find(anchor => name(anchor.method) === item.method)?.method;
-                item.today = own && todayRule(item.method, item.detail, own);
+                item.today ??= own && todayRule(item.method, item.detail, own);
+                if (named.some(other => other !== item && named.indexOf(other) < named.indexOf(item) && topicKey(other) === topicKey(item))) item.part = item.topic ?? item.decision;
                 // The comparison may be worth a question, the case of two equal values is not.
-                if (borderline(item.decision, item.detail, code)) continue;
+                if (borderline(item.decision, item.detail, code)) { checked.dropped.push(`"${item.decision}": it is about two values that happen to be equal`); continue; }
                 if (borderline(item.unclear, item.detail, code)) item.unclear = "What this is there for, and for whom";
                 item.alternatives = item.alternatives.filter(text => !borderline(String(text), item.detail, code));
                 // What is not in the code was made up.
                 const real = flat(code).includes(flat(item.detail)) || (item.detail.match(/\w+(?:\.\w+)+|\b[A-Z][A-Z0-9_]{2,}\b/g) ?? []).some(word => code.includes(word)), anchor = eligible.find(anchor => name(anchor.method) === item.method);
-                if (real && anchor) found.set(anchor, [...found.get(anchor) ?? [], item]);
+                if (real && anchor) found.set(anchor, [...found.get(anchor) ?? [], item]); else checked.dropped.push(`"${item.decision}": "${item.detail}" is not in the code`);
             }
+            if (checked.dropped.length) console.log("DevRecall: left out of the explanation: " + checked.dropped.join("; "));
         } catch (error) { console.warn("DevRecall: the file could not be read as a whole; its methods are looked at one by one.", String(error)); }
         for (const [anchor, { steps, rules }] of added) {
             const about = (item: LogicDecision) => steps.some(step => step.names.some(word => (item.detail + item.decision).includes(word)));
@@ -257,7 +300,7 @@ export class AgenticDiscoveryService {
             const added = newSteps(anchor), gone = takenOut.get(anchor) ?? [];
             const topics = topicsOf(name(anchor.method), cases, { added, gone, busy: added.length > 0, decided: code => answers(code, rules) }).filter(topic => !known.has("discovery:" + topicKey(topic))).map(topic => ({ ...topic, ...background() }));
             const wanted = recent.includes(anchor) || !recent.length ? topics : [], method = name(anchor.method), last = options.before?.methods.find(method => method.symbol === anchor.method.symbol), earlier = last ? mechanismsOf(last, options.before!.code) : undefined;
-            const speaks = (names: string[] = []) => names.some(word => word.length > 2 && rules.some(rule => new RegExp(`\\b${word.replace(/\$/g, "\\$&")}\\b`).test(rule))), topic = (mechanism: Mechanism, was?: string) => ({ ...mechanismTopic(method, mechanism, read(method, mechanism), was, inWords), ...background() });
+            const speaks = (names: string[] = []) => names.some(word => word.length > 2 && rules.some(rule => new RegExp(`\\b${word.replace(/\$/g, "\\$&")}\\b`).test(rule))), topic = (mechanism: Mechanism, was?: string) => ({ ...mechanismTopic(method, mechanism, read(method, mechanism), was), ...background() });
             // A field or annotation with a new value: the method reads the same, so nothing else notices it. That is asked about even when it is decided.
             const moved = earlier ? parts.get(anchor)!.flatMap(mechanism => {
                 if (!["setting", "annotation"].includes(mechanism.kind) || earlier.some(item => item.code === mechanism.code)) return [];
@@ -265,11 +308,17 @@ export class AgenticDiscoveryService {
                 return was ? [topic(mechanism, was.code)] : [];
             }) : [];
             const chosen = [...moved, ...wanted].filter(topic => topic.mechanism !== true || !known.has("discovery:" + topicKey(topic))), same = (item: LogicDecision) => chosen.some(topic => topic.detail === item.detail || topic.mechanism && (item.detail.includes(topic.detail) || topic.detail.includes(item.detail)));
+            // The model often tells a moment for the value that changed. That is better than DevRecall's own words.
+            for (const topic of moved) { const told = items.find(item => item.now && (item.detail.includes(topic.names?.[0] ?? topic.detail) || topic.detail.includes(item.detail))); if (told) topic.unclear = told.unclear; }
             // What the model names as a choice comes next. How the code works is only told in the background: a lock or a check on the same line is no reason to leave the choice out.
             const open = items.filter(item => !same(item)).map(item => ({ ...item, ...inPlainWords(item) })).sort((a, b) => Number(b.level === "purpose") - Number(a.level === "purpose"));
             // Nothing decided and no choice named: the first part somebody could want differently is still worth a question.
             const rest = chosen.length || open.length || last && recent.length && !recent.includes(anchor) || items.length < (found.get(anchor)?.length ?? 0) ? [] : parts.get(anchor)!.filter(item => item.kind !== "around" && !speaks(item.names) && (item.kind !== "setting" || /\d|"/.test(item.code))).map(item => topic(item)).filter(topic => !known.has("discovery:" + topicKey(topic))).slice(0, 1);
-            const all = [...moved.length || wanted.length || !added.length ? [] : open.splice(0), ...chosen, ...open, ...rest].slice(0, MAX_LOGIC);
+            // Who gets through a check without a word is as much a decision as who is stopped, and easier to miss.
+            const ways = rest.length ? parts.get(anchor)!.flatMap(item => waysThrough(item, source.code!).filter(way => !speaks([way])).slice(item.meaning ? -1 : 0).map(way => ({ ...mechanismTopic(method, item, read(method, item), undefined, way), ...background() }))).filter(topic => !known.has("discovery:" + topicKey(topic))) : [];
+            rest.unshift(...ways.slice(0, 2));
+            const all = [...moved.length || wanted.length || !added.length ? [] : open.splice(0), ...chosen, ...open, ...rest];
+            for (const item of all) item.places = placesOf(source.code, item);
             if (all.length) found.set(anchor, all); else found.delete(anchor);
         }
         try { options.onStep?.({ method: eligible[0].method.symbol, question: "What is this file for, how does it work, and which decisions does its logic rest on?", outcome: [purpose, ...policies].filter(Boolean).map(text => text + "\n    ").join("") + [...found.values()].flat().map(item => `${item.method}: ${item.decision}`).join("\n    ") || "none found" }); } catch { /* logging only */ }

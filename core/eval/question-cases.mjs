@@ -526,7 +526,7 @@ export const LOGIC_CASES = [
 ];
 
 /** Never tune on these. Once one was looked at in a run, it belongs to the others and a new one takes its place. */
-export const NEW_REVIEW_CASES = [
+export const LOOKED_INTO = [
     { ...base, id: "price-kept-when-shop-is-down", undecided: true, about: "Shows the price of an article from another shop. When that shop does not answer, the last price is shown.", at: ["PriceBoard", "price"], requirement: "An old price is only shown for a while.",
         files: java("PriceBoard", `    private final Map<String, BigDecimal> lastPrices = new HashMap<>();
     private final ShopClient shop;
@@ -587,6 +587,70 @@ export const NEW_REVIEW_CASES = [
             }
         }
     }`) }, edits: [] }
+];
+
+export const NEW_REVIEW_CASES = [
+    { ...base, id: "loan-extended", undecided: true, about: "Lets a reader of a library keep a book for longer.", at: ["LoanDesk", "extend"], requirement: "A book somebody waits for has to come back.",
+        files: { ...bean("Loan", { reader: "String", book: "String", extensions: "int", dueDay: "int" }), ...java("LoanDesk", `    private static final int MAX_EXTENSIONS = 2;
+    private final LoanRepository loans;
+    private final ReservationRepository reservations;
+
+    public boolean extend(Loan loan) {
+        if (loan.getExtensions() >= MAX_EXTENSIONS || reservations.existsForBook(loan.getBook())) {
+            return false;
+        }
+        loan.setExtensions(loan.getExtensions() + 1);
+        loan.setDueDay(loan.getDueDay() + 14);
+        loans.save(loan);
+        return true;
+    }`) }, edits: [] },
+    { ...base, id: "salary-seen", undecided: true, about: "Shows what an employee earns.", at: ["SalaryPage", "salary"], requirement: "Only those who need it see a salary.",
+        files: { ...bean("Employee", { id: "String", managerId: "String", salary: "int" }), ...java("SalaryPage", `    private final EmployeeRepository employees;
+    private final AccessLog accessLog;
+
+    public Integer salary(String viewerId, Employee employee) {
+        if (viewerId.equals(employee.getId())) {
+            return employee.getSalary();
+        }
+        accessLog.record(viewerId, employee.getId());
+        if (viewerId.equals(employee.getManagerId())) {
+            return employee.getSalary();
+        }
+        return null;
+    }`) }, edits: [] },
+    { ...base, id: "stock-counted-again", undecided: true, about: "Takes over the numbers that were counted in the warehouse. The change also tells the shop when something has run out.", at: ["StockCount", "apply"], requirement: "The counted number wins over the number in the system.",
+        files: { ...bean("StockItem", { id: "String", amount: "int", online: "boolean" }), ...java("StockCount", `    private final StockRepository stock;
+    private final ShopPage shopPage;
+
+    public void apply(Map<String, Integer> counted) {
+        for (StockItem item : stock.findAll()) {
+            item.setAmount(counted.getOrDefault(item.getId(), 0));
+            stock.save(item);
+        }
+    }`) }, edits: [["StockCount", "            stock.save(item);", `            if (item.getAmount() == 0) {
+                item.setOnline(false);
+                shopPage.hide(item.getId());
+            }
+            stock.save(item);`]] },
+    { ...base, id: "alarm-sent-once", undecided: true, about: "Watches the temperature of a cold store and calls somebody when it gets too warm.", at: ["ColdStoreAlarm", "measured"], requirement: "Somebody is called again when nobody reacts.",
+        files: java("ColdStoreAlarm", `    @Value("\${alarm.max-degrees:8}")
+    private int maxDegrees;
+    private boolean called;
+    private final PhoneService phone;
+
+    public ColdStoreAlarm(PhoneService phone) {
+        this.phone = phone;
+    }
+
+    public void measured(int degrees) {
+        if (degrees > maxDegrees && !called) {
+            phone.call("on-duty", "The cold store is too warm");
+            called = true;
+        }
+        if (degrees <= maxDegrees) {
+            called = false;
+        }
+    }`), edits: [] }
 ];
 
 /**
@@ -692,6 +756,6 @@ export const REVIEW_CASES = [
         return "Points corrected";
     }`) }, edits: [] },
     ...LOGIC_CASES.filter(item => ["photo-removed-by-member", "payout-tried-again", "contract-reopened"].includes(item.id)),
-    // Written after the questions were changed and not used while changing them.
+    // Written after the questions were changed and not used while changing them. LOOKED_INTO were the new ones of the last run (--known has them now).
     ...NEW_REVIEW_CASES
 ];

@@ -35,6 +35,18 @@ type IntentItem = vscode.QuickPickItem & (
 type EarlierDecision = { id: string; text: string };
 
 export class QuestionPresenter {
+    /** All decisions found in a change, before the first of them is asked about. Undefined when the list is closed. */
+    async overview(questions: GeneratedQuestion[], open: string[]): Promise<GeneratedQuestion[] | undefined> {
+        const topic = (question: GeneratedQuestion) => (question.detection.evidence?.change as { topic?: string } | undefined)?.topic ?? question.question.question;
+        if (questions.length + open.length < 2) {return questions;}
+        const picked = await vscode.window.showQuickPick([
+            ...questions.map((question, i) => ({ label: `${i + 1}. ${topic(question)}`, detail: "Ready to be answered", first: question as GeneratedQuestion | undefined })),
+            ...open.map((text, i) => ({ label: `${questions.length + i + 1}. ${text}`, detail: "Still open. It is asked about after these.", first: undefined }))
+        ], { title: `This code holds ${questions.length + open.length} decisions`, placeHolder: "Choose where to start", ignoreFocusOut: true });
+        if (!picked) {return undefined;}
+        return picked.first ? [picked.first, ...questions.filter(question => question !== picked.first)] : questions;
+    }
+
     /** Asks the question and, when it is about an earlier decision, whether the answer takes its place. */
     async present(
         result: GeneratedQuestion,
@@ -72,7 +84,7 @@ export class QuestionPresenter {
                 intentKind: "answer",
                 label: option.label,
                 // A question about a concrete case shows what will be remembered, and what the code does now as computed.
-                detail: option.keepsEarlier ? `Keeps: ${option.requirement} | ${option.currentCodeImpact}` : option.requirement ? `${option.outcome ? option.outcome + " | " : ""}${option.currentCodeImpact.startsWith("The current code does something else") ? "Not in the code yet. " : ""}Saves: ${option.requirement}${result.detection.evidence?.earlier ? " | Next you can replace the earlier decision." : ""} | ${option.currentCodeImpact}`
+                detail: option.keepsEarlier ? `Keeps: ${option.requirement} | ${option.currentCodeImpact}` : option.requirement ? `${option.outcome ? option.outcome + " | " : ""}${option.currentCodeImpact.startsWith("The current code does something else") ? "Not in the code yet. " : ""}${result.detection.evidence?.change ? (option.reason ?? /Reason: (.*)$/s.exec(option.requirement)?.[1] ?? "") : `Saves: ${option.requirement}${result.detection.evidence?.earlier ? " | Next you can replace the earlier decision." : ""} | ${option.currentCodeImpact}`}`
                     : `AI assessment (not verified): ${option.currentCodeImpact}` + (evidence ? ` | Evidence: ${evidence}` : ""),
                 option
             }));
@@ -96,7 +108,7 @@ export class QuestionPresenter {
         const selected = await vscode.window.showQuickPick(items, {
             title: result.discoveryOrigin === "ai-discovered"
                 ? "AI discovery (unverified): " + question.question : question.question,
-            placeHolder: evidence ? question.explanation + " | Evidence: " + evidence : question.explanation,
+            placeHolder: evidence && !result.detection.evidence?.change ? question.explanation + " | Evidence: " + evidence : question.explanation,
             ignoreFocusOut: true
         });
         if (!selected) {

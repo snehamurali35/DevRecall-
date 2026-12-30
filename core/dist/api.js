@@ -11,6 +11,7 @@ export { describeCondition } from "./memory/MonitoringCondition.js";
 export { DiscoveryService } from "./discovery/DiscoveryService.js";
 export { ReviewService } from "./discovery/ReviewService.js";
 export { discoveryEligible, discoveryFingerprint, isQuestionCurrent, isQuestionReviewed, reviewSignature, summarizeDiscoveryFeedback } from "./discovery/DiscoveryEvidence.js";
+export { topicOf } from "./discovery/SpecificQuestions.js";
 export { SemanticReviewService, partitionSemanticReviews } from "./semantic/SemanticReviewService.js";
 export { setAnalysisWorker } from "./semantic/AnalysisSandbox.js";
 export { AnalysisToolbox, TOOLBOX_FILE, codeHash } from "./semantic/AnalysisToolbox.js";

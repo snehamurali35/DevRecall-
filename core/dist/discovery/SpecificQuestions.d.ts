@@ -71,7 +71,15 @@ export interface LogicDecision {
     fallback?: PlainQuestion; /** DevRecall chose this topic: the one situation it is about, in words. */
     situation?: string; /** It is about how the cases belong together, not about one of them. */
     together?: boolean; /** It is about how the code works, such as a check, a lock or a limit. */
-    mechanism?: boolean; /** The names by which this part of the code is known. */
+    mechanism?: boolean; /** Who gets through a check: the condition that lets them. */
+    way?: string; /** What the model says the code does today, and who gains from it. */
+    now?: {
+        behavior: string;
+        gain: string;
+    }; /** The choice as a question, for the list of all decisions of a change. */
+    topic?: string; /** Every line of the file that belongs to it. */
+    places?: string[]; /** Another decision shows in the same line; this tells them apart. */
+    part?: string; /** The names by which this part of the code is known. */
     names?: string[]; /** "purpose": what the code is there for as a whole, which cases it tells apart and how they relate. "case": one of them. */
     level?: string;
 }
@@ -80,10 +88,16 @@ export declare function casesOf(facts: readonly string[]): {
     code: string;
     when: string;
 }[];
+/** A call as something somebody does: photos.delete is "delete photos", gateway.send is "send with the gateway". */
+export declare function workOf(calls: string): string;
 /** A condition as somebody would say it: newReport.getCondition().equals("dirty") is "the condition of newReport is "dirty"". */
 export declare function inWords(when: string): string;
+/** A text without the marks of code, for what the developer reads. Constants such as FRIDGE_CLEANED stay: they are the names of the cases. */
+export declare function everyday(text: string): string;
 /** The name under which a topic is remembered. */
 export declare const topicKey: (item: LogicDecision) => string;
+/** The decision as an entry in the list of all decisions of a change. */
+export declare const topicOf: (item: LogicDecision) => string;
 /**
  * What has to be asked about a method that tells cases apart, worked out from the code: a case nobody decided, new ones first, then how the cases belong together.
  * Each topic brings a question of its own, for when the model has no good words for it.

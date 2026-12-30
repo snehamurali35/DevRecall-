@@ -23,20 +23,25 @@ bigger than that, and new code has nothing to compare with. So before anything e
    project's README (`surroundings`, `projectSummary`). The same code is explained once per session.
    `understood` in `Understanding.ts` then compares the explanation with the code. Cases and mechanisms that are not in the code go, and so does a sentence with a number or
    name that is nowhere, or with steps in another order. What is left says how it is known: read from the code, or a guess. A guess never becomes a fact in a question.
-   With it the model names the choices behind the code: the moment in which each one shows, who or what brings that moment about, and two or three behaviors with who
-   gains from each. A choice stays only when somebody causes the moment and somebody gains from at least two of the behaviors (`choice`). A count that comes out wrong is
-   a mistake, not a choice.
+   DevRecall lists the parts of each method (`partsOf`): cases, checks, everybody a check lets through (`waysThrough`), values, annotations, failures. The model says for each one whether
+   a choice is behind it, so that several decisions in one change are all found.
+   With it the model names the choices behind the code: the moment in which each one shows, what the code does today (`today`) and one or two other behaviors (`others`), with who
+   gains from each. A choice stays when it has a moment and another behavior somebody gains from (`choice`). What is left out is written to the log with the reason.
+   When the answer breaks off, its finished parts are used; without any choice in them the model is asked once more for the choices alone.
    **Then DevRecall puts the topics in order**: a field or annotation with a new value; a case that is new, gone or undecided and how the cases belong together (`topicsOf`);
    then the choices the model named. A check, a lock or a limit on the same line is only background and never takes the place of a choice. When nothing is
    named, the first check, failure, annotation or value that no decision names is asked about (`mechanismTopic`), but never a lock.
    Every topic has a question of DevRecall's own for when the model has no good one. A field counts as part of the methods that use it (`settings`), so a new pool size or
    limit is a change.
+   **All decisions of a change are listed first.** At most three are asked at once. The others stay on a list (`onOpen`) that VS Code offers from the status bar until the method changes or VS Code
+   is closed. A decision for which no good words were found stays on it as well.
 2. **Look into it, if needed.** The model says which method in other code has to be read to ask well. Only then the generated functions of step 3 below run, with a second round
    only when the first one found nothing. What they find is added to the question. It never settles or drops one.
 3. **Ask.** The model writes the question and two or three answers, each another behavior with its reason and its outcome in that situation (`intentPrompt` in
    `SpecificQuestions.ts`, checks in `logicQuestion`). What changed is one of the facts.
-   The question tells one moment in everyday words, who does what and what the code does then, and asks what should happen. Where it shows in the code stands in the
-   explanation, and the rules name the code. A question about work on the code ("when the limit is changed") or about another moment is sent back.
+   The question tells the rule the code follows today and asks for the rule that should hold: always or only when, who may, how many. Question, answers and explanation are in everyday
+   words (`everyday`); one line names the file and method, VS Code marks the lines, and only the saved rule names the code. Words such as "semaphore", or answers of which none is
+   today's behavior, are sent back once (`improvable`). A question about work on the code ("when the limit is changed") or about another moment is sent back.
    DevRecall writes the answer for today's code: the step, its condition and what is done after a failure are read from the statements (`todayRule`). The model may word it, and its rule stays
    only when it says at least as much (`groundedAnswers`). An alternative that needs a person, system or method the project does not have is left out.
    Besides the answers there is **This can't happen**. It is saved with the moment and the status `dismissed`, checks nothing, and is told to the model later, so that it does not come up again.
@@ -45,7 +50,7 @@ bigger than that, and new code has nothing to compare with. So before anything e
    kept (`distinct` in `QuestionWording.ts`). When one is left, DevRecall adds its opposite if the rule names one call; otherwise the question is dropped.
    A question is sent back once (`incomplete` in `QuestionWording.ts`) when a rule about a condition covers only one side ("refund if ..." instead of "only if"),
    when it leaves out a value the copied code sets, when the consequence describes the normal outcome, or when the question already states a purpose.
-   After that an answer that is still incomplete is left out. The question stays when at least two different behaviors are left.
+   One weak answer is left out at once when two different behaviors are left without it, and only otherwise the model is asked again. The question stays when at least two different behaviors are left.
    It is also sent back when an answer repeats an accepted decision of the same method in other words, or speaks of another order of steps than
    the question (`decidedAlready` and `otherOrder` in `AnswerCheck.ts`). A repeated answer is never shown: without it, the question needs two answers
    and one that fits the code, otherwise it counts as answered. Only close wording is recognized, so a decision put very differently can come up again.
@@ -163,6 +168,6 @@ step and must not be used to improve it (`eval/question-cases.mjs`). `--changes`
 
 ## Marking questions
 
-`npm run questions -- --review` runs twelve different kinds of code with the local model. Four of them are new and must not be used to improve the questions. After the run it shows the code of each file
+`npm run questions -- --review` runs twelve different kinds of code with the local model. Four of them are new and must not be used to improve the questions. The results also hold every model call that failed, with its time and reason, and what was left out. After the run it shows the code of each file
 and asks two things about each question: whether it is worth deciding, and whether its answers are good. `-- --rate` marks the rest of the last run later. The marks are saved in
 `eval/results`. Computed checks cannot tell whether a question is worth asking; these marks can.
