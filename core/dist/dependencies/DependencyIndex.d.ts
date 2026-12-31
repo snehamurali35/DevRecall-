@@ -37,6 +37,8 @@ export declare class DependencyIndex {
     private add;
     /** The file as it was last indexed. */
     source(file: string): SourceFacts | undefined;
+    /** All files as they were last indexed, by their path in the project. */
+    allSources(): [string, SourceFacts][];
     /** The file that declares a type, by its name. */
     sourceOf(type: string): SourceFacts | undefined;
     update(source: SourceFacts): void;

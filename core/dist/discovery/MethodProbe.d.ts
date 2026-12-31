@@ -1,6 +1,7 @@
 import type { AIProvider } from "../ai/AIProvider.js";
 import type { DependencyIndex } from "../dependencies/DependencyIndex.js";
 import type { AnalyzerOutput, SourceFacts } from "../models/Analysis.js";
+import type { Decision } from "../models/Decision.js";
 import type { LogicDecision } from "./SpecificQuestions.js";
 import { type AnalysisToolbox } from "../semantic/AnalysisToolbox.js";
 import type { Anchor, ProbedMethod } from "./DiscoveryService.js";
@@ -37,6 +38,10 @@ export interface ProbeOptions {
     /** Ask about these decisions, found earlier in the same code, without reading the file again. */
     open?: ReadonlyMap<string, LogicDecision[]>;
     onStep?: (step: ProbeStep) => void;
+    /** Ask only what the code cannot tell, with answers that later code can be checked against. */
+    checked?: boolean;
+    /** Clear rules that were read from the code and are recorded without asking. */
+    onFacts?: (facts: Decision[]) => void | Promise<void>;
 }
 export interface ProbeStep {
     method: string;

@@ -21,5 +21,8 @@ public record Decision(
     com.fasterxml.jackson.databind.JsonNode discoveryContext,
     // How the decision came about and what it governs. Only the core reads it.
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    com.fasterxml.jackson.databind.JsonNode contract
+    com.fasterxml.jackson.databind.JsonNode contract,
+    // What later code is searched for. Only the core reads it.
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    com.fasterxml.jackson.databind.JsonNode check
 ) {}

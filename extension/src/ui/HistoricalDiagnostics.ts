@@ -100,7 +100,8 @@ export class HistoricalDiagnostics implements vscode.Disposable {
         const range = new vscode.Range(lineIndex,line.firstNonWhitespaceCharacterIndex,lineIndex,line.text.length);
         const requirement = job.decision.requirement ?? job.decision.reason;
         const detail = [
-            result.status === "POTENTIAL_CONFLICT"
+            result.readFromCode ? "Goes against a saved decision. DevRecall read this from the code."
+                : result.status === "POTENTIAL_CONFLICT"
                 ? "Potential historical conflict — AI assessment (not a verified violation)."
                 : "A condition behind a remembered requirement changed. A conflict could not be ruled out.",
             result.explanation,
@@ -109,7 +110,7 @@ export class HistoricalDiagnostics implements vscode.Disposable {
             "Possible consequence: " + (result.consequence ?? job.decision.consequence)
         ].join("\n");
         const diagnostic = new vscode.Diagnostic(range,detail,vscode.DiagnosticSeverity.Warning);
-        diagnostic.source = "DevRecall (AI)";
+        diagnostic.source = result.readFromCode ? "DevRecall" : "DevRecall (AI)";
         diagnostic.code = job.decision.id;
         if (anchor && (anchor.file !== location.file || anchor.lineNumber !== location.lineNumber)) {
             diagnostic.relatedInformation = [

@@ -58,3 +58,6 @@ export type { InvestigationContext } from "./discovery/DiscoveryEvidence.js";
 export type { ProbeOptions, ProbeStep } from "./discovery/MethodProbe.js";
 export { proposeIntents, changedDecision } from "./discovery/ChangedIntent.js";
 export type { NewIntent } from "./discovery/ChangedIntent.js";
+export { changedLines, checkedQuestions, reviewChecks } from "./discovery/CheckedReview.js";
+export type { CheckOutcome } from "./discovery/CheckedReview.js";
+export type { SavedCheck } from "./discovery/CodeChecks.js";

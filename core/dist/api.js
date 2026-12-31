@@ -23,3 +23,4 @@ export { locateHistoricalMethod } from "./semantic/HistoricalLocation.js";
 export { AgenticDiscoveryService } from "./discovery/agent/AgenticDiscoveryService.js";
 export { investigatedSources, dependenciesFromInvestigation, mergeDependencies, isInvestigatedDependency } from "./discovery/Provenance.js";
 export { proposeIntents, changedDecision } from "./discovery/ChangedIntent.js";
+export { changedLines, checkedQuestions, reviewChecks } from "./discovery/CheckedReview.js";

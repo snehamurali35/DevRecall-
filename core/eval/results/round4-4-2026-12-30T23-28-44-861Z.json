@@ -1,0 +1,2463 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "rows": [
+    {
+      "id": "payout-tried-again",
+      "changed": [
+        "PayoutJob.2",
+        "PayoutJob.3",
+        "PayoutJob.4",
+        "PayoutJob.5",
+        "PayoutJob.6",
+        "PayoutJob.7",
+        "PayoutJob.8",
+        "PayoutJob.9",
+        "PayoutJob.10",
+        "PayoutJob.11",
+        "PayoutJob.12",
+        "PayoutJob.15"
+      ],
+      "facts": [
+        {
+          "line": "PayoutJob.2",
+          "rule": "A payout can be attempted a maximum of 3 times.",
+          "code": "private static final int MAX_ATTEMPTS = 3;",
+          "evidence": [
+            "PayoutJob.2: private static final int MAX_ATTEMPTS = 3;"
+          ],
+          "check": [
+            {
+              "kind": "value",
+              "file": "PayoutJob",
+              "code": "private static final int MAX_ATTEMPTS = #;",
+              "value": 3,
+              "most": true
+            },
+            {
+              "kind": "value",
+              "file": "PayoutJob",
+              "code": "private static final int MAX_ATTEMPTS = #;",
+              "value": 3,
+              "most": false
+            }
+          ],
+          "confirmed": false
+        },
+        {
+          "line": "PayoutJob.8",
+          "rule": "If a payout is successful, its status is set to 'PAID'.",
+          "code": "payout.setStatus(\"PAID\");",
+          "evidence": [
+            "PayoutJob.8: payout.setStatus(\"PAID\");"
+          ],
+          "check": {
+            "kind": "condition",
+            "file": "PayoutJob",
+            "statement": "payout.setStatus(\"PAID\");",
+            "conditions": [],
+            "never": "other"
+          },
+          "confirmed": false
+        },
+        {
+          "line": "PayoutJob.12",
+          "rule": "If a payout fails after 3 attempts, its status is set to 'FAILED'.",
+          "code": "payout.setStatus(\"FAILED\");",
+          "evidence": [
+            "PayoutJob.12: payout.setStatus(\"FAILED\");"
+          ],
+          "check": {
+            "kind": "condition",
+            "file": "PayoutJob",
+            "statement": "payout.setStatus(\"FAILED\");",
+            "conditions": [
+              "catch (BankException e)",
+              "payout.getAttempts() >= MAX_ATTEMPTS"
+            ],
+            "never": "other"
+          },
+          "confirmed": false
+        }
+      ],
+      "topics": [
+        {
+          "kind": "open",
+          "line": "PayoutJob.12",
+          "ending": "fails",
+          "situation": "A payout is attempted and fails. The payout's attempt count is incremented to 1.",
+          "who": "The person receiving the payout",
+          "next": "The payout is attempted again in the next scheduled run.",
+          "handledAt": "PayoutJob.12",
+          "searchFor": "FAILED",
+          "code": "payout.setStatus(\"FAILED\");",
+          "event": {
+            "value": "FAILED",
+            "line": "PayoutJob.12",
+            "says": "\"FAILED\" is set in PayoutJob.pay"
+          },
+          "actions": [
+            "pay",
+            "transfer",
+            "save",
+            "everyHour",
+            "findByStatus"
+          ],
+          "isNew": true,
+          "checked": true,
+          "notes": [
+            "\"FAILED\" is set, and no other line of the project looks at it."
+          ],
+          "found": []
+        },
+        {
+          "kind": "open",
+          "line": "PayoutJob.12",
+          "ending": "fails",
+          "situation": "A payout is attempted twice and fails. The payout's attempt count is incremented to 2.",
+          "who": "The person receiving the payout",
+          "next": "The payout is attempted again in the next scheduled run.",
+          "handledAt": "PayoutJob.12",
+          "searchFor": "FAILED",
+          "code": "payout.setStatus(\"FAILED\");",
+          "event": {
+            "value": "FAILED",
+            "line": "PayoutJob.12",
+            "says": "\"FAILED\" is set in PayoutJob.pay"
+          },
+          "actions": [
+            "pay",
+            "transfer",
+            "save",
+            "everyHour",
+            "findByStatus"
+          ],
+          "isNew": true,
+          "checked": true,
+          "notes": [
+            "\"FAILED\" is set, and no other line of the project looks at it."
+          ],
+          "found": []
+        },
+        {
+          "kind": "open",
+          "line": "PayoutJob.12",
+          "ending": "fails",
+          "situation": "A payout is attempted three times and fails. The payout's attempt count is incremented to 3.",
+          "who": "The person receiving the payout",
+          "next": "The payout is marked as 'FAILED' and no further attempts are made.",
+          "handledAt": "PayoutJob.12",
+          "searchFor": "FAILED",
+          "code": "payout.setStatus(\"FAILED\");",
+          "event": {
+            "value": "FAILED",
+            "line": "PayoutJob.12",
+            "says": "\"FAILED\" is set in PayoutJob.pay"
+          },
+          "actions": [
+            "pay",
+            "transfer",
+            "save",
+            "everyHour",
+            "findByStatus"
+          ],
+          "isNew": true,
+          "checked": true,
+          "notes": [
+            "\"FAILED\" is set, and no other line of the project looks at it."
+          ],
+          "found": []
+        },
+        {
+          "kind": "reason",
+          "line": "PayoutJob.2",
+          "choice": "A payout can be attempted a maximum of 3 times.",
+          "code": "private static final int MAX_ATTEMPTS = 3;",
+          "checks": [
+            {
+              "kind": "value",
+              "file": "PayoutJob",
+              "code": "private static final int MAX_ATTEMPTS = #;",
+              "value": 3,
+              "most": true
+            },
+            {
+              "kind": "value",
+              "file": "PayoutJob",
+              "code": "private static final int MAX_ATTEMPTS = #;",
+              "value": 3,
+              "most": false
+            }
+          ],
+          "seen": [
+            "PayoutJob.1",
+            "PayoutJob.3",
+            "PayoutJob.4",
+            "PayoutJob.5",
+            "PayoutJob.6",
+            "PayoutJob.7",
+            "PayoutJob.8",
+            "PayoutJob.9",
+            "PayoutJob.10",
+            "PayoutJob.11",
+            "PayoutJob.12",
+            "PayoutJob.15",
+            "Payout.1",
+            "Payout.2",
+            "Payout.3",
+            "PayoutScheduler.1",
+            "PayoutScheduler.2",
+            "PayoutScheduler.3",
+            "PayoutScheduler.4",
+            "PayoutScheduler.5",
+            "PayoutScheduler.6"
+          ],
+          "value": "3",
+          "more": "the value is higher than 3",
+          "less": "the value is lower than 3",
+          "holds": [
+            "The value is never higher than 3",
+            "The value is never lower than 3"
+          ]
+        }
+      ],
+      "dropped": [],
+      "asked": [
+        {
+          "topic": {
+            "kind": "open",
+            "line": "PayoutJob.12",
+            "ending": "fails",
+            "situation": "A payout is attempted and fails. The payout's attempt count is incremented to 1.",
+            "who": "The person receiving the payout",
+            "next": "The payout is attempted again in the next scheduled run.",
+            "handledAt": "PayoutJob.12",
+            "searchFor": "FAILED",
+            "code": "payout.setStatus(\"FAILED\");",
+            "event": {
+              "value": "FAILED",
+              "line": "PayoutJob.12",
+              "says": "\"FAILED\" is set in PayoutJob.pay"
+            },
+            "actions": [
+              "pay",
+              "transfer",
+              "save",
+              "everyHour",
+              "findByStatus"
+            ],
+            "isNew": true,
+            "checked": true,
+            "notes": [
+              "\"FAILED\" is set, and no other line of the project looks at it."
+            ],
+            "found": []
+          },
+          "question": "A payout is attempted and fails. The payout's attempt count is incremented to 1. What happens next?",
+          "answers": [
+            {
+              "label": "The payout is attempted again in the next scheduled run",
+              "mustHold": "When \"FAILED\" is set in PayoutJob.pay, pay is called",
+              "check": {
+                "kind": "after",
+                "event": {
+                  "value": "FAILED",
+                  "line": "PayoutJob.12",
+                  "says": "\"FAILED\" is set in PayoutJob.pay"
+                },
+                "must": "happens",
+                "action": "pay"
+              },
+              "evidence": [
+                "PayoutJob.12: payout.setStatus(\"FAILED\");"
+              ],
+              "today": "not built yet",
+              "todayWhy": "nothing calls pay after it"
+            },
+            {
+              "label": "The payout is marked as permanently failed and no further attempts are made",
+              "mustHold": "When \"FAILED\" is set in PayoutJob.pay, pay is never called",
+              "check": {
+                "kind": "after",
+                "event": {
+                  "value": "FAILED",
+                  "line": "PayoutJob.12",
+                  "says": "\"FAILED\" is set in PayoutJob.pay"
+                },
+                "must": "never",
+                "action": "pay"
+              },
+              "evidence": [
+                "PayoutJob.12: payout.setStatus(\"FAILED\");"
+              ],
+              "today": "holds",
+              "todayWhy": "nothing calls pay after it"
+            },
+            {
+              "label": "The payout is notified to the person receiving it that the attempt failed",
+              "mustHold": "When \"FAILED\" is set in PayoutJob.pay, some code takes care of it",
+              "check": {
+                "kind": "after",
+                "event": {
+                  "value": "FAILED",
+                  "line": "PayoutJob.12",
+                  "says": "\"FAILED\" is set in PayoutJob.pay"
+                },
+                "must": "happens",
+                "known": [
+                  "payouts.save(payout);"
+                ]
+              },
+              "evidence": [
+                "PayoutJob.12: payout.setStatus(\"FAILED\");"
+              ],
+              "today": "not built yet",
+              "todayWhy": "nothing takes care of it"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true,
+            "checks": true
+          }
+        },
+        {
+          "topic": {
+            "kind": "reason",
+            "line": "PayoutJob.2",
+            "choice": "A payout can be attempted a maximum of 3 times.",
+            "code": "private static final int MAX_ATTEMPTS = 3;",
+            "checks": [
+              {
+                "kind": "value",
+                "file": "PayoutJob",
+                "code": "private static final int MAX_ATTEMPTS = #;",
+                "value": 3,
+                "most": true
+              },
+              {
+                "kind": "value",
+                "file": "PayoutJob",
+                "code": "private static final int MAX_ATTEMPTS = #;",
+                "value": 3,
+                "most": false
+              }
+            ],
+            "seen": [
+              "PayoutJob.1",
+              "PayoutJob.3",
+              "PayoutJob.4",
+              "PayoutJob.5",
+              "PayoutJob.6",
+              "PayoutJob.7",
+              "PayoutJob.8",
+              "PayoutJob.9",
+              "PayoutJob.10",
+              "PayoutJob.11",
+              "PayoutJob.12",
+              "PayoutJob.15",
+              "Payout.1",
+              "Payout.2",
+              "Payout.3",
+              "PayoutScheduler.1",
+              "PayoutScheduler.2",
+              "PayoutScheduler.3",
+              "PayoutScheduler.4",
+              "PayoutScheduler.5",
+              "PayoutScheduler.6"
+            ],
+            "value": "3",
+            "more": "the value is higher than 3",
+            "less": "the value is lower than 3",
+            "holds": [
+              "The value is never higher than 3",
+              "The value is never lower than 3"
+            ]
+          },
+          "question": "A payout can be attempted a maximum of 3 times. Why is this limit set to 3?",
+          "answers": [
+            {
+              "label": "Too many attempts can lead to excessive bank fees and increased operational costs.",
+              "mustHold": "The value is never higher than 3",
+              "check": {
+                "kind": "value",
+                "file": "PayoutJob",
+                "code": "private static final int MAX_ATTEMPTS = #;",
+                "value": 3,
+                "most": true
+              },
+              "evidence": [
+                "PayoutJob.2: private static final int MAX_ATTEMPTS = 3;",
+                "PayoutJob.11: if (payout.getAttempts() >= MAX_ATTEMPTS) {"
+              ],
+              "today": "holds",
+              "todayWhy": "the value is 3",
+              "against": "the value is higher than 3"
+            },
+            {
+              "label": "Reducing attempts might cause legitimate payouts to fail, leading to customer dissatisfaction and potential legal issues.",
+              "mustHold": "The value is never lower than 3",
+              "check": {
+                "kind": "value",
+                "file": "PayoutJob",
+                "code": "private static final int MAX_ATTEMPTS = #;",
+                "value": 3,
+                "most": false
+              },
+              "evidence": [
+                "PayoutJob.2: private static final int MAX_ATTEMPTS = 3;",
+                "PayoutJob.11: if (payout.getAttempts() >= MAX_ATTEMPTS) {"
+              ],
+              "today": "holds",
+              "todayWhy": "the value is 3",
+              "against": "the value is lower than 3"
+            },
+            {
+              "label": "Both of these",
+              "mustHold": "The value is never higher than 3. The value is never lower than 3",
+              "check": [
+                {
+                  "kind": "value",
+                  "file": "PayoutJob",
+                  "code": "private static final int MAX_ATTEMPTS = #;",
+                  "value": 3,
+                  "most": true
+                },
+                {
+                  "kind": "value",
+                  "file": "PayoutJob",
+                  "code": "private static final int MAX_ATTEMPTS = #;",
+                  "value": 3,
+                  "most": false
+                }
+              ],
+              "evidence": [
+                "PayoutJob.2: private static final int MAX_ATTEMPTS = 3;",
+                "PayoutJob.11: if (payout.getAttempts() >= MAX_ATTEMPTS) {"
+              ],
+              "today": "holds",
+              "todayWhy": "the value is 3",
+              "against": "the value is higher than 3, or the value is lower than 3"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true,
+            "checks": true
+          }
+        }
+      ],
+      "refused": []
+    },
+    {
+      "id": "photo-removed-by-member",
+      "changed": [
+        "AlbumService.2",
+        "AlbumService.3",
+        "AlbumService.4",
+        "AlbumService.5",
+        "AlbumService.6",
+        "AlbumService.7",
+        "AlbumService.9"
+      ],
+      "facts": [
+        {
+          "line": "AlbumService.5",
+          "rule": "A user can remove a photo if they are the uploader or the album is shared.",
+          "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+          "evidence": [
+            "AlbumService.5: boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();"
+          ],
+          "check": {
+            "kind": "condition",
+            "file": "AlbumService",
+            "name": "allowed",
+            "conditions": [
+              "photo.getUploadedBy().equals(userId) || album.isShared()"
+            ],
+            "never": "other"
+          },
+          "confirmed": false
+        }
+      ],
+      "topics": [
+        {
+          "kind": "mismatch",
+          "first": "AlbumService.5",
+          "firstSays": "A user can remove a photo if they are the uploader or the album is shared.",
+          "second": "AlbumPage.3",
+          "secondSays": "The delete button is shown if the user is the owner of the album.",
+          "places": [
+            {
+              "file": "AlbumService",
+              "method": "remove",
+              "terms": [
+                "getUploadedBy",
+                "isShared"
+              ]
+            },
+            {
+              "file": "AlbumPage",
+              "method": "showsDeleteButton",
+              "terms": [
+                "getOwnerId"
+              ]
+            }
+          ],
+          "terms": [
+            "getUploadedBy",
+            "isShared",
+            "getOwnerId"
+          ],
+          "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+          "other": "return photo.getAlbum().getOwnerId().equals(userId);",
+          "across": true
+        },
+        {
+          "kind": "open",
+          "line": "AlbumService.6",
+          "ending": "fails",
+          "situation": "A user tries to remove a photo they are not the uploader of and the album is not shared.",
+          "who": "The user",
+          "next": "The user receives a SecurityException with the message 'not your photo'.",
+          "handledAt": "nobody",
+          "searchFor": "SecurityException",
+          "code": "if (!allowed) {",
+          "event": {
+            "file": "AlbumService",
+            "method": "remove",
+            "row": "throw new SecurityException(\"not your photo\");",
+            "line": "AlbumService.7",
+            "says": "AlbumService.remove ends with: throw new SecurityException(\"not your photo\")"
+          },
+          "actions": [
+            "remove",
+            "delete",
+            "showsDeleteButton"
+          ],
+          "isNew": true,
+          "checked": true,
+          "notes": [
+            "These files do not show who uses this."
+          ],
+          "found": []
+        },
+        {
+          "kind": "reason",
+          "line": "AlbumService.5",
+          "choice": "A user can remove a photo if they are the uploader or the album is shared.",
+          "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+          "checks": [
+            {
+              "kind": "condition",
+              "file": "AlbumService",
+              "name": "allowed",
+              "conditions": [
+                "photo.getUploadedBy().equals(userId) || album.isShared()"
+              ],
+              "never": "more"
+            },
+            {
+              "kind": "condition",
+              "file": "AlbumService",
+              "name": "allowed",
+              "conditions": [
+                "photo.getUploadedBy().equals(userId) || album.isShared()"
+              ],
+              "never": "fewer"
+            }
+          ],
+          "seen": [
+            "AlbumService.1",
+            "AlbumService.2",
+            "AlbumService.3",
+            "AlbumService.4",
+            "AlbumService.6",
+            "AlbumService.7",
+            "AlbumService.9",
+            "Album.1",
+            "Album.2",
+            "Album.3",
+            "AlbumPage.1",
+            "AlbumPage.2",
+            "AlbumPage.3",
+            "Photo.1",
+            "Photo.2",
+            "Photo.3"
+          ],
+          "more": "\"allowed\" is true in more cases than today",
+          "less": "\"allowed\" is true in fewer cases than today",
+          "holds": [
+            "\"allowed\" is true at most when photo.getUploadedBy().equals(userId) || album.isShared()",
+            "\"allowed\" is true at least when photo.getUploadedBy().equals(userId) || album.isShared()"
+          ]
+        }
+      ],
+      "dropped": [],
+      "asked": [
+        {
+          "topic": {
+            "kind": "mismatch",
+            "first": "AlbumService.5",
+            "firstSays": "A user can remove a photo if they are the uploader or the album is shared.",
+            "second": "AlbumPage.3",
+            "secondSays": "The delete button is shown if the user is the owner of the album.",
+            "places": [
+              {
+                "file": "AlbumService",
+                "method": "remove",
+                "terms": [
+                  "getUploadedBy",
+                  "isShared"
+                ]
+              },
+              {
+                "file": "AlbumPage",
+                "method": "showsDeleteButton",
+                "terms": [
+                  "getOwnerId"
+                ]
+              }
+            ],
+            "terms": [
+              "getUploadedBy",
+              "isShared",
+              "getOwnerId"
+            ],
+            "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+            "other": "return photo.getAlbum().getOwnerId().equals(userId);",
+            "across": true
+          },
+          "question": "A user who uploaded a photo can remove it, even if the album is shared. However, the delete button is only shown if the user is the owner of the album. What should be true in both places?",
+          "answers": [
+            {
+              "label": "Users can remove photos if they are the uploader or the album is shared.",
+              "mustHold": "AlbumService.remove and AlbumPage.showsDeleteButton both decide by getUploadedBy, isShared",
+              "check": {
+                "kind": "same",
+                "places": [
+                  {
+                    "file": "AlbumService",
+                    "method": "remove"
+                  },
+                  {
+                    "file": "AlbumPage",
+                    "method": "showsDeleteButton"
+                  }
+                ],
+                "terms": [
+                  "getUploadedBy",
+                  "isShared"
+                ]
+              },
+              "evidence": [
+                "AlbumService.5: boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+                "AlbumPage.3: return photo.getAlbum().getOwnerId().equals(userId);"
+              ],
+              "today": "not built yet",
+              "todayWhy": "AlbumPage.showsDeleteButton decides by getOwnerId"
+            },
+            {
+              "label": "The delete button is shown if the user is the owner of the album.",
+              "mustHold": "AlbumService.remove and AlbumPage.showsDeleteButton both decide by getOwnerId",
+              "check": {
+                "kind": "same",
+                "places": [
+                  {
+                    "file": "AlbumService",
+                    "method": "remove"
+                  },
+                  {
+                    "file": "AlbumPage",
+                    "method": "showsDeleteButton"
+                  }
+                ],
+                "terms": [
+                  "getOwnerId"
+                ]
+              },
+              "evidence": [
+                "AlbumService.5: boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+                "AlbumPage.3: return photo.getAlbum().getOwnerId().equals(userId);"
+              ],
+              "today": "not built yet",
+              "todayWhy": "AlbumService.remove decides by getUploadedBy, isShared"
+            },
+            {
+              "label": "Users can remove photos if they are the uploader or the album is shared, and the delete button is shown if the",
+              "mustHold": "AlbumService.remove and AlbumPage.showsDeleteButton both decide by getOwnerId, getUploadedBy, isShared",
+              "check": {
+                "kind": "same",
+                "places": [
+                  {
+                    "file": "AlbumService",
+                    "method": "remove"
+                  },
+                  {
+                    "file": "AlbumPage",
+                    "method": "showsDeleteButton"
+                  }
+                ],
+                "terms": [
+                  "getOwnerId",
+                  "getUploadedBy",
+                  "isShared"
+                ]
+              },
+              "evidence": [
+                "AlbumService.5: boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+                "AlbumPage.3: return photo.getAlbum().getOwnerId().equals(userId);"
+              ],
+              "today": "not built yet",
+              "todayWhy": "AlbumService.remove decides by getUploadedBy, isShared and AlbumPage.showsDeleteButton decides by getOwnerId"
+            }
+          ],
+          "partlyByDevRecall": true,
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true,
+            "checks": true
+          }
+        }
+      ],
+      "refused": [
+        {
+          "topic": {
+            "kind": "open",
+            "line": "AlbumService.6",
+            "ending": "fails",
+            "situation": "A user tries to remove a photo they are not the uploader of and the album is not shared.",
+            "who": "The user",
+            "next": "The user receives a SecurityException with the message 'not your photo'.",
+            "handledAt": "nobody",
+            "searchFor": "SecurityException",
+            "code": "if (!allowed) {",
+            "event": {
+              "file": "AlbumService",
+              "method": "remove",
+              "row": "throw new SecurityException(\"not your photo\");",
+              "line": "AlbumService.7",
+              "says": "AlbumService.remove ends with: throw new SecurityException(\"not your photo\")"
+            },
+            "actions": [
+              "remove",
+              "delete",
+              "showsDeleteButton"
+            ],
+            "isNew": true,
+            "checked": true,
+            "notes": [
+              "These files do not show who uses this."
+            ],
+            "found": []
+          },
+          "reply": {
+            "question": "A user tries to remove a photo they are not the uploader of and the album is not shared. The user receives a SecurityException with the message 'not your photo'. Who is affected, and what happens to them?",
+            "answers": [
+              {
+                "label": "The user is shown a message that they cannot delete the photo",
+                "action": "something the project does not do yet",
+                "must": "happen"
+              },
+              {
+                "label": "The user is redirected to the album page without any changes",
+                "action": "something the project does not do yet",
+                "must": "happen"
+              },
+              {
+                "label": "The user is logged out of the application",
+                "action": "something the project does not do yet",
+                "must": "happen"
+              }
+            ]
+          },
+          "problem": "the question contains the code name SecurityException. Say it in everyday words"
+        }
+      ]
+    },
+    {
+      "id": "rewards-dirty-undecided",
+      "changed": [
+        "Rules.2",
+        "Rules.4",
+        "Rules.5",
+        "Rules.6",
+        "Rules.9",
+        "Rules.20",
+        "Rules.21",
+        "Rules.24"
+      ],
+      "facts": [
+        {
+          "line": "Rules.21",
+          "rule": "The user earns points for reporting a dirty fridge.",
+          "code": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+          "evidence": [
+            "Rules.21: awards.add(ActionType.FRIDGE_REPORTED_DIRTY);"
+          ],
+          "check": {
+            "kind": "condition",
+            "file": "Rules",
+            "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+            "conditions": [
+              "!(previousReport == null)",
+              "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+            ],
+            "never": "other"
+          },
+          "confirmed": false
+        }
+      ],
+      "topics": [
+        {
+          "kind": "reason",
+          "line": "Rules.20",
+          "choice": "If the previous report's condition was not 'dirty' and the new report's condition is 'dirty', the user earns points for reporting a dirty fridge.",
+          "code": "if (!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")) {",
+          "checks": [
+            {
+              "kind": "condition",
+              "file": "Rules",
+              "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+              "conditions": [
+                "!(previousReport == null)",
+                "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+              ],
+              "never": "more"
+            },
+            {
+              "kind": "condition",
+              "file": "Rules",
+              "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+              "conditions": [
+                "!(previousReport == null)",
+                "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+              ],
+              "never": "fewer"
+            }
+          ],
+          "seen": [
+            "Rules.4",
+            "Rules.5",
+            "Rules.6",
+            "Rules.7",
+            "Rules.8",
+            "Rules.9",
+            "Rules.11",
+            "Rules.12",
+            "Rules.14",
+            "Rules.15",
+            "Rules.17",
+            "Rules.18",
+            "Rules.21",
+            "Rules.23",
+            "Rules.24",
+            "ActionType.4",
+            "ActionType.5",
+            "ActionType.6",
+            "ActionType.7",
+            "ActionType.8",
+            "ActionType.9",
+            "ActionType.10",
+            "RewardsConsumer.1",
+            "RewardsConsumer.2",
+            "RewardsConsumer.3",
+            "RewardsConsumer.4",
+            "RewardsConsumer.5",
+            "RewardsConsumer.6",
+            "RewardsConsumer.7",
+            "RewardsConsumer.9",
+            "RewardsConsumer.10",
+            "RewardsWriter.4",
+            "RewardsWriter.5",
+            "RewardsWriter.6",
+            "RewardsWriter.7",
+            "RewardsWriter.8",
+            "RewardsWriter.9",
+            "RewardsWriter.10",
+            "RewardsWriter.11",
+            "RewardsWriter.16",
+            "RewardsWriter.17",
+            "RewardsWriter.18",
+            "RewardsWriter.19",
+            "RewardsWriter.21",
+            "RewardsWriter.22",
+            "RewardsWriter.23",
+            "RewardsWriter.24",
+            "RewardsWriter.25",
+            "RewardsWriter.26",
+            "RewardsWriter.27",
+            "RewardsWriter.28",
+            "RewardsWriter.29",
+            "RewardsWriter.30",
+            "RewardsWriter.31",
+            "RewardsWriter.32",
+            "RewardsWriter.33",
+            "RewardsWriter.36",
+            "RewardsWriter.37",
+            "RewardsWriter.38",
+            "RewardsWriter.39",
+            "RewardsWriter.40",
+            "RewardsWriter.41",
+            "RewardsWriter.43",
+            "RewardsWriter.44",
+            "RewardsWriter.45",
+            "RewardsWriter.48",
+            "RewardsWriter.49",
+            "RewardsWriter.50",
+            "StatusReport.4",
+            "StatusReport.5",
+            "StatusReport.6",
+            "StatusReport.7",
+            "StatusReport.8",
+            "StatusReport.9",
+            "StatusReport.10",
+            "StatusReport.11",
+            "StatusReport.12"
+          ],
+          "more": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens in more cases than today",
+          "less": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens in fewer cases than today",
+          "holds": [
+            "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens at most when !(previousReport == null) && !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")",
+            "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens at least when !(previousReport == null) && !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+          ]
+        },
+        {
+          "kind": "reason",
+          "line": "Rules.20",
+          "choice": "If the previous report's condition was not 'dirty' and the new report's condition is 'dirty', the user earns points for reporting a dirty fridge.",
+          "code": "if (!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")) {",
+          "checks": [
+            {
+              "kind": "condition",
+              "file": "Rules",
+              "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+              "conditions": [
+                "!(previousReport == null)",
+                "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+              ],
+              "never": "more"
+            },
+            {
+              "kind": "condition",
+              "file": "Rules",
+              "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+              "conditions": [
+                "!(previousReport == null)",
+                "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+              ],
+              "never": "fewer"
+            }
+          ],
+          "seen": [
+            "Rules.4",
+            "Rules.5",
+            "Rules.6",
+            "Rules.7",
+            "Rules.8",
+            "Rules.9",
+            "Rules.11",
+            "Rules.12",
+            "Rules.14",
+            "Rules.15",
+            "Rules.17",
+            "Rules.18",
+            "Rules.21",
+            "Rules.23",
+            "Rules.24",
+            "ActionType.4",
+            "ActionType.5",
+            "ActionType.6",
+            "ActionType.7",
+            "ActionType.8",
+            "ActionType.9",
+            "ActionType.10",
+            "RewardsConsumer.1",
+            "RewardsConsumer.2",
+            "RewardsConsumer.3",
+            "RewardsConsumer.4",
+            "RewardsConsumer.5",
+            "RewardsConsumer.6",
+            "RewardsConsumer.7",
+            "RewardsConsumer.9",
+            "RewardsConsumer.10",
+            "RewardsWriter.4",
+            "RewardsWriter.5",
+            "RewardsWriter.6",
+            "RewardsWriter.7",
+            "RewardsWriter.8",
+            "RewardsWriter.9",
+            "RewardsWriter.10",
+            "RewardsWriter.11",
+            "RewardsWriter.16",
+            "RewardsWriter.17",
+            "RewardsWriter.18",
+            "RewardsWriter.19",
+            "RewardsWriter.21",
+            "RewardsWriter.22",
+            "RewardsWriter.23",
+            "RewardsWriter.24",
+            "RewardsWriter.25",
+            "RewardsWriter.26",
+            "RewardsWriter.27",
+            "RewardsWriter.28",
+            "RewardsWriter.29",
+            "RewardsWriter.30",
+            "RewardsWriter.31",
+            "RewardsWriter.32",
+            "RewardsWriter.33",
+            "RewardsWriter.36",
+            "RewardsWriter.37",
+            "RewardsWriter.38",
+            "RewardsWriter.39",
+            "RewardsWriter.40",
+            "RewardsWriter.41",
+            "RewardsWriter.43",
+            "RewardsWriter.44",
+            "RewardsWriter.45",
+            "RewardsWriter.48",
+            "RewardsWriter.49",
+            "RewardsWriter.50",
+            "StatusReport.4",
+            "StatusReport.5",
+            "StatusReport.6",
+            "StatusReport.7",
+            "StatusReport.8",
+            "StatusReport.9",
+            "StatusReport.10",
+            "StatusReport.11",
+            "StatusReport.12"
+          ],
+          "more": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens in more cases than today",
+          "less": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens in fewer cases than today",
+          "holds": [
+            "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens at most when !(previousReport == null) && !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")",
+            "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens at least when !(previousReport == null) && !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+          ]
+        }
+      ],
+      "dropped": [
+        "\"The user earns points for reporting a dirty fridge only once, even if they report it multiple times.\" (Rules.20): no state is set and nothing ends here, so later code can't be checked against it",
+        "\"The user earns points for reporting a dirty fridge only once, even if they report it multiple times.\" (Rules.21): no state is set and nothing ends here, so later code can't be checked against it",
+        "the rule \"If the previous report's condition was not 'dirty' and the new report's condition is 'dirty', the user earns points for reporting a dirty fridge.\": \"s condition was not \" does not stand in the code"
+      ],
+      "asked": [
+        {
+          "topic": {
+            "kind": "reason",
+            "line": "Rules.20",
+            "choice": "If the previous report's condition was not 'dirty' and the new report's condition is 'dirty', the user earns points for reporting a dirty fridge.",
+            "code": "if (!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")) {",
+            "checks": [
+              {
+                "kind": "condition",
+                "file": "Rules",
+                "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+                "conditions": [
+                  "!(previousReport == null)",
+                  "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+                ],
+                "never": "more"
+              },
+              {
+                "kind": "condition",
+                "file": "Rules",
+                "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+                "conditions": [
+                  "!(previousReport == null)",
+                  "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+                ],
+                "never": "fewer"
+              }
+            ],
+            "seen": [
+              "Rules.4",
+              "Rules.5",
+              "Rules.6",
+              "Rules.7",
+              "Rules.8",
+              "Rules.9",
+              "Rules.11",
+              "Rules.12",
+              "Rules.14",
+              "Rules.15",
+              "Rules.17",
+              "Rules.18",
+              "Rules.21",
+              "Rules.23",
+              "Rules.24",
+              "ActionType.4",
+              "ActionType.5",
+              "ActionType.6",
+              "ActionType.7",
+              "ActionType.8",
+              "ActionType.9",
+              "ActionType.10",
+              "RewardsConsumer.1",
+              "RewardsConsumer.2",
+              "RewardsConsumer.3",
+              "RewardsConsumer.4",
+              "RewardsConsumer.5",
+              "RewardsConsumer.6",
+              "RewardsConsumer.7",
+              "RewardsConsumer.9",
+              "RewardsConsumer.10",
+              "RewardsWriter.4",
+              "RewardsWriter.5",
+              "RewardsWriter.6",
+              "RewardsWriter.7",
+              "RewardsWriter.8",
+              "RewardsWriter.9",
+              "RewardsWriter.10",
+              "RewardsWriter.11",
+              "RewardsWriter.16",
+              "RewardsWriter.17",
+              "RewardsWriter.18",
+              "RewardsWriter.19",
+              "RewardsWriter.21",
+              "RewardsWriter.22",
+              "RewardsWriter.23",
+              "RewardsWriter.24",
+              "RewardsWriter.25",
+              "RewardsWriter.26",
+              "RewardsWriter.27",
+              "RewardsWriter.28",
+              "RewardsWriter.29",
+              "RewardsWriter.30",
+              "RewardsWriter.31",
+              "RewardsWriter.32",
+              "RewardsWriter.33",
+              "RewardsWriter.36",
+              "RewardsWriter.37",
+              "RewardsWriter.38",
+              "RewardsWriter.39",
+              "RewardsWriter.40",
+              "RewardsWriter.41",
+              "RewardsWriter.43",
+              "RewardsWriter.44",
+              "RewardsWriter.45",
+              "RewardsWriter.48",
+              "RewardsWriter.49",
+              "RewardsWriter.50",
+              "StatusReport.4",
+              "StatusReport.5",
+              "StatusReport.6",
+              "StatusReport.7",
+              "StatusReport.8",
+              "StatusReport.9",
+              "StatusReport.10",
+              "StatusReport.11",
+              "StatusReport.12"
+            ],
+            "more": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens in more cases than today",
+            "less": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens in fewer cases than today",
+            "holds": [
+              "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens at most when !(previousReport == null) && !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")",
+              "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens at least when !(previousReport == null) && !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+            ]
+          },
+          "question": "A user earns points for reporting a dirty fridge. Why is this important?",
+          "answers": [
+            {
+              "label": "Users might report a dirty fridge multiple times, leading to unnecessary points and potential fraud.",
+              "mustHold": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens at most when !(previousReport == null) && !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")",
+              "check": {
+                "kind": "condition",
+                "file": "Rules",
+                "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+                "conditions": [
+                  "!(previousReport == null)",
+                  "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+                ],
+                "never": "more"
+              },
+              "evidence": [
+                "Rules.20: if (!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")) {",
+                "Rules.21: awards.add(ActionType.FRIDGE_REPORTED_DIRTY);"
+              ],
+              "today": "holds",
+              "todayWhy": "it happens under the same conditions",
+              "against": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens in more cases than today"
+            },
+            {
+              "label": "Users might miss out on points for reporting a dirty fridge, reducing their motivation to report issues.",
+              "mustHold": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens at least when !(previousReport == null) && !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")",
+              "check": {
+                "kind": "condition",
+                "file": "Rules",
+                "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+                "conditions": [
+                  "!(previousReport == null)",
+                  "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+                ],
+                "never": "fewer"
+              },
+              "evidence": [
+                "Rules.20: if (!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")) {",
+                "Rules.21: awards.add(ActionType.FRIDGE_REPORTED_DIRTY);"
+              ],
+              "today": "holds",
+              "todayWhy": "it happens under the same conditions",
+              "against": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens in fewer cases than today"
+            },
+            {
+              "label": "Both of these",
+              "mustHold": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens at most when !(previousReport == null) && !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\"). awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens at least when !(previousReport == null) && !previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")",
+              "check": [
+                {
+                  "kind": "condition",
+                  "file": "Rules",
+                  "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+                  "conditions": [
+                    "!(previousReport == null)",
+                    "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+                  ],
+                  "never": "more"
+                },
+                {
+                  "kind": "condition",
+                  "file": "Rules",
+                  "statement": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);",
+                  "conditions": [
+                    "!(previousReport == null)",
+                    "!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")"
+                  ],
+                  "never": "fewer"
+                }
+              ],
+              "evidence": [
+                "Rules.20: if (!previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"dirty\")) {",
+                "Rules.21: awards.add(ActionType.FRIDGE_REPORTED_DIRTY);"
+              ],
+              "today": "holds",
+              "todayWhy": "it happens under the same conditions",
+              "against": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens in more cases than today, or awards.add(ActionType.FRIDGE_REPORTED_DIRTY) happens in fewer cases than today"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true,
+            "checks": true
+          }
+        }
+      ],
+      "refused": []
+    },
+    {
+      "id": "contract-reopened",
+      "changed": [
+        "ContractFlow.11",
+        "ContractFlow.12",
+        "ContractFlow.13",
+        "ContractFlow.15",
+        "ContractFlow.16"
+      ],
+      "facts": [
+        {
+          "line": "ContractFlow.4",
+          "rule": "A contract can only be signed if its state is 'REVIEWED'.",
+          "code": "if (!\"REVIEWED\".equals(contract.getState())) {",
+          "evidence": [
+            "ContractFlow.4: if (!\"REVIEWED\".equals(contract.getState())) {",
+            "ContractFlow.7: contract.setSignedBy(name);"
+          ],
+          "check": {
+            "kind": "condition",
+            "file": "ContractFlow",
+            "statement": "contract.setSignedBy(name);",
+            "conditions": [
+              "!(!\"REVIEWED\".equals(contract.getState()))"
+            ],
+            "never": "other"
+          },
+          "confirmed": false
+        },
+        {
+          "line": "ContractFlow.12",
+          "rule": "A contract cannot be reopened if its state is 'ARCHIVED'.",
+          "code": "if (\"ARCHIVED\".equals(contract.getState())) {",
+          "evidence": [
+            "ContractFlow.12: if (\"ARCHIVED\".equals(contract.getState())) {",
+            "ContractFlow.15: contract.setState(\"DRAFT\");"
+          ],
+          "check": {
+            "kind": "condition",
+            "file": "ContractFlow",
+            "statement": "contract.setState(\"DRAFT\");",
+            "conditions": [
+              "!(\"ARCHIVED\".equals(contract.getState()))"
+            ],
+            "never": "other"
+          },
+          "confirmed": false
+        }
+      ],
+      "topics": [
+        {
+          "kind": "open",
+          "line": "ContractFlow.13",
+          "ending": "is refused",
+          "situation": "A person tries to reopen a contract that is in the 'ARCHIVED' state.",
+          "who": "The person attempting to reopen the contract",
+          "next": "The person is notified that the contract cannot be reopened.",
+          "handledAt": "nobody",
+          "searchFor": "archived",
+          "code": "throw new IllegalStateException(\"archived\");",
+          "event": {
+            "file": "ContractFlow",
+            "method": "reopen",
+            "row": "throw new IllegalStateException(\"archived\");",
+            "line": "ContractFlow.13",
+            "says": "ContractFlow.reopen ends with: throw new IllegalStateException(\"archived\")"
+          },
+          "actions": [
+            "sign",
+            "save",
+            "reopen"
+          ],
+          "isNew": true,
+          "checked": true,
+          "notes": [
+            "These files do not show who uses this."
+          ],
+          "found": []
+        },
+        {
+          "kind": "reason",
+          "line": "ContractFlow.12",
+          "choice": "A contract cannot be reopened if its state is 'ARCHIVED'.",
+          "code": "if (\"ARCHIVED\".equals(contract.getState())) {",
+          "checks": [
+            {
+              "kind": "condition",
+              "file": "ContractFlow",
+              "statement": "contract.setState(\"DRAFT\");",
+              "conditions": [
+                "!(\"ARCHIVED\".equals(contract.getState()))"
+              ],
+              "never": "more"
+            },
+            {
+              "kind": "condition",
+              "file": "ContractFlow",
+              "statement": "contract.setState(\"DRAFT\");",
+              "conditions": [
+                "!(\"ARCHIVED\".equals(contract.getState()))"
+              ],
+              "never": "fewer"
+            }
+          ],
+          "seen": [
+            "ContractFlow.1",
+            "ContractFlow.2",
+            "ContractFlow.3",
+            "ContractFlow.4",
+            "ContractFlow.5",
+            "ContractFlow.7",
+            "ContractFlow.8",
+            "ContractFlow.9",
+            "ContractFlow.11",
+            "ContractFlow.13",
+            "ContractFlow.15",
+            "ContractFlow.16",
+            "Contract.1",
+            "Contract.2",
+            "Contract.3"
+          ],
+          "more": "contract.setState(\"DRAFT\") happens in more cases than today",
+          "less": "contract.setState(\"DRAFT\") happens in fewer cases than today",
+          "holds": [
+            "contract.setState(\"DRAFT\") happens at most when !(\"ARCHIVED\".equals(contract.getState()))",
+            "contract.setState(\"DRAFT\") happens at least when !(\"ARCHIVED\".equals(contract.getState()))"
+          ]
+        },
+        {
+          "kind": "open",
+          "line": "ContractFlow.5",
+          "ending": "is refused",
+          "situation": "A person tries to sign a contract that is not in the 'REVIEWED' state.",
+          "who": "The person attempting to sign the contract",
+          "next": "The person is notified that the contract cannot be signed.",
+          "handledAt": "nobody",
+          "searchFor": "not reviewed",
+          "code": "throw new IllegalStateException(\"not reviewed\");",
+          "event": {
+            "file": "ContractFlow",
+            "method": "sign",
+            "row": "throw new IllegalStateException(\"not reviewed\");",
+            "line": "ContractFlow.5",
+            "says": "ContractFlow.sign ends with: throw new IllegalStateException(\"not reviewed\")"
+          },
+          "actions": [
+            "sign",
+            "save",
+            "reopen"
+          ],
+          "isNew": false,
+          "checked": true,
+          "notes": [
+            "These files do not show who uses this."
+          ],
+          "found": []
+        }
+      ],
+      "dropped": [],
+      "asked": [
+        {
+          "topic": {
+            "kind": "open",
+            "line": "ContractFlow.13",
+            "ending": "is refused",
+            "situation": "A person tries to reopen a contract that is in the 'ARCHIVED' state.",
+            "who": "The person attempting to reopen the contract",
+            "next": "The person is notified that the contract cannot be reopened.",
+            "handledAt": "nobody",
+            "searchFor": "archived",
+            "code": "throw new IllegalStateException(\"archived\");",
+            "event": {
+              "file": "ContractFlow",
+              "method": "reopen",
+              "row": "throw new IllegalStateException(\"archived\");",
+              "line": "ContractFlow.13",
+              "says": "ContractFlow.reopen ends with: throw new IllegalStateException(\"archived\")"
+            },
+            "actions": [
+              "sign",
+              "save",
+              "reopen"
+            ],
+            "isNew": true,
+            "checked": true,
+            "notes": [
+              "These files do not show who uses this."
+            ],
+            "found": []
+          },
+          "question": "A person tries to reopen a contract that is in the 'ARCHIVED' state. They are notified that the contract cannot be reopened. What happens next?",
+          "answers": [
+            {
+              "label": "The person is notified that the contract cannot be reopened",
+              "mustHold": "When ContractFlow.reopen ends with: throw new IllegalStateException(\"archived\"), some code takes care of it",
+              "check": {
+                "kind": "after",
+                "event": {
+                  "file": "ContractFlow",
+                  "method": "reopen",
+                  "row": "throw new IllegalStateException(\"archived\");",
+                  "line": "ContractFlow.13",
+                  "says": "ContractFlow.reopen ends with: throw new IllegalStateException(\"archived\")"
+                },
+                "must": "happens",
+                "known": []
+              },
+              "evidence": [
+                "ContractFlow.13: throw new IllegalStateException(\"archived\");"
+              ],
+              "today": "not built yet",
+              "todayWhy": "nothing takes care of it"
+            },
+            {
+              "label": "The contract is moved to a different state",
+              "mustHold": "When ContractFlow.reopen ends with: throw new IllegalStateException(\"archived\"), reopen is called",
+              "check": {
+                "kind": "after",
+                "event": {
+                  "file": "ContractFlow",
+                  "method": "reopen",
+                  "row": "throw new IllegalStateException(\"archived\");",
+                  "line": "ContractFlow.13",
+                  "says": "ContractFlow.reopen ends with: throw new IllegalStateException(\"archived\")"
+                },
+                "must": "happens",
+                "action": "reopen"
+              },
+              "evidence": [
+                "ContractFlow.13: throw new IllegalStateException(\"archived\");"
+              ],
+              "today": "not built yet",
+              "todayWhy": "nothing calls reopen after it"
+            }
+          ],
+          "marks": {
+            "obvious": true,
+            "worth": true,
+            "answers": true,
+            "checks": true
+          }
+        },
+        {
+          "topic": {
+            "kind": "reason",
+            "line": "ContractFlow.12",
+            "choice": "A contract cannot be reopened if its state is 'ARCHIVED'.",
+            "code": "if (\"ARCHIVED\".equals(contract.getState())) {",
+            "checks": [
+              {
+                "kind": "condition",
+                "file": "ContractFlow",
+                "statement": "contract.setState(\"DRAFT\");",
+                "conditions": [
+                  "!(\"ARCHIVED\".equals(contract.getState()))"
+                ],
+                "never": "more"
+              },
+              {
+                "kind": "condition",
+                "file": "ContractFlow",
+                "statement": "contract.setState(\"DRAFT\");",
+                "conditions": [
+                  "!(\"ARCHIVED\".equals(contract.getState()))"
+                ],
+                "never": "fewer"
+              }
+            ],
+            "seen": [
+              "ContractFlow.1",
+              "ContractFlow.2",
+              "ContractFlow.3",
+              "ContractFlow.4",
+              "ContractFlow.5",
+              "ContractFlow.7",
+              "ContractFlow.8",
+              "ContractFlow.9",
+              "ContractFlow.11",
+              "ContractFlow.13",
+              "ContractFlow.15",
+              "ContractFlow.16",
+              "Contract.1",
+              "Contract.2",
+              "Contract.3"
+            ],
+            "more": "contract.setState(\"DRAFT\") happens in more cases than today",
+            "less": "contract.setState(\"DRAFT\") happens in fewer cases than today",
+            "holds": [
+              "contract.setState(\"DRAFT\") happens at most when !(\"ARCHIVED\".equals(contract.getState()))",
+              "contract.setState(\"DRAFT\") happens at least when !(\"ARCHIVED\".equals(contract.getState()))"
+            ]
+          },
+          "question": "Why can't a contract be reopened if its state is 'ARCHIVED'?",
+          "answers": [
+            {
+              "label": "Reopening archived contracts could lead to confusion and data inconsistency.",
+              "mustHold": "contract.setState(\"DRAFT\") happens at most when !(\"ARCHIVED\".equals(contract.getState()))",
+              "check": {
+                "kind": "condition",
+                "file": "ContractFlow",
+                "statement": "contract.setState(\"DRAFT\");",
+                "conditions": [
+                  "!(\"ARCHIVED\".equals(contract.getState()))"
+                ],
+                "never": "more"
+              },
+              "evidence": [
+                "ContractFlow.12: if (\"ARCHIVED\".equals(contract.getState())) {",
+                "ContractFlow.13: throw new IllegalStateException(\"archived\");"
+              ],
+              "today": "holds",
+              "todayWhy": "it happens under the same conditions",
+              "against": "contract.setState(\"DRAFT\") happens in more cases than today"
+            },
+            {
+              "label": "Allowing reopening might prevent important finalization steps from being revisited.",
+              "mustHold": "contract.setState(\"DRAFT\") happens at least when !(\"ARCHIVED\".equals(contract.getState()))",
+              "check": {
+                "kind": "condition",
+                "file": "ContractFlow",
+                "statement": "contract.setState(\"DRAFT\");",
+                "conditions": [
+                  "!(\"ARCHIVED\".equals(contract.getState()))"
+                ],
+                "never": "fewer"
+              },
+              "evidence": [
+                "ContractFlow.12: if (\"ARCHIVED\".equals(contract.getState())) {",
+                "ContractFlow.13: throw new IllegalStateException(\"archived\");"
+              ],
+              "today": "holds",
+              "todayWhy": "it happens under the same conditions",
+              "against": "contract.setState(\"DRAFT\") happens in fewer cases than today"
+            },
+            {
+              "label": "Both of these",
+              "mustHold": "contract.setState(\"DRAFT\") happens at most when !(\"ARCHIVED\".equals(contract.getState())). contract.setState(\"DRAFT\") happens at least when !(\"ARCHIVED\".equals(contract.getState()))",
+              "check": [
+                {
+                  "kind": "condition",
+                  "file": "ContractFlow",
+                  "statement": "contract.setState(\"DRAFT\");",
+                  "conditions": [
+                    "!(\"ARCHIVED\".equals(contract.getState()))"
+                  ],
+                  "never": "more"
+                },
+                {
+                  "kind": "condition",
+                  "file": "ContractFlow",
+                  "statement": "contract.setState(\"DRAFT\");",
+                  "conditions": [
+                    "!(\"ARCHIVED\".equals(contract.getState()))"
+                  ],
+                  "never": "fewer"
+                }
+              ],
+              "evidence": [
+                "ContractFlow.12: if (\"ARCHIVED\".equals(contract.getState())) {",
+                "ContractFlow.13: throw new IllegalStateException(\"archived\");"
+              ],
+              "today": "holds",
+              "todayWhy": "it happens under the same conditions",
+              "against": "contract.setState(\"DRAFT\") happens in more cases than today, or contract.setState(\"DRAFT\") happens in fewer cases than today"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true,
+            "checks": true
+          }
+        }
+      ],
+      "refused": []
+    },
+    {
+      "id": "messages-throttled",
+      "changed": [
+        "NotifyClient.1",
+        "NotifyClient.2",
+        "NotifyClient.3",
+        "NotifyClient.4",
+        "NotifyClient.5",
+        "NotifyClient.6",
+        "NotifyClient.8",
+        "NotifyClient.9",
+        "NotifyClient.10",
+        "NotifyClient.12",
+        "NotifyClient.13",
+        "NotifyClient.14",
+        "NotifyClient.15",
+        "NotifyClient.16"
+      ],
+      "facts": [
+        {
+          "line": "NotifyClient.14",
+          "rule": "If the semaphore slot is available, the message is sent to the user.",
+          "code": "return true;",
+          "evidence": [
+            "NotifyClient.14: return true;"
+          ],
+          "check": {
+            "kind": "condition",
+            "file": "NotifyClient",
+            "statement": "return true;",
+            "conditions": [
+              "!(!slots.tryAcquire())"
+            ],
+            "never": "other"
+          },
+          "confirmed": false
+        },
+        {
+          "line": "NotifyClient.10",
+          "rule": "If the semaphore slot is not available, the message is not sent to the user.",
+          "code": "return false;",
+          "evidence": [
+            "NotifyClient.10: return false;"
+          ],
+          "check": {
+            "kind": "condition",
+            "file": "NotifyClient",
+            "statement": "return false;",
+            "conditions": [
+              "!slots.tryAcquire()"
+            ],
+            "never": "other"
+          },
+          "confirmed": false
+        }
+      ],
+      "topics": [
+        {
+          "kind": "open",
+          "line": "NotifyClient.9",
+          "ending": "fails",
+          "situation": "A user tries to send a message when all semaphore slots are occupied.",
+          "who": "The user",
+          "next": "The user receives a notification that the message could not be sent.",
+          "handledAt": "nobody",
+          "searchFor": "NO_SEMAPHORE_SLOT",
+          "code": "if (!slots.tryAcquire()) {",
+          "event": {
+            "file": "NotifyClient",
+            "method": "send",
+            "row": "return false;",
+            "line": "NotifyClient.10",
+            "says": "NotifyClient.send ends with: return false"
+          },
+          "actions": [
+            "send",
+            "tryAcquire",
+            "release",
+            "remind"
+          ],
+          "isNew": true,
+          "checked": true,
+          "notes": [
+            "Reminders.5 (client.send(user, \"Please check your fridge today\");) uses this, but does not notice when it ends this way."
+          ],
+          "found": []
+        },
+        {
+          "kind": "reason",
+          "line": "NotifyClient.9",
+          "choice": "If the semaphore slot is not available, the message is not sent to the user.",
+          "code": "if (!slots.tryAcquire()) {",
+          "checks": [
+            {
+              "kind": "condition",
+              "file": "NotifyClient",
+              "statement": "gateway.send(user, text);",
+              "conditions": [
+                "!(!slots.tryAcquire())"
+              ],
+              "never": "more"
+            },
+            {
+              "kind": "condition",
+              "file": "NotifyClient",
+              "statement": "gateway.send(user, text);",
+              "conditions": [
+                "!(!slots.tryAcquire())"
+              ],
+              "never": "fewer"
+            }
+          ],
+          "seen": [
+            "NotifyClient.1",
+            "NotifyClient.2",
+            "NotifyClient.3",
+            "NotifyClient.4",
+            "NotifyClient.5",
+            "NotifyClient.6",
+            "NotifyClient.8",
+            "NotifyClient.10",
+            "NotifyClient.12",
+            "NotifyClient.13",
+            "NotifyClient.14",
+            "NotifyClient.15",
+            "NotifyClient.16",
+            "Reminders.1",
+            "Reminders.2",
+            "Reminders.3",
+            "Reminders.4",
+            "Reminders.5"
+          ],
+          "more": "gateway.send(user, text) happens in more cases than today",
+          "less": "gateway.send(user, text) happens in fewer cases than today",
+          "holds": [
+            "gateway.send(user, text) happens at most when slots.tryAcquire()",
+            "gateway.send(user, text) happens at least when slots.tryAcquire()"
+          ]
+        },
+        {
+          "kind": "reason",
+          "line": "NotifyClient.9",
+          "choice": "If the semaphore slot is not available, the message is not sent to the user.",
+          "code": "if (!slots.tryAcquire()) {",
+          "checks": [
+            {
+              "kind": "condition",
+              "file": "NotifyClient",
+              "statement": "gateway.send(user, text);",
+              "conditions": [
+                "!(!slots.tryAcquire())"
+              ],
+              "never": "more"
+            },
+            {
+              "kind": "condition",
+              "file": "NotifyClient",
+              "statement": "gateway.send(user, text);",
+              "conditions": [
+                "!(!slots.tryAcquire())"
+              ],
+              "never": "fewer"
+            }
+          ],
+          "seen": [
+            "NotifyClient.1",
+            "NotifyClient.2",
+            "NotifyClient.3",
+            "NotifyClient.4",
+            "NotifyClient.5",
+            "NotifyClient.6",
+            "NotifyClient.8",
+            "NotifyClient.10",
+            "NotifyClient.12",
+            "NotifyClient.13",
+            "NotifyClient.14",
+            "NotifyClient.15",
+            "NotifyClient.16",
+            "Reminders.1",
+            "Reminders.2",
+            "Reminders.3",
+            "Reminders.4",
+            "Reminders.5"
+          ],
+          "more": "gateway.send(user, text) happens in more cases than today",
+          "less": "gateway.send(user, text) happens in fewer cases than today",
+          "holds": [
+            "gateway.send(user, text) happens at most when slots.tryAcquire()",
+            "gateway.send(user, text) happens at least when slots.tryAcquire()"
+          ]
+        }
+      ],
+      "dropped": [],
+      "asked": [
+        {
+          "topic": {
+            "kind": "reason",
+            "line": "NotifyClient.9",
+            "choice": "If the semaphore slot is not available, the message is not sent to the user.",
+            "code": "if (!slots.tryAcquire()) {",
+            "checks": [
+              {
+                "kind": "condition",
+                "file": "NotifyClient",
+                "statement": "gateway.send(user, text);",
+                "conditions": [
+                  "!(!slots.tryAcquire())"
+                ],
+                "never": "more"
+              },
+              {
+                "kind": "condition",
+                "file": "NotifyClient",
+                "statement": "gateway.send(user, text);",
+                "conditions": [
+                  "!(!slots.tryAcquire())"
+                ],
+                "never": "fewer"
+              }
+            ],
+            "seen": [
+              "NotifyClient.1",
+              "NotifyClient.2",
+              "NotifyClient.3",
+              "NotifyClient.4",
+              "NotifyClient.5",
+              "NotifyClient.6",
+              "NotifyClient.8",
+              "NotifyClient.10",
+              "NotifyClient.12",
+              "NotifyClient.13",
+              "NotifyClient.14",
+              "NotifyClient.15",
+              "NotifyClient.16",
+              "Reminders.1",
+              "Reminders.2",
+              "Reminders.3",
+              "Reminders.4",
+              "Reminders.5"
+            ],
+            "more": "gateway.send(user, text) happens in more cases than today",
+            "less": "gateway.send(user, text) happens in fewer cases than today",
+            "holds": [
+              "gateway.send(user, text) happens at most when slots.tryAcquire()",
+              "gateway.send(user, text) happens at least when slots.tryAcquire()"
+            ]
+          },
+          "question": "The semaphore limits how many messages can be sent at once. Why is this limit necessary?",
+          "answers": [
+            {
+              "label": "The system overloads, causing delays and potential failures",
+              "mustHold": "gateway.send(user, text) happens at most when slots.tryAcquire()",
+              "check": {
+                "kind": "condition",
+                "file": "NotifyClient",
+                "statement": "gateway.send(user, text);",
+                "conditions": [
+                  "!(!slots.tryAcquire())"
+                ],
+                "never": "more"
+              },
+              "evidence": [
+                "NotifyClient.9: if (!slots.tryAcquire()) {",
+                "NotifyClient.13: gateway.send(user, text);"
+              ],
+              "today": "holds",
+              "todayWhy": "it happens under the same conditions",
+              "against": "gateway.send(user, text) happens in more cases than today"
+            },
+            {
+              "label": "Messages are sent too slowly, causing user frustration",
+              "mustHold": "gateway.send(user, text) happens at least when slots.tryAcquire()",
+              "check": {
+                "kind": "condition",
+                "file": "NotifyClient",
+                "statement": "gateway.send(user, text);",
+                "conditions": [
+                  "!(!slots.tryAcquire())"
+                ],
+                "never": "fewer"
+              },
+              "evidence": [
+                "NotifyClient.9: if (!slots.tryAcquire()) {",
+                "NotifyClient.13: gateway.send(user, text);"
+              ],
+              "today": "holds",
+              "todayWhy": "it happens under the same conditions",
+              "against": "gateway.send(user, text) happens in fewer cases than today"
+            },
+            {
+              "label": "Both of these",
+              "mustHold": "gateway.send(user, text) happens at most when slots.tryAcquire(). gateway.send(user, text) happens at least when slots.tryAcquire()",
+              "check": [
+                {
+                  "kind": "condition",
+                  "file": "NotifyClient",
+                  "statement": "gateway.send(user, text);",
+                  "conditions": [
+                    "!(!slots.tryAcquire())"
+                  ],
+                  "never": "more"
+                },
+                {
+                  "kind": "condition",
+                  "file": "NotifyClient",
+                  "statement": "gateway.send(user, text);",
+                  "conditions": [
+                    "!(!slots.tryAcquire())"
+                  ],
+                  "never": "fewer"
+                }
+              ],
+              "evidence": [
+                "NotifyClient.9: if (!slots.tryAcquire()) {",
+                "NotifyClient.13: gateway.send(user, text);"
+              ],
+              "today": "holds",
+              "todayWhy": "it happens under the same conditions",
+              "against": "gateway.send(user, text) happens in more cases than today, or gateway.send(user, text) happens in fewer cases than today"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true,
+            "checks": true
+          }
+        }
+      ],
+      "refused": [
+        {
+          "topic": {
+            "kind": "open",
+            "line": "NotifyClient.9",
+            "ending": "fails",
+            "situation": "A user tries to send a message when all semaphore slots are occupied.",
+            "who": "The user",
+            "next": "The user receives a notification that the message could not be sent.",
+            "handledAt": "nobody",
+            "searchFor": "NO_SEMAPHORE_SLOT",
+            "code": "if (!slots.tryAcquire()) {",
+            "event": {
+              "file": "NotifyClient",
+              "method": "send",
+              "row": "return false;",
+              "line": "NotifyClient.10",
+              "says": "NotifyClient.send ends with: return false"
+            },
+            "actions": [
+              "send",
+              "tryAcquire",
+              "release",
+              "remind"
+            ],
+            "isNew": true,
+            "checked": true,
+            "notes": [
+              "Reminders.5 (client.send(user, \"Please check your fridge today\");) uses this, but does not notice when it ends this way."
+            ],
+            "found": []
+          },
+          "reply": {
+            "question": "A user tries to send a message when all semaphore slots are occupied. What happens and to whom, or what must not happen?",
+            "answers": [
+              {
+                "label": "The message is queued and sent later",
+                "action": "something the project does not do yet",
+                "must": "happen"
+              }
+            ]
+          },
+          "problem": "\"The user receives a notification that the message could not be sent\" says that something does not happen, but must is \"happen\". \"The user is told that the message could not be sent\" says that something does not happen, but must is \"happen\""
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "task": "Read this Java project. The file PayoutJob.java was just saved. Follow what its logic means for the people who are affec",
+      "promptLength": 3829,
+      "reply": {
+        "facts": [
+          {
+            "line": "PayoutJob.2",
+            "rule": "A payout can be attempted a maximum of 3 times."
+          },
+          {
+            "line": "PayoutJob.8",
+            "rule": "If a payout is successful, its status is set to 'PAID'."
+          },
+          {
+            "line": "PayoutJob.12",
+            "rule": "If a payout fails after 3 attempts, its status is set to 'FAILED'."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "PayoutJob.10",
+            "ending": "fails",
+            "situation": "A payout is attempted and fails. The payout's attempt count is incremented to 1.",
+            "who": "The person receiving the payout",
+            "next": "The payout is attempted again in the next scheduled run.",
+            "handledAt": "PayoutJob.12",
+            "searchFor": "FAILED"
+          },
+          {
+            "line": "PayoutJob.10",
+            "ending": "fails",
+            "situation": "A payout is attempted twice and fails. The payout's attempt count is incremented to 2.",
+            "who": "The person receiving the payout",
+            "next": "The payout is attempted again in the next scheduled run.",
+            "handledAt": "PayoutJob.12",
+            "searchFor": "FAILED"
+          },
+          {
+            "line": "PayoutJob.10",
+            "ending": "fails",
+            "situation": "A payout is attempted three times and fails. The payout's attempt count is incremented to 3.",
+            "who": "The person receiving the payout",
+            "next": "The payout is marked as 'FAILED' and no further attempts are made.",
+            "handledAt": "PayoutJob.12",
+            "searchFor": "FAILED"
+          }
+        ],
+        "mismatches": [],
+        "choices": [
+          {
+            "line": "PayoutJob.2",
+            "choice": "The maximum number of attempts for a payout is set to 3."
+          }
+        ]
+      },
+      "seconds": 65
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 4038,
+      "reply": {
+        "question": "A payout is attempted and fails. The payout's attempt count is incremented to 1. What happens next?",
+        "answers": [
+          {
+            "label": "The payout is attempted again in the next scheduled run",
+            "action": "pay",
+            "must": "happen"
+          },
+          {
+            "label": "The payout is marked as permanently failed and no further attempts are made",
+            "action": "pay",
+            "must": "never happen"
+          },
+          {
+            "label": "The payout is notified to the person receiving it that the attempt failed",
+            "action": "something the project does not do yet",
+            "must": "happen"
+          }
+        ]
+      },
+      "seconds": 24
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3289,
+      "reply": {
+        "question": "A payout can be attempted a maximum of 3 times. Why is this limit set to 3?",
+        "moreIsHarmful": {
+          "reason": "Too many attempts can lead to excessive bank fees and increased operational costs.",
+          "seenAt": "PayoutJob.11"
+        },
+        "lessIsHarmful": {
+          "reason": "Reducing attempts might cause legitimate payouts to fail, leading to customer dissatisfaction and potential legal issues.",
+          "seenAt": "PayoutJob.11"
+        }
+      },
+      "seconds": 19
+    },
+    {
+      "task": "Read this Java project. The file AlbumService.java was just saved. Follow what its logic means for the people who are af",
+      "promptLength": 3566,
+      "reply": {
+        "facts": [
+          {
+            "line": "AlbumService.5",
+            "rule": "A user can remove a photo if they are the uploader or the album is shared."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "AlbumService.6",
+            "ending": "fails",
+            "situation": "A user tries to remove a photo they are not the uploader of and the album is not shared.",
+            "who": "The user",
+            "next": "The user receives a SecurityException with the message 'not your photo'.",
+            "handledAt": "nobody",
+            "searchFor": "SecurityException"
+          }
+        ],
+        "mismatches": [
+          {
+            "first": "AlbumService.5",
+            "firstSays": "A user can remove a photo if they are the uploader or the album is shared.",
+            "second": "AlbumPage.3",
+            "secondSays": "The delete button is shown if the user is the owner of the album."
+          }
+        ],
+        "choices": [
+          {
+            "line": "AlbumService.5",
+            "choice": "The condition for removing a photo."
+          }
+        ]
+      },
+      "seconds": 33
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3547,
+      "reply": {
+        "example": "A user is the uploader of a photo in a shared album. The system allows them to remove the photo, but the delete button is not shown on the album page.",
+        "question": "A user is the uploader of a photo in a shared album. The system allows them to remove the photo, but the delete button is not shown on the album page. Should this user see the delete button?",
+        "firstRule": {
+          "label": "A user can remove a photo if they are the uploader or the album is shared."
+        },
+        "secondRule": {
+          "label": "The delete button is shown if the user is the owner of the album."
+        },
+        "otherRule": {
+          "label": "The delete button is shown if the user is the uploader or the album is shared.",
+          "uses": [
+            "getUploadedBy",
+            "isShared"
+          ]
+        }
+      },
+      "seconds": 26
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3736,
+      "reply": {
+        "example": "A user who uploaded a photo can remove it, even if the album is shared. However, the delete button is only shown if the user is the owner of the album.",
+        "question": "A user who uploaded a photo can remove it, even if the album is shared. However, the delete button is only shown if the user is the owner of the album. Should this user see the delete button?",
+        "firstRule": {
+          "label": "Users can remove photos if they are the uploader or the album is shared."
+        },
+        "secondRule": {
+          "label": "The delete button is shown if the user is the owner of the album."
+        },
+        "otherRule": {
+          "label": "Users can remove photos if they are the uploader or the album is shared, and the delete button is shown if the",
+          "uses": [
+            "getUploadedBy",
+            "isShared",
+            "getOwnerId"
+          ]
+        }
+      },
+      "seconds": 21
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3764,
+      "reply": {
+        "question": "A user tries to remove a photo they are not the uploader of and the album is not shared. The user receives a SecurityException with the message 'not your photo'. Who is affected? Where?",
+        "answers": [
+          {
+            "label": "The user is notified that they cannot delete the photo",
+            "action": "something the project does not do yet",
+            "must": "happen"
+          },
+          {
+            "label": "The delete button is not shown to the user",
+            "action": "showsDeleteButton",
+            "must": "never happen"
+          },
+          {
+            "label": "The photo is not deleted and no exception is thrown",
+            "action": "delete",
+            "must": "never happen"
+          }
+        ]
+      },
+      "seconds": 24
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3888,
+      "reply": {
+        "question": "A user tries to remove a photo they are not the uploader of and the album is not shared. The user receives a SecurityException with the message 'not your photo'. Who is affected, and what happens to them?",
+        "answers": [
+          {
+            "label": "The user is shown a message that they cannot delete the photo",
+            "action": "something the project does not do yet",
+            "must": "happen"
+          },
+          {
+            "label": "The user is redirected to the album page without any changes",
+            "action": "something the project does not do yet",
+            "must": "happen"
+          },
+          {
+            "label": "The user is logged out of the application",
+            "action": "something the project does not do yet",
+            "must": "happen"
+          }
+        ]
+      },
+      "seconds": 21
+    },
+    {
+      "task": "Read this Java project. The file Rules.java was just saved. Follow what its logic means for the people who are affected.",
+      "promptLength": 8603,
+      "reply": {
+        "facts": [
+          {
+            "line": "Rules.20",
+            "rule": "If the previous report's condition was not 'dirty' and the new report's condition is 'dirty', the user earns points for reporting a dirty fridge."
+          },
+          {
+            "line": "Rules.21",
+            "rule": "The user earns points for reporting a dirty fridge."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "Rules.20",
+            "ending": "fails",
+            "situation": "A user reports a fridge as 'dirty' multiple times in a row.",
+            "who": "The user",
+            "next": "The user earns points for reporting a dirty fridge only once, even if they report it multiple times.",
+            "handledAt": "nobody",
+            "searchFor": "reportedDirtyCount"
+          },
+          {
+            "line": "Rules.21",
+            "ending": "fails",
+            "situation": "A user reports a fridge as 'dirty' multiple times in a row.",
+            "who": "The user",
+            "next": "The user earns points for reporting a dirty fridge only once, even if they report it multiple times.",
+            "handledAt": "nobody",
+            "searchFor": "reportedDirtyCount"
+          }
+        ],
+        "mismatches": [],
+        "choices": [
+          {
+            "line": "Rules.20",
+            "choice": "The condition for earning points for reporting a dirty fridge is not clear."
+          },
+          {
+            "line": "Rules.20",
+            "choice": "The condition for earning points for reporting a dirty fridge is not clear."
+          }
+        ]
+      },
+      "seconds": 56
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 8266,
+      "reply": {
+        "question": "A user earns points for reporting a dirty fridge. Why is this important?",
+        "moreIsHarmful": {
+          "reason": "Users might report a dirty fridge multiple times, leading to unnecessary points and potential fraud.",
+          "seenAt": "Rules.21"
+        },
+        "lessIsHarmful": {
+          "reason": "Users might miss out on points for reporting a dirty fridge, reducing their motivation to report issues.",
+          "seenAt": "Rules.21"
+        }
+      },
+      "seconds": 32
+    },
+    {
+      "task": "Read this Java project. The file ContractFlow.java was just saved. Follow what its logic means for the people who are af",
+      "promptLength": 3529,
+      "reply": {
+        "facts": [
+          {
+            "line": "ContractFlow.4",
+            "rule": "A contract can only be signed if its state is 'REVIEWED'."
+          },
+          {
+            "line": "ContractFlow.12",
+            "rule": "A contract cannot be reopened if its state is 'ARCHIVED'."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "ContractFlow.5",
+            "ending": "is refused",
+            "situation": "A person tries to sign a contract that is not in the 'REVIEWED' state.",
+            "who": "The person attempting to sign the contract",
+            "next": "The person is notified that the contract cannot be signed.",
+            "handledAt": "nobody",
+            "searchFor": "not reviewed"
+          },
+          {
+            "line": "ContractFlow.13",
+            "ending": "is refused",
+            "situation": "A person tries to reopen a contract that is in the 'ARCHIVED' state.",
+            "who": "The person attempting to reopen the contract",
+            "next": "The person is notified that the contract cannot be reopened.",
+            "handledAt": "nobody",
+            "searchFor": "archived"
+          }
+        ],
+        "mismatches": [],
+        "choices": [
+          {
+            "line": "ContractFlow.12",
+            "choice": "The condition to check if a contract is 'ARCHIVED' before reopening it."
+          }
+        ]
+      },
+      "seconds": 40
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3773,
+      "reply": {
+        "question": "A person tries to reopen a contract that is in the 'ARCHIVED' state. They are notified that the contract cannot be reopened. What happens next?",
+        "answers": [
+          {
+            "label": "The person is notified that the contract cannot be reopened",
+            "action": "something the project does not do yet",
+            "must": "happen"
+          },
+          {
+            "label": "The contract is moved to a different state",
+            "action": "reopen",
+            "must": "happen"
+          }
+        ]
+      },
+      "seconds": 24
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3134,
+      "reply": {
+        "question": "Why can't a contract be reopened if its state is 'ARCHIVED'?",
+        "moreIsHarmful": {
+          "reason": "Reopening archived contracts could lead to confusion and data inconsistency.",
+          "seenAt": "ContractFlow.13"
+        },
+        "lessIsHarmful": {
+          "reason": "Allowing reopening might prevent important finalization steps from being revisited.",
+          "seenAt": "ContractFlow.13"
+        }
+      },
+      "seconds": 17
+    },
+    {
+      "task": "Read this Java project. The file NotifyClient.java was just saved. Follow what its logic means for the people who are af",
+      "promptLength": 3815,
+      "reply": {
+        "facts": [
+          {
+            "line": "NotifyClient.14",
+            "rule": "If the semaphore slot is available, the message is sent to the user."
+          },
+          {
+            "line": "NotifyClient.10",
+            "rule": "If the semaphore slot is not available, the message is not sent to the user."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "NotifyClient.9",
+            "ending": "fails",
+            "situation": "A user tries to send a message when all semaphore slots are occupied.",
+            "who": "The user",
+            "next": "The user receives a notification that the message could not be sent.",
+            "handledAt": "nobody",
+            "searchFor": "NO_SEMAPHORE_SLOT"
+          }
+        ],
+        "mismatches": [],
+        "choices": [
+          {
+            "line": "NotifyClient.9",
+            "choice": "The condition to check if the semaphore slot is available."
+          },
+          {
+            "line": "NotifyClient.9",
+            "choice": "The action to take if the semaphore slot is not available."
+          }
+        ]
+      },
+      "seconds": 34
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3965,
+      "reply": {
+        "question": "A user tries to send a message when all semaphore slots are occupied. What happens to the user?",
+        "answers": [
+          {
+            "label": "The user is not notified and the attempt is silently ignored",
+            "action": "send",
+            "must": "never happen"
+          }
+        ]
+      },
+      "seconds": 24
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 4250,
+      "reply": {
+        "question": "A user tries to send a message when all semaphore slots are occupied. What happens and to whom, or what must not happen?",
+        "answers": [
+          {
+            "label": "The message is queued and sent later",
+            "action": "something the project does not do yet",
+            "must": "happen"
+          }
+        ]
+      },
+      "seconds": 18
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3270,
+      "reply": {
+        "question": "The semaphore limits how many messages can be sent at once. Why is this limit necessary?",
+        "moreIsHarmful": {
+          "reason": "The system overloads, causing delays and potential failures",
+          "seenAt": "NotifyClient.13"
+        },
+        "lessIsHarmful": {
+          "reason": "Messages are sent too slowly, causing user frustration",
+          "seenAt": "NotifyClient.13"
+        }
+      },
+      "seconds": 17
+    }
+  ]
+}

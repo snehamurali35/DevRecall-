@@ -31,7 +31,7 @@ function contractOf({ detection, question }, selected, method, file, source) {
     const met = version ? version === "current" : example && selected.expected ? meetsExpectation(example.result, selected.expected) : undefined;
     const rule = selected.requirement.replace(/\.? *Reason: .*$/s, ""), read = met === undefined && standsBehind(scope, rule);
     const rationale = /Reason: (.*)$/s.exec(selected.requirement)?.[1];
-    const fits = process.fits?.[selected.label], now = example ? ` With ${example.inputs} the method ${example.result}.` : "";
+    const looked = selected.check, fits = process.fits?.[selected.label], now = example ? ` With ${example.inputs} the method ${example.result}.` : "";
     return { version: 1, decidedAt: new Date().toISOString(),
         intent: { label: selected.label, rule, ...(rationale ? { rationale } : {}) },
         discovery: { concern: process.concern, question: question.question, explanation: question.explanation, investigation: process.investigation,
@@ -42,7 +42,7 @@ function contractOf({ detection, question }, selected, method, file, source) {
                 ...("outcome" in option && option.outcome ? { outcome: option.outcome } : {}), ...(option.expected ? { expected: option.expected } : {}), ...(option.version ? { implementation: option.version } : {}), ...(process.fits?.[option.label] !== undefined ? { modelSaysImplemented: process.fits[option.label] } : {}) })),
             ...(selected.replaces ? { replaces: selected.replaces } : {}), ...(detection.evidence.change ? { change: detection.evidence.change } : {}) },
         scope,
-        baseline: { assessment: read ? "satisfied" : met === undefined ? "unknown" : met ? "satisfied" : "violated",
+        baseline: looked ? { assessment: looked.today === "holds" ? "satisfied" : looked.today === "unclear" ? "unknown" : "violated", why: `What DevRecall searched for: ${looked.looksFor}. It found that ${looked.why}.` } : { assessment: read ? "satisfied" : met === undefined ? "unknown" : met ? "satisfied" : "violated",
             why: read ? "The statement stood behind exactly this condition." : met === undefined ? "No run of the code shows it." + (fits === undefined ? "" : ` The model read the code as ${fits ? "doing" : "not doing"} this.`) : (met ? "The code did this when it was decided." : "The code did something else when it was decided.") + now },
         implementation: { ...(process.code ? { detail: process.code } : {}), ...(written ? { method: written.text } : {}), ...(placed ? { location: { file, symbol: method.symbol, startLine: placed.startLine, endLine: placed.endLine } } : {}), ...(process.earlier ? { earlier: process.earlier } : {}) } };
 }
@@ -155,6 +155,7 @@ export class DecisionBuilder {
             discoveryContext,
             ...(dataKeys.length ? { dataKeys } : {}),
             ...(contract ? { contract } : {}),
+            ...(selected.intentConfirmed && selected.check ? { check: { checks: selected.check.checks, evidence: selected.check.evidence, held: selected.check.held, files: selected.check.files } } : {}),
             source: {
                 file: relativeFile.split(path.sep).join("/"),
                 symbol: detection.symbol,

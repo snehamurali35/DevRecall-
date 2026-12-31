@@ -34,6 +34,8 @@ export class SemanticVerificationService implements vscode.Disposable {
     private readonly diagnostics = new HistoricalDiagnostics();
     private disposed = false;
     private readonly offered = new Set<string>();
+    /** Notes shown in this session. */
+    private readonly noted = new Set<string>();
     /** Warnings the developer has not settled, by job key. While one is open, nothing else is asked about the changed method. */
     private readonly open = new Map<string, OpenWarning>();
 
@@ -104,6 +106,14 @@ export class SemanticVerificationService implements vscode.Disposable {
             onStep: step => console.log("DevRecall discovery [" + step.method.split(".").pop() + "] " + step.question +
                 (step.code ? "\n  params: " + JSON.stringify(step.params) + "\n--- code ---\n" + step.code + "\n--- end ---" : "") + "\n  result: " + step.outcome)
         };
+    }
+
+    /** Clear rules of the code are saved without a question. They only ever lead to a note. */
+    async recordFacts(root: string, facts: Decision[]): Promise<void> {
+        if (!facts.length) { return; }
+        const { DecisionStore } = await import("core");
+        await new DecisionStore(root).update(decisions => [...decisions, ...facts]);
+        console.log("DevRecall: Read from the code and recorded, not confirmed:", facts.map(fact => fact.requirement));
     }
 
     /** Decisions whose last review reported a possible conflict, or with `established` only those that were not left open. */
@@ -182,7 +192,7 @@ export class SemanticVerificationService implements vscode.Disposable {
             return;
         }
         const { AIProviderFactory, SemanticReviewService, AnalysisToolbox, setAnalysisWorker, planSemanticReviews,
-            fileFingerprint, DecisionStore, semanticDecisionKey, AnalyzerClient, DependencyIndex, eligibleDecision, planDependencyReviews, accessChanged, linkedOnly, outsideTheChange, reviewedMethod, partitionSemanticReviews, locateHistoricalMethod } = await import("core");
+            fileFingerprint, DecisionStore, semanticDecisionKey, AnalyzerClient, DependencyIndex, eligibleDecision, planDependencyReviews, accessChanged, linkedOnly, outsideTheChange, reviewedMethod, partitionSemanticReviews, locateHistoricalMethod, reviewChecks } = await import("core");
         const local = AIProviderFactory.createLocalDiscovery();
         if (!local) {
             return;
@@ -203,9 +213,10 @@ export class SemanticVerificationService implements vscode.Disposable {
         const memory = await new DecisionStore(root).load();
         const plan = planSemanticReviews({ ...output, memory }, root, file);
         let index = this.indexes.get(root);
+        const previous = index?.source(file);
         if (output.analysis.sourceFacts) {
             try {
-                if (!index && memory.decisions.some(eligibleDecision)) {
+                if (!index && memory.decisions.some(d => eligibleDecision(d) || d.check)) {
                     const scan = await new AnalyzerClient(this.analyzerPath).indexProject(root);
                     index = new DependencyIndex(root,scan.sources);
                     this.indexes.set(root,index);
@@ -223,6 +234,21 @@ export class SemanticVerificationService implements vscode.Disposable {
                 console.warn("DevRecall: Dependency index unavailable; direct-file review remains available.",error);
                 index = undefined;
                 this.indexes.delete(root);
+            }
+        }
+        // What the saved checks show in the code is certain. The model only gets what they leave open.
+        let checked: Awaited<ReturnType<typeof reviewChecks>> | undefined;
+        if (index && await isCurrent()) {
+            try {
+                checked = await reviewChecks(plan,memory.decisions,index,root,file,local,previous);
+                if (!await isCurrent()) { return; }
+                if (checked.update) { await new DecisionStore(root).update(checked.update); }
+                for (const note of checked.notes.filter(text => !this.noted.has(text))) {
+                    this.noted.add(note);
+                    void vscode.window.showInformationMessage("DevRecall: " + note);
+                }
+            } catch (error) {
+                console.warn("DevRecall: Saved checks could not be looked up; the usual review remains available.",error);
             }
         }
         const contextCurrent = async (files: string[] = []) => {
@@ -252,6 +278,10 @@ export class SemanticVerificationService implements vscode.Disposable {
         this.diagnostics.reconcile(file,active);
         for (const [key,warning] of this.open) {
             if (warning.file === path.resolve(file) && !active.has(key)) this.open.delete(key);
+            else if (checked?.settled.has(warning.job.decision.id) && !active.has(key)) this.close(key);
+        }
+        for (const [key,entry] of Object.entries(cache)) {
+            if (entry.result && checked?.settled.has(entry.result.decisionId) && !active.has(key)) { delete cache[key]; changedCache = true; }
         }
         this.onWarnings();
         for (const item of plan.unchanged) {
@@ -299,7 +329,7 @@ export class SemanticVerificationService implements vscode.Disposable {
         // Set by the "test generated analysis" launch configuration: review every save, and always investigate.
         const testing = process.env.DEVRECALL_TEST_INVESTIGATION === "1";
         const pending: SemanticReviewJob[] = [];
-        const outside = testing ? new Map<SemanticReviewJob, SemanticReviewJob>() : outsideTheChange(plan.jobs);
+        const outside = testing ? new Map<SemanticReviewJob, SemanticReviewJob>() : outsideTheChange(plan.jobs.filter(job => !checked?.broken.has(job.key)));
         // The effect on the other method is real, so the warning about this change names it.
         for (const [job,about] of outside) {
             const key = linkedOnly(job);
@@ -337,6 +367,15 @@ export class SemanticVerificationService implements vscode.Disposable {
                 continue;
             }
             this.close(job.key);
+            const found = checked?.broken.get(job.key);
+            if (found) {
+                console.log("DevRecall: Read from the code:", JSON.stringify(found,null,2));
+                if (!await jobCurrent(job)) { continue; }
+                await showDiagnostic(job,found);
+                this.present(job,found);
+                mark(job.key,job.snapshotKey,found.status,found);
+                continue;
+            }
             pending.push(job);
         }
         console.log("DevRecall: Historical review plan:", {

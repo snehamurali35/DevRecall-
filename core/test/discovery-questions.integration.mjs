@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { CASES } from "../eval/cases.mjs";
-import { LOGIC_CASES, NEW_REVIEW_CASES, QUESTION_CASES, REVIEW_CASES, SEEN_CASES, SEEN_LOGIC_CASES } from "../eval/question-cases.mjs";
+import { LOGIC_CASES, NEW_REVIEW_CASES, QUESTION_CASES, RAN_REVIEW_CASES, REVIEW_CASES, SEEN_CASES, SEEN_LOGIC_CASES } from "../eval/question-cases.mjs";
 import { prepare } from "../eval/evaluate.mjs";
 import { discover, score } from "../eval/questions.mjs";
 import { DecisionBuilder, topicOf } from "../dist/api.js";
@@ -114,7 +114,7 @@ test("the unseen sample changes are computed; what they ask is left to a real ru
 });
 
 /** The new ones are left to a real run. */
-const SEEN_REVIEW = REVIEW_CASES.filter(item => !NEW_REVIEW_CASES.includes(item));
+const SEEN_REVIEW = REVIEW_CASES.filter(item => ![...RAN_REVIEW_CASES, ...NEW_REVIEW_CASES].includes(item));
 
 /** A choice as the model names it, from the few things a test cares about. */
 const choice = ({ unclear, alternatives, ...item }) => ({ kind: "rule", causedBy: "a customer", moment: unclear, today: { behavior: alternatives[0], gain: "Somebody gains from it." }, others: alternatives.slice(1).map(behavior => ({ behavior, gain: "Somebody gains from it." })), ...item });

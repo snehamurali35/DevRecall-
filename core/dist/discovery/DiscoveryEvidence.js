@@ -80,7 +80,8 @@ export function reviewSignature(output, enabled, root, file) {
         detections: output.analysis.detections.map(d => [d.symbol, d.patternId, d.evidence]),
         methodFingerprints: enabled ? output.analysis.sourceFacts?.methods.map(discoveryFingerprint) : undefined,
         // A newly confirmed or dismissed concern changes the review context.
-        memory: output.memory.decisions.filter(d => path.resolve(root, d.source.file) === path.resolve(root, file)).map(d => [d.id, d.status, d.considerationId, d.source.fingerprint])
+        memory: output.memory.decisions.filter(d => d.status !== "observed" &&
+            path.resolve(root, d.source.file) === path.resolve(root, file)).map(d => [d.id, d.status, d.considerationId, d.source.fingerprint])
     });
 }
 /** Project-local feedback statistics, not a global learned rule or cross-project data. */

@@ -73,13 +73,14 @@ export function evidenceHtml(job: SemanticReviewJob, result: SemanticReviewResul
 ${shown ? `<p><b>Before:</b> ${flow(shown.before, shown.now, "before")}<br><b>Now:</b> ${flow(shown.now, shown.before, "now", shown.before.filter(step => !shown.now.includes(step)))}<br>
 <span class="quiet">Example: ${escape(shown.inputs)}</span></p>` : ""}
 <p><b>Why it matters:</b> ${rich(result.consequence ?? job.decision.consequence)}</p>
+${result.readFromCode ? `<p><b>In the code:</b><br>${result.evidence.map(fact => `<span class="quiet">${fact.kind === "current" ? "Now" : "When you decided"}:</span> <code>${escape(fact.text)}</code>`).join("<br>")}</p>` : ""}
 ${job.alsoAffects?.length ? `<p><b>Also affected:</b> ${job.alsoAffects.map(rich).join("<br>")}</p>` : ""}
 <button id="fix">Fix the code</button><button id="change">Change the decision</button><button id="why">See this decision</button><button id="close">Close</button>
-<p class="quiet">${conflict ? "Assessed by the local model. It can be wrong." : "DevRecall could not rule out a conflict. Your decision may still hold."}</p>
+<p class="quiet">${result.readFromCode ? "Read from the code. The local model was not asked." : conflict ? "Assessed by the local model. It can be wrong." : "DevRecall could not rule out a conflict. Your decision may still hold."}</p>
 `, nonce);
 }
 
-const STATUS: Record<string, string> = { accepted: "In force", superseded: "Replaced by a later decision", dismissed: "Dismissed", unresolved: "Not decided yet" };
+const STATUS: Record<string, string> = { accepted: "In force", superseded: "Replaced by a later decision", dismissed: "Dismissed", unresolved: "Not decided yet", observed: "Read from the code, not confirmed" };
 
 /** Everything that was saved with a decision: what applies, how it came about, the code it is about and what that code did. */
 export function decisionHtml(decision: Decision, others: readonly Decision[], nonce: string): string {

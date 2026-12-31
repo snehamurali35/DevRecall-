@@ -280,6 +280,7 @@ const monitor = new WorkspaceMonitor(
                             isFresh: file => semanticVerification.ensureCurrent(projectRoot,agentIndex,file),
                             onStep: step => console.log("DevRecall agent step:",JSON.stringify(step)),
                             probe: { ...await semanticVerification.discoveryProbe(projectRoot,agentIndex),
+                                checked: true, onFacts: facts => semanticVerification.recordFacts(projectRoot, facts),
                                 onOpen: (symbol, decisions) => { const method = result.analysis.sourceFacts?.methods.find(entry => entry.symbol === symbol); if (method) { automaticQuestions.keepOpen(filePath, symbol, discoveryFingerprint(method), decisions); } } }
                         } : undefined
                     );
@@ -345,6 +346,10 @@ const monitor = new WorkspaceMonitor(
                     );
                 
                     if (!selected) {
+                        continue;
+                    }
+                    if (selected.nothing) {
+                        automaticQuestions.settle(filePath, question);
                         continue;
                     }
                 
@@ -472,6 +477,8 @@ const monitor = new WorkspaceMonitor(
                             "DevRecall: Intent recorded, but the condition could not be verified. " +
                             "It will be checked again when the required context is available."
                         );
+                    } else if (decision.check && selected.check) {
+                        vscode.window.showInformationMessage(`DevRecall: Saved: "${selected.label}". ${selected.currentCodeImpact} Later code is checked for this: ${selected.check.looksFor}.`);
                     } else if (evaluation.status === "UNMONITORED" && notInCodeYet(decision)) {
                         vscode.window.showWarningMessage("DevRecall: Saved as your intent, but the current code doesn't seem to do this yet: " + (decision.requirement ?? decision.reason));
                     } else if (evaluation.status === "UNMONITORED") {

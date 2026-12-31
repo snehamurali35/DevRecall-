@@ -589,7 +589,8 @@ export const LOOKED_INTO = [
     }`) }, edits: [] }
 ];
 
-export const NEW_REVIEW_CASES = [
+/** Ran in the review of 2026-12-31, and looked at since. */
+export const RAN_REVIEW_CASES = [
     { ...base, id: "loan-extended", undecided: true, about: "Lets a reader of a library keep a book for longer.", at: ["LoanDesk", "extend"], requirement: "A book somebody waits for has to come back.",
         files: { ...bean("Loan", { reader: "String", book: "String", extensions: "int", dueDay: "int" }), ...java("LoanDesk", `    private static final int MAX_EXTENSIONS = 2;
     private final LoanRepository loans;
@@ -650,7 +651,55 @@ export const NEW_REVIEW_CASES = [
         if (degrees <= maxDegrees) {
             called = false;
         }
-    }`), edits: [] }
+    }`), edits: [] },
+    { ...base, id: "medicine-refilled", undecided: true, about: "Hands out medicine again that a doctor has prescribed for longer.", at: ["RefillDesk", "refill"], requirement: "Nobody runs out of medicine they need.",
+        files: { ...bean("Prescription", { patient: "String", medicine: "String", refillsLeft: "int", state: "String" }), ...java("RefillDesk", `    private static final int DAYS_PER_PACK = 30;
+    private final PrescriptionRepository prescriptions;
+    private final Pharmacy pharmacy;
+
+    public boolean refill(Prescription prescription, int daysSinceLastPack) {
+        if (daysSinceLastPack < DAYS_PER_PACK - 5) {
+            return false;
+        }
+        if (prescription.getRefillsLeft() == 0) {
+            prescription.setState("DOCTOR_NEEDED");
+            prescriptions.save(prescription);
+            return false;
+        }
+        prescription.setRefillsLeft(prescription.getRefillsLeft() - 1);
+        prescriptions.save(prescription);
+        pharmacy.handOut(prescription.getPatient(), prescription.getMedicine());
+        return true;
+    }`), ...java("RefillPage", `    private final RefillDesk desk;
+    private final Screen screen;
+
+    public void ask(Prescription prescription, int days) {
+        if (desk.refill(prescription, days)) {
+            screen.show("Your medicine is ready");
+        }
+    }`) }, edits: [] },
+    { ...base, id: "comment-hidden", undecided: true, about: "Hides comments below articles when readers complain about them. The change hides them without waiting for an editor.", at: ["CommentReports", "report"], requirement: "Insults disappear quickly, opinions stay.",
+        files: { ...bean("Comment", { author: "String", text: "String", reports: "int", visible: "boolean" }), ...java("CommentReports", `    private final CommentRepository comments;
+    private final EditorInbox inbox;
+
+    public void report(Comment comment, String reader) {
+        comment.setReports(comment.getReports() + 1);
+        comments.save(comment);
+        inbox.add(comment, reader);
+    }`), ...java("CommentList", `    private final CommentRepository comments;
+
+    public List<Comment> forReader(String article, String reader) {
+        List<Comment> shown = new ArrayList<>();
+        for (Comment comment : comments.findByArticle(article)) {
+            if (comment.isVisible() || comment.getAuthor().equals(reader)) {
+                shown.add(comment);
+            }
+        }
+        return shown;
+    }`) }, edits: [["CommentReports", "        comments.save(comment);", `        if (comment.getReports() >= 3) {
+            comment.setVisible(false);
+        }
+        comments.save(comment);`]] }
 ];
 
 /**
@@ -658,6 +707,78 @@ export const NEW_REVIEW_CASES = [
  * valid or not. `accepted` are decisions made before; `edits` the change just saved.
  */
 const RULES = "Rules#getFridgeReportAwards", MORE_FOOD = "newReport.getFoodPercentage() > previousReport.getFoodPercentage()";
+/** Written after the last change to the questions, and not used while changing them. */
+export const NEW_REVIEW_CASES = [
+    { ...base, id: "parcel-left-with-neighbor", undecided: true, about: "Decides what a driver does with a parcel when nobody is at home.", at: ["ParcelRound", "nobodyHome"], requirement: "Expensive parcels are never left with somebody else.",
+        files: { ...bean("Parcel", { receiver: "String", value: "int", attempts: "int", state: "String" }), ...java("ParcelRound", `    private static final int NEIGHBOR_LIMIT = 200;
+    private final ParcelRepository parcels;
+    private final Neighbors neighbors;
+
+    public void nobodyHome(Parcel parcel) {
+        parcel.setAttempts(parcel.getAttempts() + 1);
+        if (parcel.getValue() < NEIGHBOR_LIMIT && neighbors.accept(parcel)) {
+            parcel.setState("WITH_NEIGHBOR");
+        } else if (parcel.getAttempts() >= 2) {
+            parcel.setState("AT_DEPOT");
+        }
+        parcels.save(parcel);
+    }`), ...java("TrackingPage", `    private final ParcelRepository parcels;
+
+    public String status(String number) {
+        Parcel parcel = parcels.find(number);
+        if (parcel.getState().equals("DELIVERED")) {
+            return "Your parcel has arrived";
+        }
+        return "Your parcel is on its way";
+    }`) }, edits: [] },
+    { ...base, id: "gift-card-redeemed", undecided: true, about: "Pays an order with a gift card. The change lets a card pay a part of the order.", at: ["GiftCardDesk", "pay"], requirement: "Money on a card is never lost.",
+        files: { ...bean("GiftCard", { code: "String", balance: "int", validUntil: "int" }), ...java("GiftCardDesk", `    private final GiftCardRepository cards;
+    private final OrderClient orders;
+
+    public int pay(GiftCard card, String order, int price, int today) {
+        if (card.getValidUntil() < today) {
+            return price;
+        }
+        if (card.getBalance() < price) {
+            return price;
+        }
+        card.setBalance(card.getBalance() - price);
+        cards.save(card);
+        orders.markPaid(order, price);
+        return 0;
+    }`) }, edits: [["GiftCardDesk", `        if (card.getBalance() < price) {
+            return price;
+        }
+        card.setBalance(card.getBalance() - price);
+        cards.save(card);
+        orders.markPaid(order, price);
+        return 0;`, `        int paid = Math.min(card.getBalance(), price);
+        card.setBalance(card.getBalance() - paid);
+        cards.save(card);
+        orders.markPaid(order, paid);
+        return price - paid;`]] },
+    { ...base, id: "course-seat-given-up", undecided: true, about: "Lets a student leave a course. The change closes this two weeks after the start.", at: ["CourseDesk", "leave"], requirement: "A free seat goes to somebody who waits for it.",
+        files: { ...bean("Enrollment", { student: "String", course: "String", week: "int", active: "boolean" }), ...java("CourseDesk", `    private final EnrollmentRepository enrollments;
+    private final FeeService fees;
+
+    public void leave(Enrollment enrollment) {
+        enrollment.setActive(false);
+        enrollments.save(enrollment);
+        fees.payBack(enrollment.getStudent(), enrollment.getCourse());
+    }`), ...java("CoursePage", `    private final EnrollmentRepository enrollments;
+
+    public boolean showsLeaveButton(Enrollment enrollment) {
+        return enrollment.isActive();
+    }
+
+    public int freeSeats(String course, int seats) {
+        return seats - enrollments.countByCourse(course);
+    }`) }, edits: [["CourseDesk", "        enrollment.setActive(false);", `        if (enrollment.getWeek() > 2) {
+            throw new IllegalStateException("too late");
+        }
+        enrollment.setActive(false);`]] }
+];
+
 export const REVIEW_CASES = [
     { ...base, id: "rewards-dirty-undecided", undecided: true, about: "Decides which points a user gets for a report about a shared fridge. Four of the five cases are decided already.", at: ["Rules", "getFridgeReportAwards"], requirement: "Which reports earn points is decided for each case.",
         accepted: [`${RULES} must call awards.add(ActionType.FRIDGE_FILLED) only if ${MORE_FOOD}`, `${RULES} must call awards.add(ActionType.FRIDGE_REPORT) for every report`,
@@ -756,6 +877,6 @@ export const REVIEW_CASES = [
         return "Points corrected";
     }`) }, edits: [] },
     ...LOGIC_CASES.filter(item => ["photo-removed-by-member", "payout-tried-again", "contract-reopened"].includes(item.id)),
-    // Written after the questions were changed and not used while changing them. LOOKED_INTO were the new ones of the last run (--known has them now).
+    ...RAN_REVIEW_CASES,
     ...NEW_REVIEW_CASES
 ];

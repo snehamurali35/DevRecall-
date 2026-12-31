@@ -76,6 +76,7 @@ export class QuestionPresenter {
         validator: DecisionValidator
     ): Promise<ConfirmedAnswer | undefined> {
         const { question } = result;
+        if (question.options.some(option => option.check)) {return this.askChecked(result);}
         const citations = result.detection.evidence?.citations;
         const evidence = Array.isArray(citations) ? citations.join("; ") : "";
         const items: IntentItem[] = question.options
@@ -188,6 +189,18 @@ export class QuestionPresenter {
             intentConfirmed: true,
             condition
         };
+    }
+
+    /** Every answer here can be looked up in later code, so there is no place for one in own words. */
+    private async askChecked({ question }: GeneratedQuestion): Promise<ConfirmedAnswer | undefined> {
+        const none = { label: "None of these", detail: "Saves nothing.", option: undefined as RawAnswer | undefined };
+        const picked = await vscode.window.showQuickPick([
+            ...question.options.map(option => ({ label: option.label, detail: `${option.currentCodeImpact} Later code is checked for this: ${option.check?.looksFor}`, option: option as RawAnswer | undefined })), none
+        ], { title: question.question, placeHolder: question.explanation, ignoreFocusOut: true });
+        const option = picked?.option;
+        if (!option) {return picked ? { label: none.label, reason: none.label, consequence: "", currentCodeImpact: "", intentConfirmed: false, condition: null, nothing: true } : undefined;}
+        return { label: option.label, reason: option.requirement ?? option.label, ...(option.requirement ? { requirement: option.requirement } : {}), consequence: option.consequence,
+            currentCodeImpact: option.currentCodeImpact, intentConfirmed: true, condition: null, ...(option.check ? { check: option.check } : {}) };
     }
 
     private async confirmMonitoring(

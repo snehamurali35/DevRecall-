@@ -1,6 +1,7 @@
 import { methodText } from "../../semantic/DecisionScope.js";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
+import { checkedQuestions } from "../CheckedReview.js";
 import { discoveryFingerprint } from "../DiscoveryEvidence.js";
 import { answers } from "../AnswerCheck.js";
 import { todayRule } from "../QuestionWording.js";
@@ -73,6 +74,21 @@ export class AgenticDiscoveryService {
         const relative = path.relative(root, source.filePath);
         if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative))
             return [];
+        if (this.options.probe?.checked) {
+            const { index, probe } = this.options;
+            index.update({ ...source, contentFingerprint: output.analyzedContentFingerprint ?? source.contentFingerprint });
+            const { questions, facts } = await checkedQuestions(this.provider, index, output, root, projectSummary(await readFile(path.join(index.root, "README.md"), "utf8").catch(() => "")), probe, limit);
+            // A newer save makes them out of date. The file is read again then.
+            if (probe.superseded?.())
+                return [];
+            await probe.onFacts?.(facts);
+            for (const { symbol } of source.methods)
+                if (!probe.only || probe.only.has(symbol)) {
+                    probe.onOpen?.(symbol, []);
+                    probe.onAsked?.(symbol);
+                }
+            return questions;
+        }
         if (this.options.probe)
             return this.probeMethods(this.options.probe, output, root, relative.split(path.sep).join("/"), registeredChecks, catalogQuestions, limit);
         const anchors = undecidedAnchors(output, root);

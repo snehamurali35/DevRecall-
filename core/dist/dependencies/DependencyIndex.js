@@ -66,6 +66,10 @@ export class DependencyIndex {
         const relative = this.relative(file);
         return relative ? this.sources.get(relative) : undefined;
     }
+    /** All files as they were last indexed, by their path in the project. */
+    allSources() {
+        return [...this.sources];
+    }
     /** The file that declares a type, by its name. */
     sourceOf(type) {
         const found = [...this.sources].filter(([file]) => file.split("/").pop() === type + ".java");

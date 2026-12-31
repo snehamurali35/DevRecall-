@@ -1,0 +1,965 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "rows": [
+    {
+      "id": "payout-tried-again",
+      "facts": [
+        {
+          "line": "PayoutJob.2",
+          "rule": "The maximum number of attempts for a payout is set to 3.",
+          "code": "private static final int MAX_ATTEMPTS = 3;"
+        },
+        {
+          "line": "PayoutJob.7",
+          "rule": "The bank is called to transfer the payout.",
+          "code": "bank.transfer(payout);"
+        },
+        {
+          "line": "PayoutJob.8",
+          "rule": "If the bank transfer is successful, the payout status is set to 'PAID'.",
+          "code": "payout.setStatus(\"PAID\");"
+        },
+        {
+          "line": "PayoutJob.9",
+          "rule": "If a BankException occurs during the bank transfer, the payout attempts are incremented.",
+          "code": "} catch (BankException e) {"
+        },
+        {
+          "line": "PayoutJob.11",
+          "rule": "If the number of attempts reaches the maximum, the payout status is set to 'FAILED'.",
+          "code": "if (payout.getAttempts() >= MAX_ATTEMPTS) {"
+        }
+      ],
+      "topics": [
+        {
+          "kind": "open",
+          "line": "PayoutJob.8",
+          "who": "The person receiving the payout",
+          "next": "The payout is marked as 'PAID'.",
+          "handledAt": "nobody",
+          "searchFor": "PAID",
+          "code": "payout.setStatus(\"PAID\");",
+          "checked": true,
+          "found": []
+        },
+        {
+          "kind": "open",
+          "line": "PayoutJob.12",
+          "who": "The person receiving the payout",
+          "next": "The payout is marked as 'FAILED'.",
+          "handledAt": "nobody",
+          "searchFor": "FAILED",
+          "code": "payout.setStatus(\"FAILED\");",
+          "checked": true,
+          "found": []
+        },
+        {
+          "kind": "open",
+          "line": "PayoutJob.15",
+          "who": "The system",
+          "next": "The payout status is saved.",
+          "handledAt": "nobody",
+          "searchFor": "save",
+          "code": "payouts.save(payout);",
+          "checked": true,
+          "found": []
+        },
+        {
+          "kind": "reason",
+          "line": "PayoutJob.2",
+          "choice": "MAX_ATTEMPTS",
+          "laterChange": "Increasing MAX_ATTEMPTS could lead to more failed payouts if the bank transfer is consistently failing.",
+          "code": "private static final int MAX_ATTEMPTS = 3;"
+        }
+      ],
+      "dropped": [],
+      "asked": [
+        {
+          "topic": {
+            "kind": "reason",
+            "line": "PayoutJob.2",
+            "choice": "MAX_ATTEMPTS",
+            "laterChange": "Increasing MAX_ATTEMPTS could lead to more failed payouts if the bank transfer is consistently failing.",
+            "code": "private static final int MAX_ATTEMPTS = 3;"
+          },
+          "question": "The payout process tries at most three times before marking it as failed. Why limit the attempts to three?",
+          "firstChange": "Increase the limit to five attempts",
+          "secondChange": "Decrease the limit to two attempts",
+          "answers": [
+            {
+              "reason": "Too many failed attempts can overwhelm the bank's system",
+              "mustHold": "The limit should not exceed five attempts",
+              "trueToday": true,
+              "firstChange": "fine",
+              "secondChange": "against it"
+            },
+            {
+              "reason": "Too few attempts might cause legitimate transactions to fail",
+              "mustHold": "The limit should not be less than two attempts",
+              "trueToday": true,
+              "firstChange": "against it",
+              "secondChange": "fine"
+            },
+            {
+              "reason": "Three attempts provide a balance between system safety and transaction success",
+              "mustHold": "The limit should remain exactly three attempts",
+              "trueToday": true,
+              "firstChange": "against it",
+              "secondChange": "against it"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true
+          }
+        }
+      ],
+      "refused": [
+        {
+          "topic": {
+            "kind": "open",
+            "line": "PayoutJob.8",
+            "who": "The person receiving the payout",
+            "next": "The payout is marked as 'PAID'.",
+            "handledAt": "nobody",
+            "searchFor": "PAID",
+            "code": "payout.setStatus(\"PAID\");",
+            "checked": true,
+            "found": []
+          },
+          "reply": {
+            "stillOpen": false,
+            "why": "The payout status is set to 'PAID' and no other line changes it.",
+            "question": "When the payout is marked as 'PAID', what should happen next?",
+            "answers": [
+              {
+                "label": "The payout is archived for record-keeping.",
+                "mustHold": "The payout is saved with a status of 'ARCHIVED' after being marked 'PAID'.",
+                "codeDoesThis": false
+              },
+              {
+                "label": "A confirmation email is sent to the recipient.",
+                "mustHold": "An email is sent to the recipient's email address after the payout is marked 'PAID'.",
+                "codeDoesThis": false
+              },
+              {
+                "label": "The payout is logged in a transaction log.",
+                "mustHold": "The payout details are logged in a transaction log after being marked 'PAID'.",
+                "codeDoesThis": false
+              }
+            ]
+          },
+          "problem": "not open after all: The payout status is set to 'PAID' and no other line changes it."
+        },
+        {
+          "topic": {
+            "kind": "open",
+            "line": "PayoutJob.12",
+            "who": "The person receiving the payout",
+            "next": "The payout is marked as 'FAILED'.",
+            "handledAt": "nobody",
+            "searchFor": "FAILED",
+            "code": "payout.setStatus(\"FAILED\");",
+            "checked": true,
+            "found": []
+          },
+          "reply": {
+            "stillOpen": false,
+            "why": "The payout is marked as 'FAILED' and no other line in the project takes care of it.",
+            "question": "When a payout fails, the person receiving the payout is not notified. What should happen next?",
+            "answers": [
+              {
+                "label": "Send an email notification to the person",
+                "mustHold": "An email is sent to the person receiving the payout when the status is 'FAILED'",
+                "codeDoesThis": false
+              },
+              {
+                "label": "Log the failure in a system for review",
+                "mustHold": "The failure is logged in a system for review when the status is 'FAILED'",
+                "codeDoesThis": false
+              },
+              {
+                "label": "Retry the payout after a delay",
+                "mustHold": "The payout is retried after a delay when the status is 'FAILED'",
+                "codeDoesThis": false
+              }
+            ]
+          },
+          "problem": "not open after all: The payout is marked as 'FAILED' and no other line in the project takes care of it."
+        },
+        {
+          "topic": {
+            "kind": "open",
+            "line": "PayoutJob.15",
+            "who": "The system",
+            "next": "The payout status is saved.",
+            "handledAt": "nobody",
+            "searchFor": "save",
+            "code": "payouts.save(payout);",
+            "checked": true,
+            "found": []
+          },
+          "reply": {
+            "stillOpen": false,
+            "why": "The payout status is saved after being processed.",
+            "question": "When a payout is processed, what should happen to its status if it fails after the maximum attempts?",
+            "answers": [
+              {
+                "label": "The status remains 'FAILED' and is not reprocessed.",
+                "mustHold": "The payout status is set to 'FAILED' and saved.",
+                "codeDoesThis": true
+              },
+              {
+                "label": "The status is set to 'RETRY' and is scheduled for another attempt.",
+                "mustHold": "The payout status is set to 'RETRY' and saved.",
+                "codeDoesThis": false
+              },
+              {
+                "label": "The status is set to 'CANCELLED' and no further attempts are made.",
+                "mustHold": "The payout status is set to 'CANCELLED' and saved.",
+                "codeDoesThis": false
+              }
+            ]
+          },
+          "problem": "not open after all: The payout status is saved after being processed."
+        }
+      ]
+    },
+    {
+      "id": "photo-removed-by-member",
+      "facts": [
+        {
+          "line": "AlbumService.3",
+          "rule": "The method remove checks if the user is allowed to delete the photo.",
+          "code": "public void remove(String userId, Photo photo) {"
+        },
+        {
+          "line": "AlbumService.5",
+          "rule": "A user is allowed to delete a photo if they uploaded it or if the album is shared.",
+          "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();"
+        },
+        {
+          "line": "AlbumService.6",
+          "rule": "If the user is not allowed, a SecurityException is thrown.",
+          "code": "if (!allowed) {"
+        },
+        {
+          "line": "AlbumService.9",
+          "rule": "If the user is allowed, the photo is deleted from the repository.",
+          "code": "photos.delete(photo);"
+        }
+      ],
+      "topics": [
+        {
+          "kind": "mismatch",
+          "first": "AlbumService.5",
+          "firstSays": "A user is allowed to delete a photo if they uploaded it or if the album is shared.",
+          "second": "AlbumPage.3",
+          "secondSays": "A user is allowed to see the delete button if they are the owner of the album.",
+          "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+          "other": "return photo.getAlbum().getOwnerId().equals(userId);",
+          "across": true
+        },
+        {
+          "kind": "open",
+          "line": "AlbumService.9",
+          "who": "The user attempting to delete the photo",
+          "next": "The photo is successfully deleted from the repository",
+          "handledAt": "nobody",
+          "searchFor": "delete",
+          "code": "photos.delete(photo);",
+          "checked": true,
+          "found": []
+        },
+        {
+          "kind": "open",
+          "line": "AlbumService.6",
+          "who": "The user attempting to delete the photo",
+          "next": "Experiences a SecurityException with the message 'not your photo'",
+          "handledAt": "nobody",
+          "searchFor": "SecurityException",
+          "code": "if (!allowed) {",
+          "checked": false,
+          "found": []
+        },
+        {
+          "kind": "reason",
+          "line": "AlbumService.5",
+          "choice": "The condition for allowing a user to delete a photo",
+          "laterChange": "Changing the condition to only allow the owner of the album to delete photos",
+          "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();"
+        }
+      ],
+      "dropped": [],
+      "asked": [
+        {
+          "topic": {
+            "kind": "mismatch",
+            "first": "AlbumService.5",
+            "firstSays": "A user is allowed to delete a photo if they uploaded it or if the album is shared.",
+            "second": "AlbumPage.3",
+            "secondSays": "A user is allowed to see the delete button if they are the owner of the album.",
+            "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+            "other": "return photo.getAlbum().getOwnerId().equals(userId);",
+            "across": true
+          },
+          "stillOpen": true,
+          "why": "The rules for deleting a photo and showing the delete button are different.",
+          "question": "When a user tries to delete a photo, what should determine if they are allowed to do so?",
+          "answers": [
+            {
+              "label": "The user can delete if they uploaded it or the album is shared",
+              "mustHold": "A user can delete a photo if they uploaded it or if the album is shared",
+              "codeDoesThis": true
+            },
+            {
+              "label": "The user can delete if they are the owner of the album",
+              "mustHold": "A user can delete a photo if they are the owner of the album",
+              "codeDoesThis": false
+            },
+            {
+              "label": "The user can delete if they uploaded it and the album is shared",
+              "mustHold": "A user can delete a photo if they uploaded it and if the album is shared",
+              "codeDoesThis": false
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true
+          }
+        },
+        {
+          "topic": {
+            "kind": "open",
+            "line": "AlbumService.9",
+            "who": "The user attempting to delete the photo",
+            "next": "The photo is successfully deleted from the repository",
+            "handledAt": "nobody",
+            "searchFor": "delete",
+            "code": "photos.delete(photo);",
+            "checked": true,
+            "found": []
+          },
+          "stillOpen": true,
+          "why": "No line reads the state after it was set.",
+          "question": "When a user deletes a photo, they expect to see it removed from their album page. What should happen with the photo on the album page?",
+          "answers": [
+            {
+              "label": "The photo disappears from the album page",
+              "mustHold": "The album page no longer shows the deleted photo",
+              "codeDoesThis": false
+            },
+            {
+              "label": "The photo stays but shows a 'deleted' label",
+              "mustHold": "The album page shows the photo with a 'deleted' label",
+              "codeDoesThis": false
+            },
+            {
+              "label": "The photo stays but is grayed out",
+              "mustHold": "The album page shows the photo as grayed out",
+              "codeDoesThis": false
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true
+          }
+        }
+      ],
+      "refused": []
+    },
+    {
+      "id": "rewards-dirty-undecided",
+      "facts": [
+        {
+          "line": "Rules.2",
+          "rule": "The code defines which actions a report is rewarded for.",
+          "code": "* Which actions a report is rewarded for."
+        },
+        {
+          "line": "ActionType.2",
+          "rule": "The code defines what a user can earn points for and the counter that goes up.",
+          "code": "* What a user can earn points for, and the counter that goes up."
+        },
+        {
+          "line": "RewardsConsumer.2",
+          "rule": "The code processes reports and awards points based on the rules.",
+          "code": "private final Rules rules;"
+        },
+        {
+          "line": "RewardsWriter.2",
+          "rule": "The code writes both tables.",
+          "code": "* Writes both tables."
+        },
+        {
+          "line": "StatusReport.2",
+          "rule": "The code defines what a user reported about a fridge.",
+          "code": "* What a user reported about a fridge. The condition is \"good\", \"dirty\" or \"out of order\"."
+        }
+      ],
+      "topics": [
+        {
+          "kind": "open",
+          "line": "RewardsConsumer.7",
+          "who": "The user",
+          "next": "The report is skipped because it is a duplicate.",
+          "handledAt": "nobody",
+          "searchFor": "duplicate",
+          "code": "return \"skipped: duplicate\";",
+          "checked": true,
+          "found": []
+        },
+        {
+          "kind": "open",
+          "line": "RewardsWriter.33",
+          "who": "The user",
+          "next": "The report is skipped because it is a duplicate.",
+          "handledAt": "nobody",
+          "searchFor": "ConditionalCheckFailedException",
+          "code": "return false;",
+          "checked": false,
+          "found": []
+        },
+        {
+          "kind": "reason",
+          "line": "Rules.11",
+          "choice": "The condition for adding FRIDGE_FILLED award",
+          "laterChange": "Changing the condition to a different percentage threshold could harm the logic of awarding points for filling the fridge.",
+          "code": "if (newReport.getFoodPercentage() > previousReport.getFoodPercentage()) {"
+        },
+        {
+          "kind": "reason",
+          "line": "Rules.14",
+          "choice": "The condition for adding FRIDGE_CLEANED award",
+          "laterChange": "Changing the condition to a different state could harm the logic of awarding points for cleaning the fridge.",
+          "code": "if (previousReport.getCondition().equals(\"dirty\") && newReport.getCondition().equals(\"good\")) {"
+        }
+      ],
+      "dropped": [
+        "\"The total points and last updated time are updated.\": taken care of at RewardsWriter.50: stats.update(update);"
+      ],
+      "asked": [
+        {
+          "topic": {
+            "kind": "open",
+            "line": "RewardsConsumer.7",
+            "who": "The user",
+            "next": "The report is skipped because it is a duplicate.",
+            "handledAt": "nobody",
+            "searchFor": "duplicate",
+            "code": "return \"skipped: duplicate\";",
+            "checked": true,
+            "found": []
+          },
+          "stillOpen": true,
+          "why": "No line reads the state after it was set.",
+          "question": "When the report is skipped because it is a duplicate, should the user still get notified?",
+          "answers": [
+            {
+              "label": "The user gets a notification that the report was skipped",
+              "mustHold": "A notification system is triggered when a report is skipped",
+              "codeDoesThis": false
+            },
+            {
+              "label": "The user does not get any notification",
+              "mustHold": "No notification is sent when a report is skipped",
+              "codeDoesThis": false
+            },
+            {
+              "label": "The user gets a notification with a reason",
+              "mustHold": "A notification system is triggered with a reason when a report is skipped",
+              "codeDoesThis": false
+            }
+          ],
+          "marks": {
+            "obvious": true,
+            "worth": true,
+            "answers": true
+          }
+        },
+        {
+          "topic": {
+            "kind": "reason",
+            "line": "Rules.11",
+            "choice": "The condition for adding FRIDGE_FILLED award",
+            "laterChange": "Changing the condition to a different percentage threshold could harm the logic of awarding points for filling the fridge.",
+            "code": "if (newReport.getFoodPercentage() > previousReport.getFoodPercentage()) {"
+          },
+          "question": "Why is the FRIDGE_FILLED award given when the food percentage increases?",
+          "firstChange": "The award is given when the food percentage decreases",
+          "secondChange": "The award is given regardless of the food percentage change",
+          "answers": [
+            {
+              "reason": "To encourage users to add more food to the fridge",
+              "mustHold": "The award is only given when the food percentage increases",
+              "trueToday": true,
+              "firstChange": "against it",
+              "secondChange": "fine"
+            },
+            {
+              "reason": "To prevent users from gaming the system by lowering the food percentage",
+              "mustHold": "The award is not given when the food percentage decreases",
+              "trueToday": true,
+              "firstChange": "fine",
+              "secondChange": "against it"
+            },
+            {
+              "reason": "To maintain a consistent record of food additions",
+              "mustHold": "The award is only given when the food percentage increases",
+              "trueToday": true,
+              "firstChange": "against it",
+              "secondChange": "fine"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true
+          }
+        }
+      ],
+      "refused": []
+    }
+  ],
+  "calls": [
+    {
+      "task": "Read this Java project. The file PayoutJob.java was just saved. Follow what its logic means for the people who are affec",
+      "promptLength": 3137,
+      "reply": {
+        "facts": [
+          {
+            "line": "PayoutJob.2",
+            "rule": "The maximum number of attempts for a payout is set to 3."
+          },
+          {
+            "line": "PayoutJob.7",
+            "rule": "The bank is called to transfer the payout."
+          },
+          {
+            "line": "PayoutJob.8",
+            "rule": "If the bank transfer is successful, the payout status is set to 'PAID'."
+          },
+          {
+            "line": "PayoutJob.9",
+            "rule": "If a BankException occurs during the bank transfer, the payout attempts are incremented."
+          },
+          {
+            "line": "PayoutJob.11",
+            "rule": "If the number of attempts reaches the maximum, the payout status is set to 'FAILED'."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "PayoutJob.8",
+            "who": "The person receiving the payout",
+            "next": "The payout is marked as 'PAID'.",
+            "handledAt": "nobody",
+            "searchFor": "PAID"
+          },
+          {
+            "line": "PayoutJob.12",
+            "who": "The person receiving the payout",
+            "next": "The payout is marked as 'FAILED'.",
+            "handledAt": "nobody",
+            "searchFor": "FAILED"
+          },
+          {
+            "line": "PayoutJob.15",
+            "who": "The system",
+            "next": "The payout status is saved.",
+            "handledAt": "nobody",
+            "searchFor": "save"
+          }
+        ],
+        "mismatches": [],
+        "choices": [
+          {
+            "line": "PayoutJob.2",
+            "choice": "MAX_ATTEMPTS",
+            "laterChange": "Increasing MAX_ATTEMPTS could lead to more failed payouts if the bank transfer is consistently failing."
+          }
+        ]
+      },
+      "seconds": 61
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3274,
+      "reply": {
+        "stillOpen": false,
+        "why": "The payout status is set to 'PAID' and no other line changes it.",
+        "question": "When the payout is marked as 'PAID', what should happen next?",
+        "answers": [
+          {
+            "label": "The payout is archived for record-keeping.",
+            "mustHold": "The payout is saved with a status of 'ARCHIVED' after being marked 'PAID'.",
+            "codeDoesThis": false
+          },
+          {
+            "label": "A confirmation email is sent to the recipient.",
+            "mustHold": "An email is sent to the recipient's email address after the payout is marked 'PAID'.",
+            "codeDoesThis": false
+          },
+          {
+            "label": "The payout is logged in a transaction log.",
+            "mustHold": "The payout details are logged in a transaction log after being marked 'PAID'.",
+            "codeDoesThis": false
+          }
+        ]
+      },
+      "seconds": 26
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3521,
+      "reply": {
+        "question": "The payout process tries at most three times before marking it as failed. Why limit the attempts to three?",
+        "firstChange": "Increase the limit to five attempts",
+        "secondChange": "Decrease the limit to two attempts",
+        "answers": [
+          {
+            "reason": "Too many failed attempts can overwhelm the bank's system",
+            "mustHold": "The limit should not exceed five attempts",
+            "trueToday": true,
+            "firstChange": "fine",
+            "secondChange": "against it"
+          },
+          {
+            "reason": "Too few attempts might cause legitimate transactions to fail",
+            "mustHold": "The limit should not be less than two attempts",
+            "trueToday": true,
+            "firstChange": "against it",
+            "secondChange": "fine"
+          },
+          {
+            "reason": "Three attempts provide a balance between system safety and transaction success",
+            "mustHold": "The limit should remain exactly three attempts",
+            "trueToday": true,
+            "firstChange": "against it",
+            "secondChange": "against it"
+          }
+        ]
+      },
+      "seconds": 29
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3279,
+      "reply": {
+        "stillOpen": false,
+        "why": "The payout is marked as 'FAILED' and no other line in the project takes care of it.",
+        "question": "When a payout fails, the person receiving the payout is not notified. What should happen next?",
+        "answers": [
+          {
+            "label": "Send an email notification to the person",
+            "mustHold": "An email is sent to the person receiving the payout when the status is 'FAILED'",
+            "codeDoesThis": false
+          },
+          {
+            "label": "Log the failure in a system for review",
+            "mustHold": "The failure is logged in a system for review when the status is 'FAILED'",
+            "codeDoesThis": false
+          },
+          {
+            "label": "Retry the payout after a delay",
+            "mustHold": "The payout is retried after a delay when the status is 'FAILED'",
+            "codeDoesThis": false
+          }
+        ]
+      },
+      "seconds": 26
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3246,
+      "reply": {
+        "stillOpen": false,
+        "why": "The payout status is saved after being processed.",
+        "question": "When a payout is processed, what should happen to its status if it fails after the maximum attempts?",
+        "answers": [
+          {
+            "label": "The status remains 'FAILED' and is not reprocessed.",
+            "mustHold": "The payout status is set to 'FAILED' and saved.",
+            "codeDoesThis": true
+          },
+          {
+            "label": "The status is set to 'RETRY' and is scheduled for another attempt.",
+            "mustHold": "The payout status is set to 'RETRY' and saved.",
+            "codeDoesThis": false
+          },
+          {
+            "label": "The status is set to 'CANCELLED' and no further attempts are made.",
+            "mustHold": "The payout status is set to 'CANCELLED' and saved.",
+            "codeDoesThis": false
+          }
+        ]
+      },
+      "seconds": 25
+    },
+    {
+      "task": "Read this Java project. The file AlbumService.java was just saved. Follow what its logic means for the people who are af",
+      "promptLength": 2919,
+      "reply": {
+        "facts": [
+          {
+            "line": "AlbumService.3",
+            "rule": "The method remove checks if the user is allowed to delete the photo."
+          },
+          {
+            "line": "AlbumService.5",
+            "rule": "A user is allowed to delete a photo if they uploaded it or if the album is shared."
+          },
+          {
+            "line": "AlbumService.6",
+            "rule": "If the user is not allowed, a SecurityException is thrown."
+          },
+          {
+            "line": "AlbumService.9",
+            "rule": "If the user is allowed, the photo is deleted from the repository."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "AlbumService.6",
+            "who": "The user attempting to delete the photo",
+            "next": "Experiences a SecurityException with the message 'not your photo'",
+            "handledAt": "nobody",
+            "searchFor": "SecurityException"
+          },
+          {
+            "line": "AlbumService.9",
+            "who": "The user attempting to delete the photo",
+            "next": "The photo is successfully deleted from the repository",
+            "handledAt": "nobody",
+            "searchFor": "delete"
+          }
+        ],
+        "mismatches": [
+          {
+            "first": "AlbumService.5",
+            "firstSays": "A user is allowed to delete a photo if they uploaded it or if the album is shared.",
+            "second": "AlbumPage.3",
+            "secondSays": "A user is allowed to see the delete button if they are the owner of the album."
+          }
+        ],
+        "choices": [
+          {
+            "line": "AlbumService.5",
+            "choice": "The condition for allowing a user to delete a photo",
+            "laterChange": "Changing the condition to only allow the owner of the album to delete photos"
+          }
+        ]
+      },
+      "seconds": 43
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3195,
+      "reply": {
+        "stillOpen": true,
+        "why": "The rules for deleting a photo and showing the delete button are different.",
+        "question": "When a user tries to delete a photo, what should determine if they are allowed to do so?",
+        "answers": [
+          {
+            "label": "The user can delete if they uploaded it or the album is shared",
+            "mustHold": "A user can delete a photo if they uploaded it or if the album is shared",
+            "codeDoesThis": true
+          },
+          {
+            "label": "The user can delete if they are the owner of the album",
+            "mustHold": "A user can delete a photo if they are the owner of the album",
+            "codeDoesThis": false
+          },
+          {
+            "label": "The user can delete if they uploaded it and the album is shared",
+            "mustHold": "A user can delete a photo if they uploaded it and if the album is shared",
+            "codeDoesThis": false
+          }
+        ]
+      },
+      "seconds": 26
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3073,
+      "reply": {
+        "stillOpen": true,
+        "why": "No line reads the state after it was set.",
+        "question": "When a user deletes a photo, they expect to see it removed from their album page. What should happen with the photo on the album page?",
+        "answers": [
+          {
+            "label": "The photo disappears from the album page",
+            "mustHold": "The album page no longer shows the deleted photo",
+            "codeDoesThis": false
+          },
+          {
+            "label": "The photo stays but shows a 'deleted' label",
+            "mustHold": "The album page shows the photo with a 'deleted' label",
+            "codeDoesThis": false
+          },
+          {
+            "label": "The photo stays but is grayed out",
+            "mustHold": "The album page shows the photo as grayed out",
+            "codeDoesThis": false
+          }
+        ]
+      },
+      "seconds": 24
+    },
+    {
+      "task": "Read this Java project. The file Rules.java was just saved. Follow what its logic means for the people who are affected.",
+      "promptLength": 8000,
+      "reply": {
+        "facts": [
+          {
+            "line": "Rules.2",
+            "rule": "The code defines which actions a report is rewarded for."
+          },
+          {
+            "line": "ActionType.2",
+            "rule": "The code defines what a user can earn points for and the counter that goes up."
+          },
+          {
+            "line": "RewardsConsumer.2",
+            "rule": "The code processes reports and awards points based on the rules."
+          },
+          {
+            "line": "RewardsWriter.2",
+            "rule": "The code writes both tables."
+          },
+          {
+            "line": "StatusReport.2",
+            "rule": "The code defines what a user reported about a fridge."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "RewardsConsumer.7",
+            "who": "The user",
+            "next": "The report is skipped because it is a duplicate.",
+            "handledAt": "nobody",
+            "searchFor": "duplicate"
+          },
+          {
+            "line": "RewardsWriter.33",
+            "who": "The user",
+            "next": "The report is skipped because it is a duplicate.",
+            "handledAt": "nobody",
+            "searchFor": "ConditionalCheckFailedException"
+          },
+          {
+            "line": "RewardsWriter.48",
+            "who": "The user",
+            "next": "The total points and last updated time are updated.",
+            "handledAt": "RewardsWriter.50",
+            "searchFor": "update"
+          }
+        ],
+        "mismatches": [],
+        "choices": [
+          {
+            "line": "Rules.11",
+            "choice": "The condition for adding FRIDGE_FILLED award",
+            "laterChange": "Changing the condition to a different percentage threshold could harm the logic of awarding points for filling the fridge."
+          },
+          {
+            "line": "Rules.14",
+            "choice": "The condition for adding FRIDGE_CLEANED award",
+            "laterChange": "Changing the condition to a different state could harm the logic of awarding points for cleaning the fridge."
+          }
+        ]
+      },
+      "seconds": 61
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 8000,
+      "reply": {
+        "stillOpen": true,
+        "why": "No line reads the state after it was set.",
+        "question": "When a report is skipped because it is a duplicate, the user does not get any points. What should happen with the user's points?",
+        "answers": [
+          {
+            "label": "The user gets points for the skipped report",
+            "mustHold": "The user's points are updated even if the report is skipped",
+            "codeDoesThis": false
+          },
+          {
+            "label": "The user does not get points for the skipped report",
+            "mustHold": "The user's points remain unchanged if the report is skipped",
+            "codeDoesThis": true
+          },
+          {
+            "label": "The user gets a notification that the report was skipped",
+            "mustHold": "The user receives a notification about the skipped report",
+            "codeDoesThis": false
+          }
+        ]
+      },
+      "seconds": 36
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 8173,
+      "reply": {
+        "stillOpen": true,
+        "why": "No line reads the state after it was set.",
+        "question": "When the report is skipped because it is a duplicate, should the user still get notified?",
+        "answers": [
+          {
+            "label": "The user gets a notification that the report was skipped",
+            "mustHold": "A notification system is triggered when a report is skipped",
+            "codeDoesThis": false
+          },
+          {
+            "label": "The user does not get any notification",
+            "mustHold": "No notification is sent when a report is skipped",
+            "codeDoesThis": false
+          },
+          {
+            "label": "The user gets a notification with a reason",
+            "mustHold": "A notification system is triggered with a reason when a report is skipped",
+            "codeDoesThis": false
+          }
+        ]
+      },
+      "seconds": 32
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 8304,
+      "reply": {
+        "question": "Why is the FRIDGE_FILLED award given when the food percentage increases?",
+        "firstChange": "The award is given when the food percentage decreases",
+        "secondChange": "The award is given regardless of the food percentage change",
+        "answers": [
+          {
+            "reason": "To encourage users to add more food to the fridge",
+            "mustHold": "The award is only given when the food percentage increases",
+            "trueToday": true,
+            "firstChange": "against it",
+            "secondChange": "fine"
+          },
+          {
+            "reason": "To prevent users from gaming the system by lowering the food percentage",
+            "mustHold": "The award is not given when the food percentage decreases",
+            "trueToday": true,
+            "firstChange": "fine",
+            "secondChange": "against it"
+          },
+          {
+            "reason": "To maintain a consistent record of food additions",
+            "mustHold": "The award is only given when the food percentage increases",
+            "trueToday": true,
+            "firstChange": "against it",
+            "secondChange": "fine"
+          }
+        ]
+      },
+      "seconds": 41
+    }
+  ]
+}

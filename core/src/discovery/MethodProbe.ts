@@ -46,6 +46,10 @@ export interface ProbeOptions {
     /** Ask about these decisions, found earlier in the same code, without reading the file again. */
     open?: ReadonlyMap<string, LogicDecision[]>;
     onStep?: (step: ProbeStep) => void;
+    /** Ask only what the code cannot tell, with answers that later code can be checked against. */
+    checked?: boolean;
+    /** Clear rules that were read from the code and are recorded without asking. */
+    onFacts?: (facts: Decision[]) => void | Promise<void>;
 }
 
 export interface ProbeStep { method: string; question: string; code?: string; params?: Record<string, string>; outcome: string }

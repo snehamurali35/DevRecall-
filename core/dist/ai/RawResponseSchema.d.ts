@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SavedCheck } from "../discovery/CodeChecks.js";
 export declare const ProposedConditionSchema: z.ZodObject<{
     check: z.ZodString;
     operator: z.ZodString;
@@ -77,6 +78,12 @@ export type RawAnswer = z.infer<typeof RawAnswerSchema> & {
     example?: string;
     /** Picking this answer confirms the earlier decision the question is about. */
     keepsEarlier?: boolean;
+    /** What later code is searched for when this answer was picked, in words and as it is saved, and what that search shows today. */
+    check?: SavedCheck & {
+        looksFor: string;
+        today: string;
+        why: string;
+    };
 };
 export type RawQuestion = Omit<z.infer<typeof RawQuestionSchema>, "options"> & {
     options: RawAnswer[];

@@ -1,3 +1,4 @@
+import type { SavedCheck } from "../discovery/CodeChecks.js";
 export interface Condition {
     check: string;
     operator: string;
@@ -18,7 +19,9 @@ export interface DecisionSource {
  */
 export type DecisionStatus = "accepted" | "requires-change" | "unresolved" | "dismissed"
 /** The developer decided differently later. Kept as history, no longer checked. */
- | "superseded";
+ | "superseded"
+/** A clear rule read from the code, which nobody confirmed. A change against it gives a note, never a warning. */
+ | "observed";
 export interface SemanticBaseline {
     methodFingerprint: string;
     facts: string[];
@@ -219,6 +222,8 @@ export interface Decision {
     discoveryContext?: DiscoveryContext | null;
     /** Missing in decisions recorded before contracts existed. */
     contract?: DecisionContract | null;
+    /** What later versions of the code are searched for, and the lines it rested on. */
+    check?: SavedCheck | null;
 }
 export interface DecisionMemory {
     schemaVersion: number;

@@ -1,3 +1,4 @@
+import type { RawAnswer } from "../ai/RawResponseSchema.js";
 import type { Condition } from "./Decision.js";
 
 /** Developer confirmation of intended behavior, not approval of current code. */
@@ -19,4 +20,8 @@ export interface ConfirmedAnswer {
     keepsEarlier?: string;
     /** The earlier decision this answer replaces. */
     replaces?: string;
+    /** "None of these": the question is answered, and nothing is saved. */
+    nothing?: boolean;
+    /** What later code is searched for. */
+    check?: RawAnswer["check"];
 }

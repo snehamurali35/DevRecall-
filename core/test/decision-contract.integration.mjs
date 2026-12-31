@@ -5,7 +5,7 @@ import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AgenticDiscoveryService, AnalyzerClient, DecisionBuilder, DecisionStore, DependencyIndex, dependenciesFromInvestigation, linkDependencies, mergeDependencies } from "../dist/api.js";
+import { AgenticDiscoveryService, AnalyzerClient, DecisionBuilder, DecisionStore, DependencyIndex, dependenciesFromInvestigation, linkDependencies, mergeDependencies, planSemanticReviews, reviewChecks } from "../dist/api.js";
 
 const at = relative => fileURLToPath(new URL(relative, import.meta.url));
 const food = "Rules#getFridgeReportAwards must call awards.add(ActionType.FRIDGE_FILLED) only if newReport.getFoodPercentage()";
@@ -94,4 +94,34 @@ test("an answer the code does not follow is not saved as if it did", { timeout: 
     assert.ok(decision.evidence.includes("Evidence: Not in the code yet when it was decided"));
     assert.equal(decision.contract.scope.resolved, false, "The code has no such condition");
     assert.ok(!decision.contract.scope.subjects.length || decision.contract.scope.subjects[0].action.includes("FRIDGE_FILLED"));
+});
+
+test("an answer and a clear rule are found again in the real code, and a later save against them is read from it", { timeout: 180000 }, async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "devrecall-checked-")), file = path.join(root, "src/main/java/rewards/consumer/Rules.java"), analyzer = new AnalyzerClient(at("../../analyzer/"));
+    await cp(at("../../examples/fridge-rewards-demo/src"), path.join(root, "src"), { recursive: true });
+    const rules = (await readFile(file, "utf8")).replace("newReport.getFoodPercentage() > previousReport.getFoodPercentage()", "newReport.getFoodPercentage() > 0");
+    await writeFile(file, rules);
+    const output = await analyzer.analyze(file, root), index = new DependencyIndex(root, (await analyzer.indexProject(root)).sources), facts = [], store = new DecisionStore(root);
+    const provider = { generate: async (prompt, schema) => {
+        const lineOf = text => prompt.split("\n").find(row => /^Rules\.\d+\t/.test(row) && row.includes(text)).split("\t")[0];
+        if (schema.properties.consequences) return { facts: [{ line: lineOf("getFoodPercentage() > 0"), rule: "A report earns points when there is food in the fridge" }], consequences: [], mismatches: [], choices: [{ line: lineOf("getFoodPercentage() > 0"), choice: "Food earns points" }] };
+        if (schema.properties.moreIsHarmful) return { question: "Somebody reports a fridge with food in it and earns points. Why is food rewarded?", moreIsHarmful: { reason: "People earn points for an empty fridge", seenAt: lineOf("FRIDGE_FILLED") }, lessIsHarmful: { reason: "Helpers who bring food go away without points", seenAt: lineOf("FRIDGE_FILLED") } };
+        return { A: "less", B: "more" };
+    } };
+    const [question] = await new AgenticDiscoveryService(provider, { index, isFresh: async () => true, probe: { checked: true, onFacts: found => { facts.push(...found); } } }).generate(output, root, [], [], 3);
+    const option = question.question.options[1], decision = new DecisionBuilder().build(question, { ...option, condition: null, intentConfirmed: true }, root, output.analysis);
+    await store.update(stored => [...stored, ...facts]);
+    await store.save(decision);
+
+    await writeFile(file, rules.replace("newReport.getFoodPercentage() > 0", "newReport.getFoodPercentage() > 0 && newReport.getCondition().equals(\"good\")"));
+    // The analyzer reads the saved decisions too, so it has to accept what is new in them.
+    const later = await analyzer.analyze(file, root), { decisions } = await store.load(), plan = planSemanticReviews({ ...later, memory: { schemaVersion: 1, decisions } }, root, file);
+    index.update({ ...later.analysis.sourceFacts, contentFingerprint: later.analyzedContentFingerprint });
+    const { broken, notes } = await reviewChecks(plan, decisions, index, root, file, undefined);
+    assert.match([...broken.values()][0].headline, /it happens in fewer cases than before/);
+    assert.deepEqual(notes, [], "the warning about the decision says it already");
+    // Without the decision there is only a note.
+    const alone = await reviewChecks({ jobs: [], unchanged: [], unavailable: [] }, decisions.filter(d => d.status === "observed"), index, root, file, undefined);
+    assert.equal(alone.broken.size, 0);
+    assert.match(alone.notes[0], /nobody confirmed, has changed/);
 });

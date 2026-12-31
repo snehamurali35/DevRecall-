@@ -24,6 +24,8 @@ export interface SemanticReviewResult {
     followUp?: FollowUpStep[];
     /** UNKNOWN only: a condition tied to the requirement changed and no conflict could not be ruled out. */
     needsReview?: boolean;
+    /** A saved check found this in the code. The model was not asked. */
+    readFromCode?: boolean;
 }
 
 /** Invalid/missing model rows are retryable failures, not completed UNKNOWN reviews. */

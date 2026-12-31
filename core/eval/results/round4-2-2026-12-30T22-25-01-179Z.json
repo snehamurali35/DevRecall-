@@ -1,0 +1,824 @@
+{
+  "model": "qwen2.5-coder:14b",
+  "rows": [
+    {
+      "id": "payout-tried-again",
+      "facts": [
+        {
+          "line": "PayoutJob.8",
+          "rule": "When a payout is successful, it is marked as 'PAID'.",
+          "code": "payout.setStatus(\"PAID\");"
+        },
+        {
+          "line": "PayoutJob.12",
+          "rule": "If a payout fails three times, it is marked as 'FAILED'.",
+          "code": "payout.setStatus(\"FAILED\");"
+        }
+      ],
+      "topics": [
+        {
+          "kind": "open",
+          "line": "PayoutJob.10",
+          "ending": "fails",
+          "who": "the person receiving the payout",
+          "next": "The payout is marked as 'FAILED' after three attempts.",
+          "handledAt": "nobody",
+          "searchFor": "FAILED",
+          "code": "payout.setAttempts(payout.getAttempts() + 1);",
+          "checked": false,
+          "found": []
+        },
+        {
+          "kind": "reason",
+          "line": "PayoutJob.2",
+          "choice": "MAX_ATTEMPTS is set to 3, but the reason for this number is unclear.",
+          "code": "private static final int MAX_ATTEMPTS = 3;",
+          "value": "3",
+          "more": "the value is higher than 3",
+          "less": "the value is lower than 3",
+          "holds": [
+            "The value is never higher than 3",
+            "The value is never lower than 3"
+          ]
+        }
+      ],
+      "dropped": [],
+      "asked": [
+        {
+          "topic": {
+            "kind": "open",
+            "line": "PayoutJob.10",
+            "ending": "fails",
+            "who": "the person receiving the payout",
+            "next": "The payout is marked as 'FAILED' after three attempts.",
+            "handledAt": "nobody",
+            "searchFor": "FAILED",
+            "code": "payout.setAttempts(payout.getAttempts() + 1);",
+            "checked": false,
+            "found": []
+          },
+          "question": "What should happen to the payout after it is marked as 'FAILED'?",
+          "answers": [
+            {
+              "label": "The payout is reviewed by a human for manual processing",
+              "mustHold": "A human reviews payouts marked as 'FAILED'"
+            },
+            {
+              "label": "The payout is automatically retried after a delay",
+              "mustHold": "The payout is retried after a delay if it is still 'FAILED'"
+            },
+            {
+              "label": "The payout is refunded to the original account",
+              "mustHold": "The original account is refunded if the payout is 'FAILED'"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true
+          }
+        },
+        {
+          "topic": {
+            "kind": "reason",
+            "line": "PayoutJob.2",
+            "choice": "MAX_ATTEMPTS is set to 3, but the reason for this number is unclear.",
+            "code": "private static final int MAX_ATTEMPTS = 3;",
+            "value": "3",
+            "more": "the value is higher than 3",
+            "less": "the value is lower than 3",
+            "holds": [
+              "The value is never higher than 3",
+              "The value is never lower than 3"
+            ]
+          },
+          "question": "The payout process tries up to three times before marking it as failed. Why this number?",
+          "answers": [
+            {
+              "label": "Too many attempts can lead to excessive bank fees and slow down the system.",
+              "mustHold": "The value is never higher than 3",
+              "against": "the value is higher than 3",
+              "fine": "the value is lower than 3"
+            },
+            {
+              "label": "Too few attempts might cause legitimate payouts to fail, leading to customer dissatisfaction.",
+              "mustHold": "The value is never lower than 3",
+              "against": "the value is lower than 3",
+              "fine": "the value is higher than 3"
+            },
+            {
+              "label": "Both of these",
+              "mustHold": "The value is never higher than 3. The value is never lower than 3",
+              "against": "the value is higher than 3, or the value is lower than 3"
+            }
+          ],
+          "marks": {
+            "obvious": true,
+            "worth": true,
+            "answers": true
+          }
+        }
+      ],
+      "refused": []
+    },
+    {
+      "id": "photo-removed-by-member",
+      "facts": [
+        {
+          "line": "AlbumService.5",
+          "rule": "The user can remove a photo if they are the uploader or the album is shared.",
+          "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();"
+        }
+      ],
+      "topics": [
+        {
+          "kind": "mismatch",
+          "first": "AlbumService.5",
+          "firstSays": "The user can remove a photo if they are the uploader or the album is shared.",
+          "second": "AlbumPage.3",
+          "secondSays": "The delete button is shown if the user is the owner of the album.",
+          "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+          "other": "return photo.getAlbum().getOwnerId().equals(userId);",
+          "across": true
+        },
+        {
+          "kind": "open",
+          "line": "AlbumService.6",
+          "ending": "fails",
+          "who": "the user",
+          "next": "receives a SecurityException with the message 'not your photo'.",
+          "handledAt": "nobody",
+          "searchFor": "SecurityException",
+          "code": "if (!allowed) {",
+          "checked": false,
+          "found": []
+        },
+        {
+          "kind": "reason",
+          "line": "AlbumService.5",
+          "choice": "The condition for removing a photo.",
+          "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+          "more": "it happens in more cases than today",
+          "less": "it happens in fewer cases than today",
+          "holds": [
+            "Never in more cases than today (The condition for removing a photo)",
+            "Never in fewer cases than today (The condition for removing a photo)"
+          ]
+        }
+      ],
+      "dropped": [],
+      "asked": [
+        {
+          "topic": {
+            "kind": "mismatch",
+            "first": "AlbumService.5",
+            "firstSays": "The user can remove a photo if they are the uploader or the album is shared.",
+            "second": "AlbumPage.3",
+            "secondSays": "The delete button is shown if the user is the owner of the album.",
+            "code": "boolean allowed = photo.getUploadedBy().equals(userId) || album.isShared();",
+            "other": "return photo.getAlbum().getOwnerId().equals(userId);",
+            "across": true
+          },
+          "question": "The user can remove a photo if they are the uploader or the album is shared. The delete button is shown if the user is the owner of the album. Which rule should hold?",
+          "answers": [
+            {
+              "label": "The user can remove a photo if they are the uploader or the album is shared",
+              "mustHold": "The user can remove the photo if they are the uploader or the album is shared"
+            },
+            {
+              "label": "The delete button is shown if the user is the owner of the album",
+              "mustHold": "The delete button is shown if the user is the owner of the album"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": false,
+            "answers": false
+          }
+        },
+        {
+          "topic": {
+            "kind": "open",
+            "line": "AlbumService.6",
+            "ending": "fails",
+            "who": "the user",
+            "next": "receives a SecurityException with the message 'not your photo'.",
+            "handledAt": "nobody",
+            "searchFor": "SecurityException",
+            "code": "if (!allowed) {",
+            "checked": false,
+            "found": []
+          },
+          "question": "When a user tries to delete a photo but it's not theirs, they get an error. What should happen instead?",
+          "answers": [
+            {
+              "label": "The user sees a message explaining they can't delete the photo",
+              "mustHold": "The user receives a friendly message indicating the photo cannot be deleted"
+            },
+            {
+              "label": "The user is redirected to a different page with their own photos",
+              "mustHold": "The user is navigated to a page showing only photos they can delete"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true
+          }
+        }
+      ],
+      "refused": []
+    },
+    {
+      "id": "rewards-dirty-undecided",
+      "facts": [
+        {
+          "line": "Rules.8",
+          "rule": "A new report earns the reporter 5 points for submitting a report.",
+          "code": "awards.add(ActionType.FRIDGE_REPORT);"
+        },
+        {
+          "line": "Rules.12",
+          "rule": "If the food percentage in a report is higher than the previous report, the reporter earns 10 points for filling the fridge.",
+          "code": "awards.add(ActionType.FRIDGE_FILLED);"
+        },
+        {
+          "line": "Rules.15",
+          "rule": "If the condition of the fridge changes from 'dirty' to 'good', the reporter earns 15 points for cleaning the fridge.",
+          "code": "awards.add(ActionType.FRIDGE_CLEANED);"
+        },
+        {
+          "line": "Rules.18",
+          "rule": "If the condition of the fridge changes from 'out of order' to 'good', the reporter earns 25 points for repairing the fridge.",
+          "code": "awards.add(ActionType.FRIDGE_REPAIRED);"
+        },
+        {
+          "line": "Rules.21",
+          "rule": "If the condition of the fridge changes from not 'dirty' to 'dirty', the reporter earns 5 points for reporting the fridge as dirty.",
+          "code": "awards.add(ActionType.FRIDGE_REPORTED_DIRTY);"
+        },
+        {
+          "line": "Rules.23",
+          "rule": "Every report earns the reporter 5 points for submitting a report.",
+          "code": "awards.add(ActionType.FRIDGE_REPORT);"
+        }
+      ],
+      "topics": [
+        {
+          "kind": "open",
+          "line": "Rules.24",
+          "ending": "only the first of two steps worked",
+          "who": "the reporter",
+          "next": "the reporter's points are not updated, and the action stats are not incremented.",
+          "handledAt": "RewardsWriter.32",
+          "searchFor": "ConditionalCheckFailedException",
+          "code": "return awards;",
+          "checked": false,
+          "found": [
+            "RewardsWriter.32: } catch (ConditionalCheckFailedException e) {"
+          ]
+        }
+      ],
+      "dropped": [],
+      "asked": [],
+      "refused": [
+        {
+          "topic": {
+            "kind": "open",
+            "line": "Rules.24",
+            "ending": "only the first of two steps worked",
+            "who": "the reporter",
+            "next": "the reporter's points are not updated, and the action stats are not incremented.",
+            "handledAt": "RewardsWriter.32",
+            "searchFor": "ConditionalCheckFailedException",
+            "code": "return awards;",
+            "checked": false,
+            "found": [
+              "RewardsWriter.32: } catch (ConditionalCheckFailedException e) {"
+            ]
+          },
+          "reply": {
+            "handledBy": "RewardsWriter.32",
+            "question": "When the points are not updated and the action stats are not incremented, what should happen?",
+            "answers": [
+              {
+                "label": "The points and stats are updated after retrying",
+                "mustHold": "Points and stats are updated successfully after handling the exception"
+              },
+              {
+                "label": "The points and stats are updated without retrying",
+                "mustHold": "Points and stats are updated successfully without retrying"
+              },
+              {
+                "label": "The points and stats are not updated, and an error is logged",
+                "mustHold": "An error is logged indicating the failure to update points and stats"
+              }
+            ]
+          },
+          "problem": "taken care of at RewardsWriter.32"
+        }
+      ]
+    },
+    {
+      "id": "contract-reopened",
+      "facts": [
+        {
+          "line": "ContractFlow.4",
+          "rule": "A contract can only be signed if its state is 'REVIEWED'.",
+          "code": "if (!\"REVIEWED\".equals(contract.getState())) {"
+        },
+        {
+          "line": "ContractFlow.12",
+          "rule": "A contract can only be reopened if its state is not 'ARCHIVED'.",
+          "code": "if (\"ARCHIVED\".equals(contract.getState())) {"
+        }
+      ],
+      "topics": [
+        {
+          "kind": "open",
+          "line": "ContractFlow.5",
+          "ending": "is refused",
+          "who": "The person trying to sign the contract",
+          "next": "receives an error message stating 'not reviewed'.",
+          "handledAt": "nobody",
+          "searchFor": "not reviewed",
+          "code": "throw new IllegalStateException(\"not reviewed\");",
+          "checked": true,
+          "found": []
+        },
+        {
+          "kind": "open",
+          "line": "ContractFlow.13",
+          "ending": "is refused",
+          "who": "The person trying to reopen the contract",
+          "next": "receives an error message stating 'archived'.",
+          "handledAt": "nobody",
+          "searchFor": "archived",
+          "code": "throw new IllegalStateException(\"archived\");",
+          "checked": true,
+          "found": []
+        }
+      ],
+      "dropped": [],
+      "asked": [
+        {
+          "topic": {
+            "kind": "open",
+            "line": "ContractFlow.5",
+            "ending": "is refused",
+            "who": "The person trying to sign the contract",
+            "next": "receives an error message stating 'not reviewed'.",
+            "handledAt": "nobody",
+            "searchFor": "not reviewed",
+            "code": "throw new IllegalStateException(\"not reviewed\");",
+            "checked": true,
+            "found": []
+          },
+          "question": "When a contract is not reviewed, the person trying to sign it gets an error. What should happen then?",
+          "answers": [
+            {
+              "label": "The contract is reviewed before signing",
+              "mustHold": "The contract must be in the 'REVIEWED' state before it can be signed"
+            },
+            {
+              "label": "The person is notified to review the contract",
+              "mustHold": "The person trying to sign the contract is notified that it needs to be reviewed"
+            },
+            {
+              "label": "The contract is automatically reviewed and signed",
+              "mustHold": "The contract is reviewed and signed automatically without manual intervention"
+            }
+          ],
+          "marks": {
+            "obvious": false,
+            "worth": true,
+            "answers": true
+          }
+        }
+      ],
+      "refused": []
+    },
+    {
+      "id": "messages-throttled",
+      "facts": [
+        {
+          "line": "NotifyClient.14",
+          "rule": "The NotifyClient sends a message to a user if a slot is available.",
+          "code": "return true;"
+        },
+        {
+          "line": "NotifyClient.9",
+          "rule": "If no slot is available, the NotifyClient returns false and does not send the message.",
+          "code": "if (!slots.tryAcquire()) {"
+        }
+      ],
+      "topics": [
+        {
+          "kind": "open",
+          "line": "NotifyClient.9",
+          "ending": "fails",
+          "who": "the user",
+          "next": "does not receive the message",
+          "handledAt": "nobody",
+          "searchFor": "NO_MESSAGE_SENT",
+          "code": "if (!slots.tryAcquire()) {",
+          "checked": false,
+          "found": []
+        },
+        {
+          "kind": "open",
+          "line": "NotifyClient.13",
+          "ending": "fails",
+          "who": "the user",
+          "next": "does not receive the message",
+          "handledAt": "nobody",
+          "searchFor": "NO_MESSAGE_SENT",
+          "code": "gateway.send(user, text);",
+          "checked": false,
+          "found": []
+        }
+      ],
+      "dropped": [],
+      "asked": [
+        {
+          "topic": {
+            "kind": "open",
+            "line": "NotifyClient.9",
+            "ending": "fails",
+            "who": "the user",
+            "next": "does not receive the message",
+            "handledAt": "nobody",
+            "searchFor": "NO_MESSAGE_SENT",
+            "code": "if (!slots.tryAcquire()) {",
+            "checked": false,
+            "found": []
+          },
+          "question": "When the message cannot be sent, the user does not receive it. What should happen then?",
+          "answers": [
+            {
+              "label": "The user gets a notification that the message could not be sent",
+              "mustHold": "The user receives a notification about the failed message"
+            },
+            {
+              "label": "The message is sent later when capacity is available",
+              "mustHold": "The message is retried and eventually sent successfully"
+            }
+          ],
+          "marks": {
+            "obvious": true,
+            "worth": false,
+            "answers": false
+          }
+        }
+      ],
+      "refused": []
+    }
+  ],
+  "calls": [
+    {
+      "task": "Read this Java project. The file PayoutJob.java was just saved. Follow what its logic means for the people who are affec",
+      "promptLength": 3353,
+      "reply": {
+        "facts": [
+          {
+            "line": "PayoutJob.8",
+            "rule": "When a payout is successful, it is marked as 'PAID'."
+          },
+          {
+            "line": "PayoutJob.12",
+            "rule": "If a payout fails three times, it is marked as 'FAILED'."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "PayoutJob.10",
+            "ending": "fails",
+            "who": "the person receiving the payout",
+            "next": "The payout is marked as 'FAILED' after three attempts.",
+            "handledAt": "nobody",
+            "searchFor": "FAILED"
+          }
+        ],
+        "mismatches": [],
+        "choices": [
+          {
+            "line": "PayoutJob.2",
+            "choice": "MAX_ATTEMPTS is set to 3, but the reason for this number is unclear."
+          }
+        ]
+      },
+      "seconds": 41
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3190,
+      "reply": {
+        "question": "What should happen to the payout after it is marked as 'FAILED'?",
+        "answers": [
+          {
+            "label": "The payout is reviewed by a human for manual processing",
+            "mustHold": "A human reviews payouts marked as 'FAILED'"
+          },
+          {
+            "label": "The payout is automatically retried after a delay",
+            "mustHold": "The payout is retried after a delay if it is still 'FAILED'"
+          },
+          {
+            "label": "The payout is refunded to the original account",
+            "mustHold": "The original account is refunded if the payout is 'FAILED'"
+          }
+        ]
+      },
+      "seconds": 19
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 2999,
+      "reply": {
+        "question": "The payout process tries up to three times before marking it as failed. Why this number?",
+        "moreIsHarmful": "Too many attempts can lead to excessive bank fees and slow down the system.",
+        "lessIsHarmful": "Too few attempts might cause legitimate payouts to fail, leading to customer dissatisfaction."
+      },
+      "seconds": 12
+    },
+    {
+      "task": "Read this Java project. The file AlbumService.java was just saved. Follow what its logic means for the people who are af",
+      "promptLength": 3138,
+      "reply": {
+        "facts": [
+          {
+            "line": "AlbumService.5",
+            "rule": "The user can remove a photo if they are the uploader or the album is shared."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "AlbumService.6",
+            "ending": "fails",
+            "who": "the user",
+            "next": "receives a SecurityException with the message 'not your photo'.",
+            "handledAt": "nobody",
+            "searchFor": "SecurityException"
+          }
+        ],
+        "mismatches": [
+          {
+            "first": "AlbumService.5",
+            "firstSays": "The user can remove a photo if they are the uploader or the album is shared.",
+            "second": "AlbumPage.3",
+            "secondSays": "The delete button is shown if the user is the owner of the album."
+          }
+        ],
+        "choices": [
+          {
+            "line": "AlbumService.5",
+            "choice": "The condition for removing a photo."
+          }
+        ]
+      },
+      "seconds": 26
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3067,
+      "reply": {
+        "question": "The user can remove a photo if they are the uploader or the album is shared. The delete button is shown if the user is the owner of the album. Which rule should hold?",
+        "firstRule": {
+          "label": "The user can remove a photo if they are the uploader or the album is shared",
+          "mustHold": "The user can remove the photo if they are the uploader or the album is shared"
+        },
+        "secondRule": {
+          "label": "The delete button is shown if the user is the owner of the album",
+          "mustHold": "The delete button is shown if the user is the owner of the album"
+        },
+        "otherRule": {
+          "label": "The user can remove a photo if they are the uploader, the album is shared, or the owner of the album",
+          "mustHold": "The user can remove the photo if they are the uploader, the album is shared, or the owner of the album"
+        }
+      },
+      "seconds": 27
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 2918,
+      "reply": {
+        "question": "When a user tries to delete a photo but is not allowed, they receive a SecurityException with the message 'not your photo'. What should happen next?",
+        "answers": [
+          {
+            "label": "The user sees a message saying they cannot delete the photo",
+            "mustHold": "The user receives a clear message indicating they do not have permission to delete the photo"
+          },
+          {
+            "label": "The user is redirected to the album page without the delete option",
+            "mustHold": "The user is shown the album page without the delete button for that photo"
+          },
+          {
+            "label": "The user is asked to confirm they want to delete the photo",
+            "mustHold": "The user is prompted to confirm deletion, and the confirmation is checked before proceeding"
+          }
+        ]
+      },
+      "seconds": 22
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3042,
+      "reply": {
+        "question": "When a user tries to delete a photo but it's not theirs, they get an error. What should happen instead?",
+        "answers": [
+          {
+            "label": "The user sees a message explaining they can't delete the photo",
+            "mustHold": "The user receives a friendly message indicating the photo cannot be deleted"
+          },
+          {
+            "label": "The user is redirected to a different page with their own photos",
+            "mustHold": "The user is navigated to a page showing only photos they can delete"
+          }
+        ]
+      },
+      "seconds": 18
+    },
+    {
+      "task": "Read this Java project. The file Rules.java was just saved. Follow what its logic means for the people who are affected.",
+      "promptLength": 8212,
+      "reply": {
+        "facts": [
+          {
+            "line": "Rules.8",
+            "rule": "A new report earns the reporter 5 points for submitting a report."
+          },
+          {
+            "line": "Rules.12",
+            "rule": "If the food percentage in a report is higher than the previous report, the reporter earns 10 points for filling the fridge."
+          },
+          {
+            "line": "Rules.15",
+            "rule": "If the condition of the fridge changes from 'dirty' to 'good', the reporter earns 15 points for cleaning the fridge."
+          },
+          {
+            "line": "Rules.18",
+            "rule": "If the condition of the fridge changes from 'out of order' to 'good', the reporter earns 25 points for repairing the fridge."
+          },
+          {
+            "line": "Rules.21",
+            "rule": "If the condition of the fridge changes from not 'dirty' to 'dirty', the reporter earns 5 points for reporting the fridge as dirty."
+          },
+          {
+            "line": "Rules.23",
+            "rule": "Every report earns the reporter 5 points for submitting a report."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "Rules.24",
+            "ending": "only the first of two steps worked",
+            "who": "the reporter",
+            "next": "the reporter's points are not updated, and the action stats are not incremented.",
+            "handledAt": "RewardsWriter.32",
+            "searchFor": "ConditionalCheckFailedException"
+          }
+        ],
+        "mismatches": [],
+        "choices": []
+      },
+      "seconds": 55
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 7948,
+      "reply": {
+        "handledBy": "RewardsWriter.32",
+        "question": "When the points are not updated and the action stats are not incremented, what should happen?",
+        "answers": [
+          {
+            "label": "The points and stats are updated after retrying",
+            "mustHold": "Points and stats are updated successfully after handling the exception"
+          },
+          {
+            "label": "The points and stats are updated without retrying",
+            "mustHold": "Points and stats are updated successfully without retrying"
+          },
+          {
+            "label": "The points and stats are not updated, and an error is logged",
+            "mustHold": "An error is logged indicating the failure to update points and stats"
+          }
+        ]
+      },
+      "seconds": 34
+    },
+    {
+      "task": "Read this Java project. The file ContractFlow.java was just saved. Follow what its logic means for the people who are af",
+      "promptLength": 3128,
+      "reply": {
+        "facts": [
+          {
+            "line": "ContractFlow.4",
+            "rule": "A contract can only be signed if its state is 'REVIEWED'."
+          },
+          {
+            "line": "ContractFlow.12",
+            "rule": "A contract can only be reopened if its state is not 'ARCHIVED'."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "ContractFlow.5",
+            "ending": "is refused",
+            "who": "The person trying to sign the contract",
+            "next": "receives an error message stating 'not reviewed'.",
+            "handledAt": "nobody",
+            "searchFor": "not reviewed"
+          },
+          {
+            "line": "ContractFlow.13",
+            "ending": "is refused",
+            "who": "The person trying to reopen the contract",
+            "next": "receives an error message stating 'archived'.",
+            "handledAt": "nobody",
+            "searchFor": "archived"
+          }
+        ],
+        "mismatches": [],
+        "choices": []
+      },
+      "seconds": 29
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 2957,
+      "reply": {
+        "question": "When a contract is not reviewed, the person trying to sign it gets an error. What should happen then?",
+        "answers": [
+          {
+            "label": "The contract is reviewed before signing",
+            "mustHold": "The contract must be in the 'REVIEWED' state before it can be signed"
+          },
+          {
+            "label": "The person is notified to review the contract",
+            "mustHold": "The person trying to sign the contract is notified that it needs to be reviewed"
+          },
+          {
+            "label": "The contract is automatically reviewed and signed",
+            "mustHold": "The contract is reviewed and signed automatically without manual intervention"
+          }
+        ]
+      },
+      "seconds": 20
+    },
+    {
+      "task": "Read this Java project. The file NotifyClient.java was just saved. Follow what its logic means for the people who are af",
+      "promptLength": 3269,
+      "reply": {
+        "facts": [
+          {
+            "line": "NotifyClient.14",
+            "rule": "The NotifyClient sends a message to a user if a slot is available."
+          },
+          {
+            "line": "NotifyClient.9",
+            "rule": "If no slot is available, the NotifyClient returns false and does not send the message."
+          }
+        ],
+        "consequences": [
+          {
+            "line": "NotifyClient.9",
+            "ending": "fails",
+            "who": "the user",
+            "next": "does not receive the message",
+            "handledAt": "nobody",
+            "searchFor": "NO_MESSAGE_SENT"
+          },
+          {
+            "line": "NotifyClient.13",
+            "ending": "fails",
+            "who": "the user",
+            "next": "does not receive the message",
+            "handledAt": "nobody",
+            "searchFor": "NO_MESSAGE_SENT"
+          }
+        ],
+        "mismatches": [],
+        "choices": []
+      },
+      "seconds": 29
+    },
+    {
+      "task": "A developer is asked one question about code they just saved. They pick one of your answers, and it is saved. Later chan",
+      "promptLength": 3025,
+      "reply": {
+        "question": "When the message cannot be sent, the user does not receive it. What should happen then?",
+        "answers": [
+          {
+            "label": "The user gets a notification that the message could not be sent",
+            "mustHold": "The user receives a notification about the failed message"
+          },
+          {
+            "label": "The message is sent later when capacity is available",
+            "mustHold": "The message is retried and eventually sent successfully"
+          }
+        ]
+      },
+      "seconds": 20
+    }
+  ]
+}

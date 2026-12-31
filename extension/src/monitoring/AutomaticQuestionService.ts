@@ -211,6 +211,8 @@ export class AutomaticQuestionService {
                         only: reopened ? new Set([...reopened.keys()].filter(symbol => !undecided.has(symbol))) : new Set([...fingerprints].filter(([symbol, print]) => discovery.asked.get(symbol) !== print && !undecided.has(symbol)).map(([symbol]) => symbol)),
                         waited: discovery.waited,
                         superseded: () => this.queued.has(sourceFile),
+                        checked: true,
+                        onFacts: facts => this.semanticVerification.recordFacts(projectRoot, facts),
                         onAsked: symbol => { discovery.asked.set(symbol, fingerprints.get(symbol)!); discovery.waited.delete(symbol); },
                         onRefused: symbol => {
                             const print = fingerprints.get(symbol)!;

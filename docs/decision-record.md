@@ -22,3 +22,15 @@ the types are in `Decision.ts`. Nothing in it depends on a list of topics, so an
 
 **DevRecall: Show Saved Decisions** opens a decision with all of this. A warning has the button **See this decision**.
 Verification does not use the contract yet.
+
+## Checks
+
+A decision made by picking an answer has a `check`: what later code is searched for (`checks`), the lines the answer rested on (`evidence`), whether the code did it at some point (`held`) and where it was last seen (`files`).
+At every save DevRecall looks these up in the project:
+
+- It holds: nothing is shown, and the local model is not asked.
+- It is broken: a warning that says what the code does now. The local model is not asked.
+- It is not built yet: no warning until the code did it once.
+- The code does not show it: the local model reviews it as before. When there is nothing to review, a note is shown.
+
+A decision with the status `observed` is a clear rule that DevRecall read from the code. Nobody confirmed it, so a change against it gives a note, never a warning.
